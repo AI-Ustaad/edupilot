@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
 import {
   Users, Briefcase, DollarSign, Activity, CalendarDays,
-  CreditCard, Clock, AlertTriangle, TrendingUp, Loader2,
+  CreditCard, Clock, AlertTriangle, TrendingUp, Loader2, History,
 } from "lucide-react";
 import {
   AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer,
@@ -14,6 +14,8 @@ import {
 // 🚀 Layered Architecture Hooks
 import { useDashboardMetrics, useRiskStudents } from "@/hooks/useDashboard";
 import { computeTodayAttendancePercent } from "@/lib/aggregations/shared-metrics";
+import { useAuditLogs } from "@/hooks/useAdmin";
+import { formatAuditAction, formatActivityTime } from "@/lib/activity/recentActivity";
 
 const fadeInUp = {
   hidden: { opacity: 0, y: 20 },
@@ -36,6 +38,12 @@ function DashboardContent() {
   
   // 2. Fetch Live Risk Students
   const { data: riskStudents = [] } = useRiskStudents();
+
+  // M2 — Recent Activity feed (latest audit-log events, newest first).
+  // GET /api/v1/audit requires audit.view; users without it get an error
+  // and the section is hidden rather than showing a misleading empty state.
+  const { data: auditLogs = [], isError: auditError } = useAuditLogs();
+  const recentActivity = (auditLogs as any[]).slice(0, 8);
 
   if (isLoading) {
     return (
@@ -327,6 +335,39 @@ function DashboardContent() {
           )}
         </motion.div>
       </div>
+
+      {/* M2 — Recent Activity */}
+      {!auditError && (
+        <motion.div variants={fadeInUp} className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm">
+          <h3 className="text-lg font-bold mb-4 flex items-center gap-2 text-gray-900">
+            <History size={20} className="text-blue-600" /> Recent Activity
+          </h3>
+          {recentActivity.length === 0 ? (
+            <div className="py-8 text-center text-gray-400">
+              <History size={28} className="mx-auto mb-2 opacity-50" />
+              <p className="text-sm font-medium">No recent activity yet.</p>
+            </div>
+          ) : (
+            <ul className="divide-y divide-gray-100">
+              {recentActivity.map((log: any, idx: number) => (
+                <li key={log.id || idx} className="py-3 flex items-start justify-between gap-4 first:pt-0 last:pb-0">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-gray-900">
+                      {formatAuditAction(log.action)}
+                      {log.entityType ? <span className="font-medium text-gray-500"> • {log.entityType}</span> : null}
+                    </p>
+                    <p className="text-xs text-gray-500 mt-0.5 truncate">
+                      {log.userName || log.userEmail || "System"}
+                      {log.entityId ? <span className="font-mono text-gray-400"> • {String(log.entityId).slice(0, 8)}</span> : null}
+                    </p>
+                  </div>
+                  <span className="text-xs text-gray-400 whitespace-nowrap">{formatActivityTime(log.createdAt)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </motion.div>
+      )}
     </motion.div>
   );
 }

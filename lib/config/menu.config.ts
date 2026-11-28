@@ -414,6 +414,13 @@ export const ALL_MENU_GROUPS: MenuGroupDef[] = [
         requiredPermission: "behavior.view",
         featureFlag: "behavior",
       },
+      {
+        id: "report-comments-teacher",
+        name: "Report Comments",
+        icon: FileText,
+        path: "/teacher/report-comments",
+        requiredPermission: "students.view",
+      },
     ],
   },
   // ── AI Tools ─────────────────────────────

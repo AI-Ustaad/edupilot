@@ -107,6 +107,7 @@ const MENU_GROUPS = [
       { name: "Lesson Plans", icon: Calendar, path: "/teacher/lesson-plans", permission: "lessonPlans.create" },
       { name: "Skills Assessment", icon: Activity, path: "/teacher/skills", permission: "skills.view" },
       { name: "Behavior Points", icon: PlusCircle, path: "/teacher/behavior", permission: "behavior.view" },
+      { name: "Report Comments", icon: MessageSquare, path: "/teacher/report-comments", permission: "students.view" },
       { name: "Teacher Chat", icon: MessageSquare, path: "/teacher/chat", permission: "chat.send" },
     ],
   },
