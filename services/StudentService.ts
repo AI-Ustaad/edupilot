@@ -23,6 +23,7 @@ import { adminDb } from "@/lib/firebase-admin";
 import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
 import { invalidateCache } from "@/lib/cache";
 import { findSmallestMissingRollNumber } from "@/lib/students/rollNumbers";
+import { normalizePersonName } from "@/lib/utils/normalization";
 
 function normalizeCreateStudentInput(data: any): CreateStudentDTO {
   const rawClass = data?.academic?.classId || data?.classGrade || data?.className || data?.classId || "Class 10";
@@ -318,7 +319,9 @@ export class StudentService implements IStudentService {
     };
 
     // Explicitly retain flat top-level fields for backwards/cross-module compatibility
-    if (flatFullName) document.fullName = flatFullName;
+    // B22 follow-up: the raw flat name must not bypass the mapper's
+    // normalisation — an edit would otherwise re-store "ahmed shah".
+    if (flatFullName) document.fullName = normalizePersonName(flatFullName);
     if (flatRoll !== undefined) document.rollNumber = String(flatRoll);
     if (flatClass) document.classGrade = flatClass;
     else if (existing.classGrade) document.classGrade = existing.classGrade;

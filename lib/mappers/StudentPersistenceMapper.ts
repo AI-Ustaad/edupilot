@@ -4,6 +4,7 @@ import type { StudentDocument } from "@/documents/StudentDocument";
 import type { StudentEntity, StudentStatus } from "@/entities/student.entity";
 import type { CreateStudentDTO } from "@/dto/CreateStudentDTO";
 import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
+import { normalizePersonName } from "@/lib/utils/normalization";
 
 export class StudentPersistenceMapper {
   
@@ -18,8 +19,11 @@ export class StudentPersistenceMapper {
         cnicOrBForm: dto.identity?.cnicOrBForm,
       },
       personal: {
-        firstName: dto.personal?.firstName || "",
-        lastName: dto.personal?.lastName,
+        // Student-name follow-up to B22: normalise the stored name so a
+        // lowercase entry can never be saved again ("ahmed shah" ->
+        // "Ahmed Shah"). Same shared normaliser as the staff mapper.
+        firstName: normalizePersonName(dto.personal?.firstName || ""),
+        lastName: normalizePersonName(dto.personal?.lastName || ""),
         gender: (dto.personal?.gender || "Male") as "Male" | "Female" | "Other",
         dateOfBirth: dto.personal?.dateOfBirth,
         avatarUrl: dto.personal?.avatarUrl,
@@ -55,7 +59,9 @@ export class StudentPersistenceMapper {
       rollNumber: entity.identity?.rollNumber ? String(entity.identity.rollNumber) : "",
       cnic: entity.identity?.cnicOrBForm || "",
       
-      fullName: `${entity.personal?.firstName} ${entity.personal?.lastName ?? ""}`.trim(),
+      // B22 follow-up: the derived fullName is the stored value — normalise
+      // it here so no write path can ever store a lowercase name again.
+      fullName: normalizePersonName(`${entity.personal?.firstName} ${entity.personal?.lastName ?? ""}`.trim()),
       gender: entity.personal?.gender,
       dob: entity.personal?.dateOfBirth || "",
       photoBase64: entity.personal?.avatarUrl || "",
@@ -99,8 +105,12 @@ export class StudentPersistenceMapper {
    * Firestore Document -> Domain Entity
    */
   static fromFirestore(doc: StudentDocument): StudentEntity {
-    const firstName = doc.fullName?.split(" ")[0] || "";
-    const lastName = doc.fullName?.split(" ").slice(1).join(" ") || "";
+    // B22 follow-up: display a legacy stored lowercase name title-cased
+    // ("ahmed shah" -> "Ahmed Shah") — the stored value corrects itself
+    // on the next edit-save, exactly as the staff mapper does.
+    const fullName = normalizePersonName(doc.fullName || "");
+    const firstName = fullName.split(" ")[0] || "";
+    const lastName = fullName.split(" ").slice(1).join(" ") || "";
     const rawStatus = (doc.status as StudentStatus) || "Active";
     const normStatus = (String(rawStatus).toLowerCase() === "active" || !doc.status) ? "Active" : rawStatus;
     const admissionStatus = (doc as any).admissionStatus || (normStatus.toLowerCase() === "active" ? "approved" : "pending");
@@ -172,7 +182,7 @@ export class StudentPersistenceMapper {
       comments: doc.comments,
 
       // Legacy Compatibility Fields
-      fullName: doc.fullName || `${firstName} ${lastName}`.trim(),
+      fullName: fullName,
       fatherName: doc.guardianName || "",
       classGrade: classGrade,
       section: section,
