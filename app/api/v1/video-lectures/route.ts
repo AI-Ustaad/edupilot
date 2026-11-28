@@ -15,8 +15,13 @@ export const GET = withErrorHandler(
   withAuth(
     withTenant(
       withPermission(PERMISSIONS.videoLectures.view)(async (req: Request, { tenantId }: TenantContext) => {
+        // B12 follow-up: the route ignored the class/subject filters the
+        // Video Library page sends, so the list never narrowed.
+        const url = new URL(req.url);
+        const classGrade = url.searchParams.get("classGrade") || undefined;
+        const subject = url.searchParams.get("subject") || undefined;
         const service = new VideoLectureService();
-        const lectures = await service.listAll(tenantId);
+        const lectures = await service.listAll(tenantId, { classGrade, subject });
         return createSuccessResponse(lectures);
       })
     )

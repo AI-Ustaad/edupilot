@@ -3,6 +3,7 @@ import { useState, useMemo } from "react";
 import { Loader2, Plus, Trash2, Eye, FileText, Video, Image as ImageIcon, Link as LinkIcon, BookOpen } from "lucide-react";
 import RequirePermission from "@/components/RequirePermission";
 import { useToast } from "@/components/ToastProvider";
+import { extractErrorMessage } from "@/lib/api/errorMessage";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useClasses } from "@/hooks/useClasses";
 import { useSettings } from "@/hooks/useSettings";
@@ -32,12 +33,11 @@ export default function AdminSyllabusPage() {
         showToast("Material added successfully", "success");
       },
       onError: (err: any) => {
-        const message =
-          err?.response?.data?.message ||
-          err?.response?.data?.error ||
-          err?.message ||
-          "Failed to add material. Please try again.";
-        showToast(message, "error");
+        // B12 follow-up: the old chain passed the raw axios error field
+        // straight to the toast; Vercel platform errors carry that field
+        // as an OBJECT, React threw rendering it, and the whole app landed
+        // on the "Critical System Error" page. Always coerce to a string.
+        showToast(extractErrorMessage(err, "Failed to add material. Please try again."), "error");
       },
     });
   };

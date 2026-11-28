@@ -2,6 +2,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import apiClient from "@/lib/api/client";
 import { safeArray } from "@/lib/api/safeResponse";
+import { extractErrorMessage } from "@/lib/api/errorMessage";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/components/ToastProvider";
 
@@ -36,8 +37,11 @@ export const useCreateTimetableEntry = () => {
       showToast("Timetable entry added successfully!", "success");
     },
     onError: (error: any) => {
-      const msg = error?.response?.data?.message || error?.response?.data?.error || error?.message || "Failed to add timetable entry.";
-      showToast(msg, "error");
+      // B12 follow-up: the old chain passed the raw axios error field
+      // straight to the toast; Vercel platform errors carry that field
+      // as an OBJECT, React threw rendering it, and the whole app landed
+      // on the "Critical System Error" page. Always coerce to a string.
+      showToast(extractErrorMessage(error, "Failed to add timetable entry."), "error");
     },
   });
 };
