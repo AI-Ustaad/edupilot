@@ -16,6 +16,7 @@ import {
 // 🚀 Layered Architecture Hooks
 import { useCreateStudent } from "@/hooks/useStudents";
 import { useToast } from "@/components/ToastProvider";
+import { extractErrorMessage } from "@/lib/api/errorMessage";
 import { mapOCRToStudentForm } from "@/lib/mappers/student.mapper";
 
 export default function OCRAdmissionPage() {
@@ -134,7 +135,9 @@ export default function OCRAdmissionPage() {
         setTimeout(() => router.push("/students"), 1500);
       },
       onError: (err: any) => {
-        setError(err.response?.data?.message || "Admission failed.");
+        // B12 follow-up: route through extractErrorMessage() so a platform
+        // error object can never reach setError() and crash the page.
+        setError(extractErrorMessage(err, "Admission failed."));
         setSubmitting(false);
       }
     });
