@@ -6,7 +6,7 @@ import { AttendanceService } from "./attendance.service";
 import type { IDashboardService, DashboardData } from "@/interfaces/IDashboardService";
 import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
 import { resolveStaffCategory } from "@/lib/mappers/StaffPersistenceMapper";
-import { computeAttendanceTrend } from "@/lib/aggregations/shared-metrics";
+import { computeAttendanceTrend, resolveStaffDepartment } from "@/lib/aggregations/shared-metrics";
 
 export class DashboardService implements IDashboardService {
   private studentService: StudentService;
@@ -98,7 +98,10 @@ export class DashboardService implements IDashboardService {
         else if (sStatus === "on-leave" || sStatus === "onleave" || sStatus === "leave") onLeaveStaff++;
         else activeStaff++;
 
-        const dept = (st.department || st.professional?.department || "General").trim();
+        // N22: department via the shared resolver — the Departments page
+        // (StaffRepository.staffAnalytics) uses the same rule, so the two
+        // pages can no longer disagree.
+        const dept = resolveStaffDepartment(st);
         byDepartment[dept] = (byDepartment[dept] || 0) + 1;
 
         const roleName = st.designation || st.role || st.professional?.designation || "";
