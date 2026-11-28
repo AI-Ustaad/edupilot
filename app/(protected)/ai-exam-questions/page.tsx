@@ -9,6 +9,7 @@ import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useClasses } from "@/hooks/useClasses";
 import { useSettings } from "@/hooks/useSettings";
 import { useGenerateExamQuestions } from "@/hooks/useAI";
+import { extractErrorMessage } from "@/lib/api/errorMessage";
 import { extractUniqueClasses } from "@/lib/utils/formatClassLabel";
 
 export default function AIExamQuestionsPage() {
@@ -44,8 +45,12 @@ export default function AIExamQuestionsPage() {
           setExamData(data);
         },
         onError: (err: any) => {
-          const errMsg = err?.response?.data?.message || err?.response?.data?.error || err?.message || "Failed to generate questions. Please try again.";
-          setError(errMsg);
+          // B12 follow-up: the old chain passed the raw axios error field
+          // straight into the page error state; Vercel platform errors
+          // carry that field as an OBJECT, React threw rendering it, and
+          // the whole app landed on the "Critical System Error" page.
+          // Always coerce to a string.
+          setError(extractErrorMessage(err, "Failed to generate questions. Please try again."));
         }
       }
     );
