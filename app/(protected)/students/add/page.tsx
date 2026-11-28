@@ -6,6 +6,7 @@ import { useAuth } from "@/context/AuthContext";
 import { Loader2, UserPlus, Upload, Camera } from "lucide-react";
 import Image from "next/image";
 import apiClient from "@/lib/api/client";
+import { extractErrorMessage } from "@/lib/api/errorMessage";
 import toast from "react-hot-toast";
 import { useClasses } from "@/hooks/useClasses";
 import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
@@ -211,10 +212,14 @@ export default function AddStudentPage() {
       toast.success("Student successfully onboarded!");
       router.push("/students");
     } catch (err: any) {
+      // B12 follow-up: route through extractErrorMessage() so a platform
+      // error object can never reach setError() and crash the page. Keep
+      // the first validation error when it is a plain string.
+      const firstValidationError = err?.response?.data?.errors?.[0]?.message;
       const errorMsg =
-        err.response?.data?.message ||
-        err.response?.data?.errors?.[0]?.message ||
-        "Failed to admit student to the Enterprise Domain.";
+        typeof firstValidationError === "string" && firstValidationError.trim()
+          ? firstValidationError
+          : extractErrorMessage(err, "Failed to admit student to the Enterprise Domain.");
       setError(errorMsg);
     } finally {
       setIsCreating(false);

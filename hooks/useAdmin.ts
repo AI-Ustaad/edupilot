@@ -1,6 +1,7 @@
 // hooks/useAdmin.ts
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import apiClient from "@/lib/api/client";
+import { extractErrorMessage } from "@/lib/api/errorMessage";
 import { safeArray, safeObject } from "@/lib/api/safeResponse";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/components/ToastProvider";
@@ -135,8 +136,9 @@ export const useCreateUser = () => {
       showToast("User created and invited successfully!", "success");
     },
     onError: (err: any) => {
-      const msg = err?.response?.data?.message || err?.message || "Failed to create user.";
-      showToast(msg, "error");
+      // B12 follow-up: route through extractErrorMessage() so a platform
+      // error object can never reach the toast and crash the app.
+      showToast(extractErrorMessage(err, "Failed to create user."), "error");
     },
   });
 };

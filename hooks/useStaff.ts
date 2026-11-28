@@ -2,6 +2,7 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState, useCallback } from "react";
 import apiClient from "@/lib/api/client";
+import { extractErrorMessage } from "@/lib/api/errorMessage";
 import { safeArray, safeObject, unwrapApiResponse } from "@/lib/api/safeResponse";
 import { QueryKeys } from "@/lib/api/queryKeys";
 import { useAuth } from "@/context/AuthContext";
@@ -73,7 +74,9 @@ export const useCreateStaff = () => {
       showToast("Staff member added successfully!", "success");
     },
     onError: (err: any) => {
-      showToast(err.response?.data?.message || "Failed to add staff.", "error");
+      // B12 follow-up: route through extractErrorMessage() so a platform
+      // error object can never reach the toast and crash the app.
+      showToast(extractErrorMessage(err, "Failed to add staff."), "error");
     },
   });
 };
@@ -99,7 +102,9 @@ export const useUpdateStaff = () => {
       showToast("Staff member updated!", "success");
     },
     onError: (err: any) => {
-      showToast(err.response?.data?.message || "Failed to update staff.", "error");
+      // B12 follow-up: route through extractErrorMessage() so a platform
+      // error object can never reach the toast and crash the app.
+      showToast(extractErrorMessage(err, "Failed to update staff."), "error");
     },
   });
 };
@@ -156,7 +161,9 @@ export const useBulkImport = () => {
       showToast(`Imported ${data?.imported ?? 0} staff members!`, "success");
     },
     onError: (err: any) => {
-      showToast(err.response?.data?.message || "Bulk import failed.", "error");
+      // B12 follow-up: route through extractErrorMessage() so a platform
+      // error object can never reach the toast and crash the app.
+      showToast(extractErrorMessage(err, "Bulk import failed."), "error");
     },
   });
 };

@@ -6,6 +6,7 @@ import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useToast } from "@/components/ToastProvider";
 import apiClient from "@/lib/api/client";
+import { extractErrorMessage } from "@/lib/api/errorMessage";
 import { safeObject } from "@/lib/api/safeResponse";
 import { useAuth } from "@/context/AuthContext";
 import { useDashboardMetrics } from "@/hooks/useDashboard";
@@ -131,7 +132,9 @@ export default function EnterpriseBillingPage() {
         }
       }
     } catch (err: any) {
-      const errorMsg = err?.response?.data?.message || err?.message || "Failed to initiate Stripe checkout. Please ensure payment credentials are configured.";
+      // B12 follow-up: route through extractErrorMessage() so a platform
+      // error object can never reach the toast and crash the app.
+      const errorMsg = extractErrorMessage(err, "Failed to initiate Stripe checkout. Please ensure payment credentials are configured.");
       showToast(errorMsg, "error");
     } finally {
       setLoadingPlan(null);

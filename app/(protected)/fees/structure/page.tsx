@@ -3,6 +3,7 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
 import apiClient from "@/lib/api/client";
+import { extractErrorMessage } from "@/lib/api/errorMessage";
 import {
   Sliders, ArrowLeft, Save, Loader2, CheckCircle,
   DollarSign, Shield, Layers, Tag, Percent, RefreshCw,
@@ -129,7 +130,9 @@ export default function FeeStructurePage() {
       setSuccess("Fee structure saved successfully! Active student fees updated.");
       setTimeout(() => setSuccess(""), 4000);
     } catch (err: any) {
-      setError(err?.response?.data?.message || "Failed to save fee structure.");
+      // B12 follow-up: route through extractErrorMessage() so a platform
+      // error object can never reach setError() and crash the page.
+      setError(extractErrorMessage(err, "Failed to save fee structure."));
     } finally {
       setSaving(false);
     }
