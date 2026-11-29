@@ -6,7 +6,7 @@ export class FirebaseStorageProvider implements IStorageProvider {
   private bucket: string;
 
   constructor(bucketName?: string) {
-    this.bucket = bucketName || process.env.FIREBASE_STORAGE_BUCKET || "edupilot.appspot.com";
+    this.bucket = bucketName || process.env.FIREBASE_STORAGE_BUCKET || "edupilot-d262f.appspot.com";
   }
 
   async upload(file: Buffer, filename: string, options: StorageOptions): Promise<StorageFile> {
