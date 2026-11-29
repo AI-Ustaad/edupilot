@@ -293,7 +293,7 @@ describe("Phase 10 — Full Edit Capabilities & Cross-Module Relational Data Syn
         tenantId,
         studentId,
         {
-          fullName: "Updated Student VIP",
+          fullName: "Updated Student Ahmed",
           rollNumber: "99",
           classGrade: "Grade 5",
           section: "B",
@@ -306,27 +306,27 @@ describe("Phase 10 — Full Edit Capabilities & Cross-Module Relational Data Syn
 
       // Verify Student Persistence
       const persistedStudent = mockDbStore.students.find((s) => s.id === studentId);
-      expect(persistedStudent?.fullName).toBe("Updated Student VIP");
+      expect(persistedStudent?.fullName).toBe("Updated Student Ahmed");
       expect(persistedStudent?.rollNumber).toBe("99");
       expect(persistedStudent?.classGrade).toBe("Grade 5");
       expect(persistedStudent?.section).toBe("B");
 
       // Verify Cascading Relational Sync in Fees
       const feeDoc = mockDbStore.fees[0];
-      expect(feeDoc.studentName).toBe("Updated Student VIP");
+      expect(feeDoc.studentName).toBe("Updated Student Ahmed");
       expect(feeDoc.classGrade).toBe("Grade 5");
       expect(feeDoc.rollNumber).toBe(99);
 
       // Verify Cascading Relational Sync in Attendance
       const attDoc = mockDbStore.attendance[0];
-      expect(attDoc.studentName).toBe("Updated Student VIP");
+      expect(attDoc.studentName).toBe("Updated Student Ahmed");
       expect(attDoc.classGrade).toBe("Grade 5");
       expect(attDoc.section).toBe("B");
       expect(attDoc.rollNumber).toBe("99");
 
       // Verify Cascading Relational Sync in Marks / Exam Results
       const markDoc = mockDbStore.marks[0];
-      expect(markDoc.studentName).toBe("Updated Student VIP");
+      expect(markDoc.studentName).toBe("Updated Student Ahmed");
       expect(markDoc.classGrade).toBe("Grade 5");
       expect(markDoc.section).toBe("B");
       expect(markDoc.rollNumber).toBe("99");
