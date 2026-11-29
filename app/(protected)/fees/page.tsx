@@ -52,26 +52,6 @@ export default function FeesPage() {
   const [success, setSuccess] = useState("");
   const [receiptModalFee, setReceiptModalFee] = useState<any | null>(null);
 
-  // Natural deterministic student sorter: Class (1..10), Section (A, B, C), numeric Roll No
-  const sortStudentsNaturally = (a: any, b: any) => {
-    const classA = parseInt(String(a.classGrade || "").replace(/\D/g, ""), 10) || 0;
-    const classB = parseInt(String(b.classGrade || "").replace(/\D/g, ""), 10) || 0;
-    if (classA !== classB) return classA - classB;
-
-    const secA = (a.section || "").trim().toUpperCase();
-    const secB = (b.section || "").trim().toUpperCase();
-    if (secA !== secB) return secA.localeCompare(secB);
-
-    const rollA = parseInt(String(a.rollNumber || "").replace(/\D/g, ""), 10);
-    const rollB = parseInt(String(b.rollNumber || "").replace(/\D/g, ""), 10);
-    const validRollA = !isNaN(rollA);
-    const validRollB = !isNaN(rollB);
-    if (validRollA && validRollB) return rollA - rollB;
-    if (validRollA && !validRollB) return -1;
-    if (!validRollA && validRollB) return 1;
-    return (a.fullName || a.name || "").localeCompare(b.fullName || b.name || "");
-  };
-
   // 1. Fetch Live Classes
   const { data: classesData = [] } = useClasses();
   const availableClasses = useMemo(() => Array.from(new Set(classesData.map((c: any) => formatClassLabel(c.classGrade)).filter(Boolean))), [classesData]);
@@ -124,7 +104,13 @@ export default function FeesPage() {
 
         return true;
       })
-      .sort(sortStudentsNaturally);
+      // B29 follow-up — the Fee Entry list uses the same shared ledger
+      // order as the Fee Ledger table and the CSV export (strict roll
+      // number, roll-less records last). The old local sorter ordered by
+      // class, then section, then roll, so a roll-less student in an early
+      // section landed mid-list: "TEST — Add Student" (Class 1-A, no roll)
+      // sat between rolls #14 and #15.
+      .sort(compareLedgerRecords);
   }, [students, selectedClass, selectedSection, statusFilter, feeRecords, feeEntries, selectedMonth]);
 
   const filteredLedgerRecords = useMemo(() => {
