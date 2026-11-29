@@ -278,3 +278,42 @@ export function computeTodayAttendancePercent(
   return Math.round((attended / total) * 100);
 }
 
+/**
+ * N22 — Single Source of Truth for staff department resolution.
+ *
+ * Two pages counted departments with different rules, so they disagreed on
+ * the same staff: the Dashboard resolved
+ * `st.department || st.professional?.department || "General"` while the
+ * Departments page (via `StaffRepository.staffAnalytics`) counted only the
+ * raw top-level `s.department` and fell back to `"Unassigned"`. A staff
+ * record with no top-level department (department only under
+ * `professional.department`, or no department at all) therefore counted as
+ * "General" on the Dashboard but "Unassigned" on the Departments page —
+ * the audit's "General 9 vs General 8" after the same staff deletion.
+ *
+ * Every department count in the app must go through `resolveStaffDepartment`
+ * (and `countStaffByDepartment` for a whole list). The "General" fallback
+ * matches the Dashboard's original rule and the
+ * `StaffPersistenceMapper.fromFirestore` default.
+ */
+export function resolveStaffDepartment(staff: any): string {
+  // `||` (not `??`) so an empty-string top-level department still falls
+  // through to professional.department, exactly as the Dashboard did.
+  const raw = staff?.department || staff?.professional?.department || "";
+  const dept = String(raw).trim();
+  return dept || "General";
+}
+
+/**
+ * Counts staff per department using the single N22 resolution rule, so the
+ * Dashboard and the Departments page can never disagree again.
+ */
+export function countStaffByDepartment(staffList: any[]): Record<string, number> {
+  const byDepartment: Record<string, number> = {};
+  for (const st of staffList || []) {
+    const dept = resolveStaffDepartment(st);
+    byDepartment[dept] = (byDepartment[dept] || 0) + 1;
+  }
+  return byDepartment;
+}
+

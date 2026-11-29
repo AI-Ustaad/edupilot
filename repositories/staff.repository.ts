@@ -6,6 +6,7 @@ import type { IStaffRepository } from "@/interfaces/IStaffRepository";
 import type { PaginatedResult } from "@/types/api";
 import { RepositoryException } from "@/errors/AppError";
 import { resolveStaffCategory } from "@/lib/mappers/StaffPersistenceMapper";
+import { countStaffByDepartment } from "@/lib/aggregations/shared-metrics";
 
 export class StaffRepository extends BaseRepository<StaffDocument> implements IStaffRepository {
   constructor() {
@@ -324,9 +325,6 @@ export class StaffRepository extends BaseRepository<StaffDocument> implements IS
       };
 
       for (const s of all) {
-        const dept = s.department || "Unassigned";
-        analytics.byDepartment[dept] = (analytics.byDepartment[dept] || 0) + 1;
-
         const cat = s.category || "Other";
         analytics.byCategory[cat] = (analytics.byCategory[cat] || 0) + 1;
 
@@ -336,6 +334,15 @@ export class StaffRepository extends BaseRepository<StaffDocument> implements IS
         const gen = s.gender || "Unknown";
         analytics.byGender[gen] = (analytics.byGender[gen] || 0) + 1;
       }
+
+      // N22: department counts use the shared resolver — the same rule the
+      // Dashboard applies — so the Departments page can no longer disagree
+      // with it. Previously this read only the raw top-level `department`
+      // and fell back to "Unassigned", while the Dashboard read
+      // `department || professional.department || "General"`, so a record
+      // with no top-level department counted as "General" on the Dashboard
+      // and "Unassigned" here (audit: General 9 vs General 8).
+      analytics.byDepartment = countStaffByDepartment(all);
 
       return analytics;
     } catch (error) {
