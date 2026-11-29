@@ -1,6 +1,7 @@
 // services/timetable.service.ts
 import { TimetableRepository } from "@/repositories/timetable.repository";
 import { StaffRepository } from "@/repositories/staff.repository";
+import { normalizePersonName } from "@/lib/utils/normalization";
 import { AuditService } from "./AuditService";
 import { ValidationService } from "./ValidationService";
 import { CreateTimetableEntrySchema } from "@/validators/timetable";
@@ -54,6 +55,11 @@ export class TimetableService implements ITimetableService {
    * self-heal / hardcoded real names instead of wiping the grid.
    * Name shape follows the N23 precedent (top-level fullName first, with
    * personal.fullName / name as fallbacks).
+   * B22 follow-up — StaffRepository.findAll returns raw Firestore docs and
+   * never passes through the staff mapper, so the stored value can still
+   * be lowercase ("ghzandar Ali"). Normalise here (B22's shared
+   * normalizePersonName) so seeds plant normalised names and the display
+   * map below can match rows to the roster's canonical name.
    */
   private async loadRosterNames(tenantId: string): Promise<string[]> {
     try {
@@ -63,7 +69,7 @@ export class TimetableService implements ITimetableService {
       for (const member of staff || []) {
         const m: any = member as any;
         if (m?.deleted || m?.status === "archived") continue;
-        const name = String(m?.fullName || m?.personal?.fullName || m?.name || "").trim();
+        const name = normalizePersonName(String(m?.fullName || m?.personal?.fullName || m?.name || ""));
         if (!name) continue;
         const key = normalizeTeacherName(name);
         if (seen.has(key)) continue;
@@ -176,6 +182,20 @@ export class TimetableService implements ITimetableService {
       }
       await this.reconcileDefaultTimetable(tenantId, roster);
       list = await this.repo.findAll(tenantId);
+    }
+    // B22 follow-up — rows store the teacher name as free text, so the 22
+    // live rows still carry the stored lowercase value ("ghzandar Ali")
+    // even though the B15 heal passes: the name matches a roster teacher
+    // case-insensitively, so it is never an orphan. Display the roster's
+    // normalised name for a matching roster teacher instead. Display-only:
+    // nothing is written back to the stored rows.
+    if (roster.length > 0) {
+      const displayName = new Map(roster.map((n) => [normalizeTeacherName(n), n]));
+      return (list || []).map((e: any) => {
+        if (isBreakRow(e)) return e;
+        const canonical = displayName.get(normalizeTeacherName(e.teacher));
+        return canonical && canonical !== e.teacher ? { ...e, teacher: canonical } : e;
+      });
     }
     return list;
   }

@@ -4,6 +4,7 @@ import { StudentRepository } from "@/repositories/student.repository";
 import { StaffRepository } from "@/repositories/staff.repository";
 import { FeesRepository } from "@/repositories/fees.repository";
 import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
+import { normalizePersonName } from "@/lib/utils/normalization";
 
 /** Minimal shape of a staff record needed to describe the live roster. */
 export interface StaffRosterMember {
@@ -71,7 +72,12 @@ export function summarizeStaffRoster(staff: readonly StaffRosterMember[]): Staff
   const idPhrase = describeStaffIds(ids);
   const rosterLine = sorted
     .map((s) => {
-      const name = (s.fullName || "").trim() || "Unnamed staff member";
+      // B22 follow-up — StaffRepository.findAll returns raw Firestore docs
+      // and never passes through the staff mapper, so the stored value can
+      // still be lowercase ("ghzandar Ali"). Normalise here (B22's shared
+      // normalizePersonName) so the Copilot / Assistant rosters show the
+      // same title-cased name as the staff list. Display-only.
+      const name = normalizePersonName(s.fullName || "") || "Unnamed staff member";
       const designation = (s.designation || "").trim();
       return `${name} (${staffIdOf(s)}${designation ? `, ${designation}` : ""})`;
     })
