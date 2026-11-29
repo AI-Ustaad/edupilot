@@ -64,6 +64,44 @@
 //   - both video pages are force-dynamic, so the browser can never be
 //     served a stale statically-prerendered page pointing at an old
 //     bundle (see the page files).
+//
+// B12 ROUND 4 (28 Nov live verification, 23:54 PKT): the round-3 code DID
+// run in production (the banner text matched it verbatim) — and the upload
+// STILL stalled at 0% for the full 120s, then timed out. Diagnosed cause,
+// verified against the installed Firebase SDK source (firebase 10.14.1,
+// node_modules/@firebase/storage): the stall happens INSIDE the SDK's
+// resumable-upload session creation, before any byte transfers, and it is
+// NOT a code defect in the app's upload logic:
+//   - The SDK's XHR carries NO timeout (NetworkRequest.timeout_ is only
+//     the backoff budget, maxUploadRetryTime = 10 min). A request that
+//     gets no response never resolves.
+//   - A network-level failure (request never reaches the server: CORS
+//     preflight failure, DNS failure, connection reset, proxy block) is
+//     retried SILENTLY with exponential backoff (1s, 2s, 4s, ...) for up
+//     to 10 minutes — no error event fires until the budget expires.
+//   - An HTTP 4xx fails FAST instead: 403 (rules) -> storage/
+//     unauthorized, 404 (bucket missing) -> storage/unknown, 401 ->
+//     storage/unauthenticated. So the observed 120s stall with NO error
+//     event CANNOT be a Storage-rules denial or a wrong bucket name —
+//     both would have shown an error banner within seconds.
+//   - The round-2 probe already showed stalls on this exact path are
+//     real and transient: a POST to the resumable-upload endpoint stalled
+//     15s+ once, then answered in 0.5s on retry.
+//   So the session-creation request from the browser to
+//   firebasestorage.googleapis.com either hung without a response or
+//   failed at the network layer repeatedly, and the SDK — by design —
+//   never surfaced it. Two code defects in how the app handles that:
+//   (1) the timeout message BLAMED the Storage rules ("the Firebase
+//   Storage rules may be blocking the upload"), which the SDK evidence
+//   rules out for a stall — following it wastes the owner's time on a
+//   console change that cannot fix a stall; (2) the helper gave up after
+//   ONE attempt on a path proven to be transiently flaky, while the SDK
+//   itself cannot recover from a hanging XHR. So round 4: the timeout
+//   message tells the truth (browser could not reach Storage), and the
+//   upload phase retries ONCE with a fresh task after a timeout — a
+//   transient stall then succeeds instead of failing the user. Only a
+//   timeout is retried; real Storage errors (unauthorized, canceled,
+//   ...) still fail immediately, never retried.
 import { ref, uploadBytesResumable, getDownloadURL } from "firebase/storage";
 import type { UploadTaskSnapshot } from "firebase/storage";
 import { storage } from "@/lib/firebase";
@@ -73,12 +111,34 @@ import { storage } from "@/lib/firebase";
  *  settles — success or honest failure — in bounded time. */
 export const VIDEO_UPLOAD_TIMEOUT_MS = 120_000;
 
+/** Attempts for the upload phase: the first try plus ONE retry after a
+ *  timeout. Stalls on the resumable-upload path are transient (probed 28
+ *  Nov: stall once, 0.5s on retry), and the SDK cannot recover from a
+ *  hanging XHR on its own — so a timeout gets one fresh attempt. Only a
+ *  timeout is retried; real Storage errors fail immediately. */
+export const VIDEO_UPLOAD_MAX_ATTEMPTS = 2;
+
+/** Pause between the timed-out attempt and its retry, so a fresh session
+ *  creation does not fire in the same instant as the cancelled one. */
+export const VIDEO_UPLOAD_RETRY_DELAY_MS = 2_000;
+
+/** Code carried by a timeout Error raised by withTimeout, so the caller
+ *  can tell a stall apart from a real Storage error. */
+const UPLOAD_TIMEOUT_CODE = "upload-timeout";
+
+function isUploadTimeout(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    (error as Error & { code?: string }).code === UPLOAD_TIMEOUT_CODE
+  );
+}
+
 function timeoutMessage(timeoutMs: number): string {
   const seconds = Math.round(timeoutMs / 1000);
   return (
     `Video upload timed out after ${seconds} seconds — the upload made no progress. ` +
-    `Check your connection and try again. If this keeps happening, the Firebase Storage ` +
-    `rules may be blocking the upload (see below).`
+    `The browser could not reach Firebase Storage: the connection stalled before any ` +
+    `data was sent. Check your connection and try again.`
   );
 }
 
@@ -115,12 +175,15 @@ export function toStorageError(error: unknown, objectPath: string): Error {
 
 /** Race a promise against a timer. On timeout, run onTimeout (e.g. cancel
  *  the upload task) and reject with a timeout Error. The loser of the race
- *  is consumed by Promise.race, so a late rejection is never unhandled. */
+ *  is consumed by Promise.race, so a late rejection is never unhandled.
+ *  When timeoutCode is given, the timeout Error carries it, so the caller
+ *  can tell a stall apart from a real Storage error. */
 function withTimeout<T>(
   promise: Promise<T>,
   timeoutMs: number,
   onTimeout: () => void,
-  message: string
+  message: string,
+  timeoutCode?: string
 ): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeoutPromise = new Promise<T>((_, reject) => {
@@ -136,7 +199,9 @@ function withTimeout<T>(
       } catch {
         // Cancellation failing must never swallow the timeout itself.
       }
-      reject(new Error(message));
+      const err = new Error(message);
+      if (timeoutCode) (err as Error & { code?: string }).code = timeoutCode;
+      reject(err);
     }, timeoutMs);
   });
   return Promise.race([promise, timeoutPromise]).finally(() => {
@@ -146,9 +211,13 @@ function withTimeout<T>(
 
 /**
  * Upload a video file straight from the browser to Firebase Storage and
- * return its download URL. The returned promise ALWAYS settles within
- * ~VIDEO_UPLOAD_TIMEOUT_MS per phase: success, an honest Storage error,
- * or a timeout error — never a silent hang.
+ * return its download URL. The returned promise ALWAYS settles: success,
+ * an honest Storage error, or a timeout error — never a silent hang.
+ * The upload phase gets one retry after a timeout (VIDEO_UPLOAD_MAX_ATTEMPTS
+ * total): stalls on the resumable-upload path are transient, and a fresh
+ * task gives the stalled session creation a second chance. Only a timeout
+ * is retried — a real Storage error fails immediately. Worst case the
+ * upload phase takes ~2 x VIDEO_UPLOAD_TIMEOUT_MS plus the retry pause.
  */
 export async function uploadVideoToStorage(
   file: File,
@@ -159,43 +228,76 @@ export async function uploadVideoToStorage(
      *  a percentage instead of a bare spinner — a stalled upload is then
      *  visible as a stuck percentage, not a silent hang. */
     onProgress?: (bytesTransferred: number, totalBytes: number) => void;
+    /** Pause between a timed-out attempt and its retry. Tests pass 0. */
+    retryDelayMs?: number;
   }
 ): Promise<string> {
   const timeoutMs = opts?.timeoutMs ?? VIDEO_UPLOAD_TIMEOUT_MS;
+  const retryDelayMs = opts?.retryDelayMs ?? VIDEO_UPLOAD_RETRY_DELAY_MS;
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-  const objectPath = `videos/${tenantId}/${Date.now()}_${safeName}`;
-  const storageRef = ref(storage, objectPath);
-  const task = uploadBytesResumable(storageRef, file, {
-    contentType: file.type || "video/mp4",
-  });
-  // Settle explicitly through the task's state_changed observer instead of
-  // `await task`: the observer callbacks are the SDK's only settlement
-  // path, and wiring them here makes the promise settle exactly once —
-  // success, error, or (via the timeout race) cancellation. The `next`
-  // callback reports live progress (B12 round 3).
-  const uploadPromise = new Promise<void>((resolve, reject) => {
-    const unsubscribe = task.on(
-      "state_changed",
-      (snapshot: UploadTaskSnapshot) => {
-        opts?.onProgress?.(snapshot.bytesTransferred, snapshot.totalBytes);
-      },
-      (err) => {
-        unsubscribe();
-        reject(toStorageError(err, objectPath));
-      },
-      () => {
-        unsubscribe();
-        resolve();
+
+  let lastTimeoutError: Error | undefined;
+  for (let attempt = 1; attempt <= VIDEO_UPLOAD_MAX_ATTEMPTS; attempt++) {
+    // A fresh object path per attempt (new timestamp), so the retry starts
+    // a brand-new resumable session instead of resuming the stuck one.
+    const objectPath = `videos/${tenantId}/${Date.now()}_${safeName}`;
+    const storageRef = ref(storage, objectPath);
+    const task = uploadBytesResumable(storageRef, file, {
+      contentType: file.type || "video/mp4",
+    });
+    // Settle explicitly through the task's state_changed observer instead of
+    // `await task`: the observer callbacks are the SDK's only settlement
+    // path, and wiring them here makes the promise settle exactly once —
+    // success, error, or (via the timeout race) cancellation. The `next`
+    // callback reports live progress (B12 round 3).
+    const uploadPromise = new Promise<void>((resolve, reject) => {
+      const unsubscribe = task.on(
+        "state_changed",
+        (snapshot: UploadTaskSnapshot) => {
+          opts?.onProgress?.(snapshot.bytesTransferred, snapshot.totalBytes);
+        },
+        (err) => {
+          unsubscribe();
+          reject(toStorageError(err, objectPath));
+        },
+        () => {
+          unsubscribe();
+          resolve();
+        }
+      );
+    });
+    try {
+      await withTimeout(
+        uploadPromise,
+        timeoutMs,
+        () => task.cancel(),
+        timeoutMessage(timeoutMs),
+        UPLOAD_TIMEOUT_CODE
+      );
+    } catch (err) {
+      // B12 ROUND 4: only a timeout gets a retry — and only once. A real
+      // Storage error (unauthorized, canceled, ...) means the upload
+      // cannot succeed by trying again, so it fails immediately.
+      if (isUploadTimeout(err) && attempt < VIDEO_UPLOAD_MAX_ATTEMPTS) {
+        lastTimeoutError = err as Error;
+        await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
+        continue;
       }
+      throw err;
+    }
+    return withTimeout(
+      getDownloadURL(storageRef),
+      timeoutMs,
+      () => {},
+      `Video upload finished but getting its download link timed out after ${Math.round(
+        timeoutMs / 1000
+      )} seconds. Check your connection and try again.`
     );
-  });
-  await withTimeout(uploadPromise, timeoutMs, () => task.cancel(), timeoutMessage(timeoutMs));
-  return withTimeout(
-    getDownloadURL(storageRef),
-    timeoutMs,
-    () => {},
-    `Video upload finished but getting its download link timed out after ${Math.round(
-      timeoutMs / 1000
-    )} seconds. Check your connection and try again.`
+  }
+  // Unreachable: the loop either returns the download URL or throws. Kept
+  // so the function always returns or throws even if the loop is changed.
+  throw (
+    lastTimeoutError ??
+    new Error(`Video upload to storage failed. Please check your connection and try again.`)
   );
 }
