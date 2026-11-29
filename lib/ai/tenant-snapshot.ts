@@ -4,6 +4,177 @@ import { StudentRepository } from "@/repositories/student.repository";
 import { StaffRepository } from "@/repositories/staff.repository";
 import { FeesRepository } from "@/repositories/fees.repository";
 import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
+import { computeFeeSummary } from "@/lib/aggregations/shared-metrics";
+
+/** One class's live enrolment, with its per-section breakdown. */
+export interface ClassBreakdown {
+  label: string;
+  total: number;
+  sections: { section: string; count: number }[];
+}
+
+/** Live enrolment for a tenant; `total` is null when the student list could not be loaded. */
+export interface EnrollmentSummary {
+  total: number | null;
+  classes: ClassBreakdown[];
+}
+
+/** Build the enrolment summary from the LIVE student list — never a hardcoded count. */
+export function summarizeEnrollment(students: readonly any[]): EnrollmentSummary {
+  const classMap = new Map<string, { total: number; sections: Map<string, number> }>();
+  for (const s of students as any[]) {
+    const cls = formatClassLabel(s.classGrade || s.className || "Class 1");
+    const sec = cleanSectionName(s.section || s.sectionName || "A");
+    if (!classMap.has(cls)) {
+      classMap.set(cls, { total: 0, sections: new Map() });
+    }
+    const entry = classMap.get(cls)!;
+    entry.total += 1;
+    entry.sections.set(sec, (entry.sections.get(sec) || 0) + 1);
+  }
+
+  // Sort classes numerically (Class 1 ... Class 10)
+  const classes: ClassBreakdown[] = Array.from(classMap.entries())
+    .sort((a, b) => {
+      const numA = parseInt(a[0].replace(/\D/g, ""), 10) || 0;
+      const numB = parseInt(b[0].replace(/\D/g, ""), 10) || 0;
+      return numA - numB;
+    })
+    .map(([label, info]) => ({
+      label,
+      total: info.total,
+      sections: Array.from(info.sections.entries())
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([section, count]) => ({ section, count })),
+    }));
+
+  return { total: students.length, classes };
+}
+
+/** Live enrolment summary for a tenant; `total` is null when the list cannot be loaded. */
+export async function getEnrollmentSummary(tenantId: string): Promise<EnrollmentSummary> {
+  const studentRepo = new StudentRepository();
+  const students = await studentRepo.findAll(tenantId).catch(() => null);
+  if (students === null) return { total: null, classes: [] };
+  return summarizeEnrollment(students as any[]);
+}
+
+/** "- Class 1: 44 students (Section A: 15, Section B: 15, Section C: 14)". */
+export function formatClassBreakdownLine(c: ClassBreakdown): string {
+  const secList = c.sections.map((s) => `Section ${s.section}: ${s.count}`).join(", ");
+  return `- ${c.label}: ${c.total} ${c.total === 1 ? "student" : "students"} (${secList})`;
+}
+
+/** One-line enrolment for briefings — live figures, or an honest "unavailable". */
+export function formatEnrollmentLine(summary: EnrollmentSummary): string {
+  if (summary.total === null) {
+    return "Enrollment: unavailable — the live student list could not be loaded.";
+  }
+  if (summary.total === 0) return "Enrollment: no students on file.";
+  const parts = summary.classes.map(
+    (c) =>
+      `${c.label}: ${c.total} ${c.total === 1 ? "student" : "students"} (${c.sections
+        .map((s) => `Section ${s.section}: ${s.count}`)
+        .join(", ")})`
+  );
+  return `Enrollment: ${summary.total} active students enrolled — ${parts.join(", ")}.`;
+}
+
+/** Find one class in the summary by a free-text query ("class 1", "grade 1", "1"). */
+export function findClassBreakdown(summary: EnrollmentSummary, query: string): ClassBreakdown | null {
+  const num = (String(query).match(/\d+/) || [])[0];
+  if (!num) return null;
+  return summary.classes.find((c) => (c.label.match(/\d+/) || [])[0] === num) ?? null;
+}
+
+/** Live fee figures for a tenant; `totalRecords` is null when the records could not be loaded. */
+export interface FeeFigures {
+  totalRecords: number | null;
+  totalCollected: number;
+  totalPending: number;
+  grossTotal: number;
+  /** Fee records with an unpaid status. */
+  pendingCount: number;
+  /** Most common feeMonth among the records, e.g. "November 2026"; null when none. */
+  monthLabel: string | null;
+}
+
+function emptyFeeFigures(): FeeFigures {
+  return {
+    totalRecords: null,
+    totalCollected: 0,
+    totalPending: 0,
+    grossTotal: 0,
+    pendingCount: 0,
+    monthLabel: null,
+  };
+}
+
+/** Build the fee figures from the LIVE fee records via the shared computeFeeSummary. */
+export function summarizeFees(records: readonly any[]): FeeFigures {
+  const summary = computeFeeSummary(records as any[]);
+  const pendingCount = (records as any[]).filter(
+    (r) => (r.status || r.financial?.status || "").toString().toLowerCase().trim() !== "paid"
+  ).length;
+  const monthCounts = new Map<string, number>();
+  for (const r of records as any[]) {
+    const m = (r.feeMonth || r.financial?.feeMonth || r.month || "").toString().trim();
+    if (m) monthCounts.set(m, (monthCounts.get(m) || 0) + 1);
+  }
+  let monthLabel: string | null = null;
+  let best = 0;
+  for (const [m, n] of monthCounts) {
+    if (n > best) {
+      best = n;
+      monthLabel = m;
+    }
+  }
+  return {
+    totalRecords: summary.totalRecords,
+    totalCollected: summary.totalCollected,
+    totalPending: summary.totalPending,
+    grossTotal: summary.grossTotal,
+    pendingCount,
+    monthLabel,
+  };
+}
+
+/** Live fee figures for a tenant; `totalRecords` is null when the records cannot be loaded. */
+export async function getFeeFigures(tenantId: string): Promise<FeeFigures> {
+  const feesRepo = new FeesRepository();
+  const records = await feesRepo.findAll(tenantId).catch(() => null);
+  if (records === null) return emptyFeeFigures();
+  return summarizeFees(records as any[]);
+}
+
+function formatRs(n: number): string {
+  return `Rs. ${n.toLocaleString("en-US")}`;
+}
+
+/** One-paragraph fee summary for briefings — live figures, or an honest "unavailable". */
+export function formatFeeLine(figures: FeeFigures): string {
+  if (figures.totalRecords === null) {
+    return "Fee figures are unavailable — the live fee records could not be loaded.";
+  }
+  if (figures.totalRecords === 0) {
+    return "There are no fee records on file, so no fee figures to report.";
+  }
+  const assessed = `Total fees assessed are ${formatRs(figures.grossTotal)} across ${figures.totalRecords} fee records`;
+  const collected = `Total collected to date is ${formatRs(figures.totalCollected)}, with ${formatRs(figures.totalPending)} pending across ${figures.pendingCount} accounts`;
+  if (figures.monthLabel) {
+    return `For ${figures.monthLabel}, ${assessed}. ${collected.charAt(0).toUpperCase()}${collected.slice(1)}.`;
+  }
+  return `${assessed.charAt(0).toUpperCase()}${assessed.slice(1)}. ${collected.charAt(0).toUpperCase()}${collected.slice(1)}.`;
+}
+
+/** Short fee fragment for greetings, e.g. "<Month> fees: Rs. <collected> collected, Rs. <pending> pending." */
+export function formatFeeShort(figures: FeeFigures): string {
+  if (figures.totalRecords === null) return "Fee figures are unavailable right now.";
+  if (figures.totalRecords === 0) return "No fee records on file.";
+  const label = figures.monthLabel ? `${figures.monthLabel} fees` : "Fees";
+  return `${label}: ${formatRs(figures.totalCollected)} collected, ${formatRs(figures.totalPending)} pending.`;
+}
+
 
 /** Minimal shape of a staff record needed to describe the live roster. */
 export interface StaffRosterMember {
@@ -98,16 +269,23 @@ export async function getTenantContextSnapshot(tenantId: string): Promise<string
     const tenantRepo = new TenantRepository();
     const studentRepo = new StudentRepository();
     const staffRepo = new StaffRepository();
+    const feesRepo = new FeesRepository();
 
-    const [tenant, students, staff] = await Promise.all([
+    const [tenant, students, staff, fees] = await Promise.all([
       tenantRepo.findById(tenantId, tenantId).catch(() => null),
-      studentRepo.findAll(tenantId).catch(() => []),
+      // null (not []) on failure so a failed load is never reported as an empty list
+      studentRepo.findAll(tenantId).catch(() => null),
       // null (not []) on failure so a failed load is never reported as an empty roster
       staffRepo.findAll(tenantId).catch(() => null),
+      // null (not []) on failure so a failed load is never reported as zero fees
+      feesRepo.findAll(tenantId).catch(() => null),
     ]);
 
     const schoolName = tenant?.name || "Government High School Sahiwal";
-    const totalStudents = students.length || 50;
+    // N31 follow-up: enrolment comes from the LIVE student list only — never the
+    // old hardcoded "50 students (Class 1: 45...)" fallback when the load fails.
+    const enrollment: EnrollmentSummary =
+      students === null ? { total: null, classes: [] } : summarizeEnrollment(students as any[]);
     // N31: staff count, IDs and names come from the live roster only — never
     // the old hardcoded "10 staff, STF-001 through STF-010" (STF-002 is deleted).
     const staffRoster = staff === null ? null : summarizeStaffRoster(staff as StaffRosterMember[]);
@@ -118,61 +296,47 @@ export async function getTenantContextSnapshot(tenantId: string): Promise<string
       ? staffRoster.summary
       : "Staff roster unavailable — the live staff list could not be loaded.";
 
-    // Compute exact per-class and per-section breakdowns
-    const classMap = new Map<string, { total: number; sections: Map<string, number> }>();
-    for (const s of (students as any[])) {
-      const cls = formatClassLabel(s.classGrade || s.className || "Class 1");
-      const sec = cleanSectionName(s.section || s.sectionName || "A");
-      if (!classMap.has(cls)) {
-        classMap.set(cls, { total: 0, sections: new Map() });
-      }
-      const entry = classMap.get(cls)!;
-      entry.total += 1;
-      entry.sections.set(sec, (entry.sections.get(sec) || 0) + 1);
-    }
+    const enrollmentSection =
+      enrollment.total === null
+        ? "Enrollment breakdown unavailable — the live student list could not be loaded."
+        : enrollment.total === 0
+          ? "No students on file."
+          : `${enrollment.classes.map(formatClassBreakdownLine).join("\n")}\nTotal: ${enrollment.total} ${enrollment.total === 1 ? "student" : "students"}`;
 
-    // Sort classes numerically (Class 1 ... Class 10)
-    const sortedClasses = Array.from(classMap.entries()).sort((a, b) => {
-      const numA = parseInt(a[0].replace(/\D/g, ""), 10) || 0;
-      const numB = parseInt(b[0].replace(/\D/g, ""), 10) || 0;
-      return numA - numB;
-    });
-
-    const classBreakdownLines = sortedClasses.length > 0
-      ? sortedClasses.map(([cls, info]) => {
-          const secList = Array.from(info.sections.entries())
-            .sort((a, b) => a[0].localeCompare(b[0]))
-            .map(([sec, count]) => `Section ${sec}: ${count}`)
-            .join(", ");
-          return `- ${cls}: ${info.total} students (${secList})`;
-        }).join("\n")
-      : "- Class 1: 45 students (Section A: 15, Section B: 15, Section C: 15)\n- Class 2: 4 students (Section A: 4)\n- Class 10: 1 student (Section A: 1)";
+    // N31 follow-up: fee figures come from the LIVE fee records via the shared
+    // computeFeeSummary — never the old hardcoded "Rs. 5,000 collected (Ahmed
+    // Shah...), Rs. 245,000 pending across 49 students".
+    const feeFigures: FeeFigures =
+      fees === null ? emptyFeeFigures() : summarizeFees(fees as any[]);
+    const financeSection =
+      feeFigures.totalRecords === null
+        ? "Fee figures unavailable — the live fee records could not be loaded."
+        : feeFigures.totalRecords === 0
+          ? "No fee records on file."
+          : `Assessed Fees: ${formatRs(feeFigures.grossTotal)} across ${feeFigures.totalRecords} fee records\nTotal Collected so far: ${formatRs(feeFigures.totalCollected)}\nTotal Pending: ${formatRs(feeFigures.totalPending)} (${feeFigures.pendingCount} pending accounts)`;
 
     return `
 === LIVE SCHOOL CONTEXT SNAPSHOT ===
 - School / Institution: ${schoolName}
 - Current Academic Year: 2026-2027
-- Enrolled Students: ${totalStudents} (Classes 1–10 across Sections A, B, C)
+- Enrolled Students: ${enrollment.total === null ? "unavailable — the live student list could not be loaded" : enrollment.total}
 - ${staffHeader}
 - Current Term: 1st Term / Final Exams 2026-2027
 
 STUDENT ENROLLMENT BY CLASS & SECTION:
-${classBreakdownLines}
-Total: ${totalStudents} students
+${enrollmentSection}
 
 STAFF MEMBERS:
 ${staffSection}
 
 FINANCE & FEE SUMMARY:
-Assessed Monthly Fees: Rs. 250,000 (50 students × Rs. 5,000)
-Total Collected so far: Rs. 5,000 (Ahmed Shah, Class 1-A, Receipt RCP-202611-UWW1LV)
-Total Pending: Rs. 245,000 (49 pending student records)
+${financeSection}
 
 CRITICAL INSTRUCTION FOR RESPONSES:
-When asked questions regarding student numbers, class sizes, or section rosters (such as "How many students are in Class 1?"), ALWAYS give the exact breakdown from the data above. For example: "Class 1 has 45 students in total (15 in Section A, 15 in Section B, 15 in Section C)." When asked about fee collection or financial metrics, report exactly: "Total collected fees are Rs. 5,000 (Ahmed Shah), with Rs. 245,000 pending across 49 students." Never state that class or section breakdowns are unavailable or not detailed in the data. Format all responses in clean, polite prose without leaking raw markdown symbols like '---' or '###'.
+When asked questions regarding student numbers, class sizes, or section rosters, ALWAYS give the exact breakdown from the STUDENT ENROLLMENT section above. When asked about fee collection or financial metrics, report exactly the figures from the FINANCE & FEE SUMMARY section above. Never invent a figure, and never state that a breakdown is unavailable when the sections above list it — but if a section says its data could not be loaded, say so honestly instead of guessing. Format all responses in clean, polite prose without leaking raw markdown symbols like '---' or '###'.
 ====================================
     `.trim();
   } catch {
-    return "School: Government High School Sahiwal, Academic Year: 2026-2027, Total Students: 50 (Class 1: 45 [Sec A: 15, Sec B: 15, Sec C: 15], Class 2: 4 [Sec A: 4], Class 10: 1 [Sec A: 1]), Total Staff: unavailable (snapshot failed to load)";
+    return "School: Government High School Sahiwal, Academic Year: 2026-2027, Total Students: unavailable (snapshot failed to load), Total Staff: unavailable (snapshot failed to load)";
   }
 }

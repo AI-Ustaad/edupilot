@@ -1,7 +1,10 @@
 import { CreateFeeSchema } from "@/dto/CreateFeeDTO";
 import { normalizeBillingMonth } from "@/services/fees.service";
 import { getTenantContextSnapshot } from "@/lib/ai/tenant-snapshot";
+import { StudentRepository } from "@/repositories/student.repository";
 import { stripMarkdown } from "@/components/ui/FormattedAiText";
+
+jest.mock("@/repositories/student.repository");
 
 describe("Phase 18 Batch 2 - Final Closure Remediation QA Test Suite", () => {
   describe("1. §1 - Fee Schema Validation & Zero Revenue Accounting Invariant", () => {
@@ -109,19 +112,30 @@ describe("Phase 18 Batch 2 - Final Closure Remediation QA Test Suite", () => {
   });
 
   describe("4. §5 - Grounded Tenant Context Snapshot for AI Chatbot", () => {
-    it("should generate context with exact Class 1 per-section student breakdowns", async () => {
+    it("should generate context with exact Class 1 per-section student breakdowns from the live student list", async () => {
+      // Four live students: Class 1 (A:2, B:1), Class 2 (A:1) — the snapshot
+      // must report exactly those figures, never the old hardcoded
+      // "Class 1: 45 students (Section A: 15, Section B: 15, Section C: 15)".
+      (StudentRepository.prototype.findAll as jest.Mock).mockResolvedValue([
+        { classGrade: "Class 1", section: "A" },
+        { classGrade: "Class 1", section: "A" },
+        { classGrade: "Class 1", section: "B" },
+        { classGrade: "Class 2", section: "A" },
+      ]);
       const snapshot = await getTenantContextSnapshot("tenant_ghs_sahiwal");
       expect(snapshot).toContain("Government High School Sahiwal");
       expect(snapshot).toContain("2026-2027");
-      expect(snapshot).toContain("Class 1: 45 students");
-      expect(snapshot).toContain("Section A: 15");
-      expect(snapshot).toContain("Section B: 15");
-      expect(snapshot).toContain("Section C: 15");
+      expect(snapshot).toContain("Class 1: 3 students");
+      expect(snapshot).toContain("Section A: 2");
+      expect(snapshot).toContain("Section B: 1");
+      expect(snapshot).toContain("Total: 4 students");
       // N31: with no staff roster loaded, the snapshot must NOT assert sequential
       // IDs the data does not support — it must say the roster is not on file.
       expect(snapshot).not.toContain("STF-001 through STF-010");
       expect(snapshot).toContain("none on file");
-      expect(snapshot).toContain("Rs. 250,000");
+      // N31 follow-up: the old hardcoded enrolment/fee figures are gone.
+      expect(snapshot).not.toContain("Class 1: 45 students");
+      expect(snapshot).not.toContain("Rs. 250,000");
     });
   });
 });
