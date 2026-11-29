@@ -1,7 +1,10 @@
 import { CreateLessonPlanSchema } from "@/validators/teacher";
 import { LessonPlanService } from "@/services/lesson-plan.service";
 import { getTenantContextSnapshot } from "@/lib/ai/tenant-snapshot";
+import { FeesRepository } from "@/repositories/fees.repository";
 import { SettingsGeneralService } from "@/services/settings-general.service";
+
+jest.mock("@/repositories/fees.repository");
 
 describe("Batch B2 (Final Closure) Comprehensive QA Verification Suite", () => {
   describe("1. W5: Lesson Plans Class Schema & Service Preservation", () => {
@@ -32,10 +35,19 @@ describe("Batch B2 (Final Closure) Comprehensive QA Verification Suite", () => {
   });
 
   describe("2. N4: Principal Copilot Live Fee Grounding", () => {
-    it("should ground Principal Copilot snapshot with live collected Rs. 5,000 and pending Rs. 245,000", async () => {
+    it("should ground Principal Copilot snapshot with fee figures derived from the live fee records", async () => {
+      // Two live records: one paid Rs. 5,000, one pending Rs. 5,000 — the
+      // snapshot must report exactly those figures, never the old hardcoded
+      // "Rs. 245,000 pending across 49 students".
+      (FeesRepository.prototype.findAll as jest.Mock).mockResolvedValue([
+        { status: "paid", amount: 5000, amountPaid: 5000, feeMonth: "November 2026" },
+        { status: "pending", amount: 5000, amountPaid: 0, feeMonth: "November 2026" },
+      ]);
       const snapshot = await getTenantContextSnapshot("tenant_ghs_sahiwal");
       expect(snapshot).toContain("Total Collected so far: Rs. 5,000");
-      expect(snapshot).toContain("Total Pending: Rs. 245,000");
+      expect(snapshot).toContain("Total Pending: Rs. 5,000 (1 pending accounts)");
+      expect(snapshot).not.toContain("Rs. 245,000");
+      expect(snapshot).not.toContain("49 pending student records");
       // N31: with no staff roster loaded, the snapshot names nobody — the old
       // hardcoded "Ghzandar Ali (STF-001, Senior Teacher)..." line is gone.
       expect(snapshot).not.toContain("Ghzandar Ali");

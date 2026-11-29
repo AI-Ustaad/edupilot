@@ -3,7 +3,8 @@ import { withAuth, withTenant, withErrorHandler } from "@/route-helpers";
 import { createSuccessResponse, createErrorResponse } from "@/lib/api/response";
 import { agentRegistry } from "@/lib/ai/agents/AgentRegistry";
 import { enforceAiQuota, createAiErrorResponse, recordAiTelemetry } from "@/lib/ai/ai-quota-guard";
-import { getTenantContextSnapshot, getStaffRosterSummary } from "@/lib/ai/tenant-snapshot";
+import { getTenantContextSnapshot, getStaffRosterSummary, getEnrollmentSummary, getFeeFigures, formatEnrollmentLine, formatFeeLine, formatFeeShort, findClassBreakdown } from "@/lib/ai/tenant-snapshot";
+import type { EnrollmentSummary, FeeFigures } from "@/lib/ai/tenant-snapshot";
 import type { TenantContext } from "@/types/api";
 
 export const POST = withErrorHandler(
@@ -59,23 +60,55 @@ export const POST = withErrorHandler(
             ? `${staffRoster.count} staff members ${staffRoster.idPhrase}`
             : `no staff members on file`)
           : `a staff roster that could not be loaded`;
+        // N31 follow-up: enrolment and fee answers come from the LIVE student
+        // list and fee records — never the old hardcoded "50 students
+        // (Class 1: 45...), Rs. 5,000 collected, Rs. 245,000 pending".
+        const enrollment = await getEnrollmentSummary(tenantId).catch(
+          () => ({ total: null, classes: [] }) as EnrollmentSummary
+        );
+        const feeFigures = await getFeeFigures(tenantId).catch(
+          () =>
+            ({
+              totalRecords: null,
+              totalCollected: 0,
+              totalPending: 0,
+              grossTotal: 0,
+              pendingCount: 0,
+              monthLabel: null,
+            }) as FeeFigures
+        );
         let fallbackAnswer = "";
         const qLower = String(question).toLowerCase();
 
         if (qLower.includes("student") || qLower.includes("enroll") || qLower.includes("count") || qLower.includes("class 1") || qLower.includes("class")) {
           if (qLower.includes("class 1") || qLower.includes("grade 1")) {
-            fallbackAnswer = `Class 1 currently has 45 enrolled students (15 in Section A, 15 in Section B, and 15 in Section C). Total school enrollment is 50 students.`;
+            const c1 = findClassBreakdown(enrollment, "1");
+            fallbackAnswer =
+              enrollment.total === null
+                ? `The live student list could not be loaded, so I cannot report current Class 1 enrollment.`
+                : c1
+                  ? `Class 1 currently has ${c1.total} enrolled students (${c1.sections
+                      .map((s) => `${s.count} in Section ${s.section}`)
+                      .join(", ")}). Total school enrollment is ${enrollment.total} students.`
+                  : `Class 1 has no students on file. Total school enrollment is ${enrollment.total} students.`;
           } else {
-            fallbackAnswer = `Government High School Sahiwal currently has 50 enrolled students across Class 1 (45 students: Section A: 15, Section B: 15, Section C: 15), Class 2 (4 students: Section A: 4), and Class 10 (1 student: Section A: 1). Academic year 2026-2027 is active.`;
+            fallbackAnswer =
+              enrollment.total === null
+                ? `The live student list could not be loaded, so I cannot report current enrollment.`
+                : `Government High School Sahiwal — ${formatEnrollmentLine(enrollment)} Academic year 2026-2027 is active.`;
           }
         } else if (qLower.includes("fee") || qLower.includes("collect") || qLower.includes("pending") || qLower.includes("revenue")) {
-          fallbackAnswer = `For November 2026, total fees assessed are Rs. 250,000 across 50 students. Total collected to date is Rs. 5,000 (Ahmed Shah, Class 1-A, Receipt RCP-202611-UWW1LV) with Rs. 245,000 pending across 49 students.`;
+          fallbackAnswer = formatFeeLine(feeFigures);
         } else if (qLower.includes("teacher") || qLower.includes("staff")) {
           fallbackAnswer = staffAnswer;
         } else if (qLower.includes("year") || qLower.includes("academic") || qLower.includes("term")) {
           fallbackAnswer = `The active academic year across all modules is 2026-2027. Previous academic year 2025-2026 has been marked as Completed.`;
         } else {
-          fallbackAnswer = `Welcome to Government High School Sahiwal management assistant. Academic year 2026-2027 is active with 50 students and ${staffShort}. November fees: Rs. 5,000 collected, Rs. 245,000 pending. How can I assist you further?`;
+          const enrollmentShort =
+            enrollment.total === null
+              ? `an enrollment count that could not be loaded`
+              : `${enrollment.total} students`;
+          fallbackAnswer = `Welcome to Government High School Sahiwal management assistant. Academic year 2026-2027 is active with ${enrollmentShort} and ${staffShort}. ${formatFeeShort(feeFigures)} How can I assist you further?`;
         }
 
         await recordAiTelemetry({
