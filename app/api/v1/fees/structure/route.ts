@@ -3,7 +3,8 @@ import { withErrorHandler } from "@/route-helpers";
 import { withAuthAndPermission } from "@/route-helpers/withAuthAndPermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { FeeStructureRepository } from "@/repositories/fee-structure.repository";
-import { createSuccessResponse, createApiResponse } from "@/lib/api/response";
+import { createSuccessResponse, createApiResponse, createErrorResponse } from "@/lib/api/response";
+import { validateFeeStructureAmounts } from "@/lib/validation/fee-structure";
 import { invalidateCache } from "@/lib/cache";
 import { adminDb } from "@/lib/firebase-admin";
 
@@ -83,6 +84,20 @@ export const POST = withErrorHandler(
       const body = await req.json();
 
       const { classFees = [], categories = [], discounts = [] } = body;
+
+      // Fee-structure validation hole (live-verified 29 Nov 2026): the
+      // old code wrote any number a caller sent — a -1 class fee was
+      // stored, and a 0 class fee was silently coerced to 5000 by the
+      // `|| 5000` fallback below. Reject non-positive amounts with a
+      // clear 400 before any write; never coerce, never save.
+      const validationError = validateFeeStructureAmounts({
+        classFees,
+        categories,
+      });
+      if (validationError) {
+        return createErrorResponse(400, validationError);
+      }
+
       const db = adminDb;
       const batch = db.batch();
 
@@ -96,7 +111,7 @@ export const POST = withErrorHandler(
           feeType: "Tuition",
           classGrade: cf.classGrade,
           classId: cf.classGrade,
-          amount: Number(cf.amount) || 5000,
+          amount: Number(cf.amount),
           frequency: "Monthly",
           tenantId,
           deleted: false,
@@ -113,7 +128,7 @@ export const POST = withErrorHandler(
           id: docId,
           name: cat.name,
           feeType: cat.feeType || "Other",
-          amount: Number(cat.amount) || 0,
+          amount: Number(cat.amount),
           frequency: cat.frequency || "Monthly",
           tenantId,
           deleted: false,
