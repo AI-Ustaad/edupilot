@@ -19,6 +19,18 @@
 // timeout), and maps Storage errors — above all storage/unauthorized,
 // which names the Firebase Storage rule that must be fixed — to clear
 // string messages. A hang with no feedback must never happen again.
+//
+// B12 ROUND 4 (28 Nov live verification, 23:54 PKT): the round-3 code ran
+// in production and the upload STILL stalled at 0% for the full 120s.
+// Verified against the installed Firebase SDK source: the stall happens
+// inside the SDK's resumable-upload session creation — the SDK's XHR has
+// no timeout and network-level failures are retried silently for up to 10
+// min — while an HTTP 4xx (403 rules, 404 bucket) fails FAST. So a stall
+// is a network-reachability failure, never a rules denial. These tests
+// pin the round-4 guarantees: the timeout message tells the truth (never
+// blames the Storage rules), and the upload phase retries ONCE with a
+// fresh task after a timeout — a transient stall then succeeds. Only a
+// timeout is retried; real Storage errors fail immediately, never retried.
 import { ref, uploadBytesResumable, getDownloadURL } from "firebase/storage";
 import { uploadVideoToStorage } from "@/lib/storage/clientUpload";
 
@@ -140,12 +152,14 @@ describe("uploadVideoToStorage", () => {
     // Round-2 regression: the task's observer callbacks are never invoked
     // (stalled request / endless retry loop). The helper must reject with
     // a timeout error and cancel the task — never leave the caller pending.
+    // Round 4: the helper retries once on timeout, so the rejection comes
+    // from the second attempt; retryDelayMs: 0 keeps this test fast.
     const { task } = makeFakeTask();
     mockUpload.mockReturnValue(task);
     const file = new File(["x"], "test.mp4", { type: "video/mp4" });
-    await expect(uploadVideoToStorage(file, "tenant1", { timeoutMs: 50 })).rejects.toThrow(
-      /timed out after 0 seconds|timed out/i
-    );
+    await expect(
+      uploadVideoToStorage(file, "tenant1", { timeoutMs: 50, retryDelayMs: 0 })
+    ).rejects.toThrow(/timed out after 0 seconds|timed out/i);
     expect(task.cancel).toHaveBeenCalled();
   });
 
@@ -170,9 +184,9 @@ describe("uploadVideoToStorage", () => {
     });
     mockUpload.mockReturnValue(task);
     const file = new File(["x"], "test.mp4", { type: "video/mp4" });
-    await expect(uploadVideoToStorage(file, "tenant1", { timeoutMs: 50 })).rejects.toThrow(
-      /timed out/i
-    );
+    await expect(
+      uploadVideoToStorage(file, "tenant1", { timeoutMs: 50, retryDelayMs: 0 })
+    ).rejects.toThrow(/timed out/i);
   });
 
   it("reports live upload progress through onProgress", async () => {
@@ -190,5 +204,73 @@ describe("uploadVideoToStorage", () => {
     const onProgress = jest.fn();
     await uploadVideoToStorage(file, "tenant1", { onProgress });
     expect(onProgress).toHaveBeenCalledWith(100, 400);
+  });
+
+  it("retries once with a fresh task when the first attempt times out, and succeeds", async () => {
+    // Round 4: the 23:54 verification stalled at 0% for the full 120s —
+    // the session-creation request never completed, and the SDK cannot
+    // recover from a hanging XHR on its own. Stalls on this path are
+    // transient (probed 28 Nov: stall once, 0.5s on retry), so a timeout
+    // gets one fresh attempt instead of failing the user outright.
+    const stalled = makeFakeTask();
+    const completing = makeFakeTask();
+    mockUpload
+      .mockImplementationOnce(() => stalled.task) // never settles -> timeout
+      .mockImplementation(() => {
+        queueMicrotask(() => completing.callbacks.complete?.());
+        return completing.task;
+      });
+    const file = new File(["x"], "test.mp4", { type: "video/mp4" });
+    const url = await uploadVideoToStorage(file, "tenant1", {
+      timeoutMs: 50,
+      retryDelayMs: 0,
+    });
+    expect(mockUpload).toHaveBeenCalledTimes(2);
+    expect(stalled.task.cancel).toHaveBeenCalled();
+    expect(mockRef).toHaveBeenCalledTimes(2);
+    expect(url).toContain("firebasestorage.googleapis.com");
+  });
+
+  it("rejects with an honest timeout message — never blaming the Storage rules — when both attempts stall", async () => {
+    // Round 4: the old timeout message blamed the Storage rules, but the
+    // SDK evidence rules that out for a stall — a rules denial fails FAST
+    // with storage/unauthorized, it does not stall for 120s. The message
+    // must say the browser could not reach Storage, not send the owner to
+    // change rules for a network stall.
+    const { task } = makeFakeTask();
+    mockUpload.mockReturnValue(task);
+    const file = new File(["x"], "test.mp4", { type: "video/mp4" });
+    let caught: unknown;
+    try {
+      await uploadVideoToStorage(file, "tenant1", { timeoutMs: 50, retryDelayMs: 0 });
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).message).toMatch(/could not reach Firebase Storage/i);
+    expect((caught as Error).message).not.toMatch(/rules/i);
+    expect(mockUpload).toHaveBeenCalledTimes(2);
+    expect(task.cancel).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not retry a real Storage error", async () => {
+    // Round 4: only a timeout gets a retry. A real Storage error means
+    // the upload cannot succeed by trying again — retrying it would just
+    // burn another timeout and delay the honest error.
+    const { task, callbacks } = makeFakeTask();
+    mockUpload.mockImplementation(() => {
+      queueMicrotask(() =>
+        callbacks.error?.({
+          code: "storage/unauthorized",
+          message: "User does not have permission to access 'videos/tenant1/123_test.mp4'.",
+        })
+      );
+      return task;
+    });
+    const file = new File(["x"], "test.mp4", { type: "video/mp4" });
+    await expect(
+      uploadVideoToStorage(file, "tenant1", { timeoutMs: 50, retryDelayMs: 0 })
+    ).rejects.toThrow(/storage\/unauthorized.*Storage rules/i);
+    expect(mockUpload).toHaveBeenCalledTimes(1);
   });
 });
