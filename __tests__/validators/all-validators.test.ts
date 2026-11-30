@@ -42,6 +42,11 @@ import {
 } from "@/validators/parent";
 
 import {
+  PAKISTANI_PHONE_MESSAGE,
+  PLACEHOLDER_EMAIL_MESSAGE,
+} from "@/lib/validation/contact";
+
+import {
   CreateTimetableEntrySchema,
 } from "@/validators/timetable";
 
@@ -781,6 +786,56 @@ describe("RegisterParentSchema", () => {
       studentIds: ["s1"],
     });
     expect(result.phone).toBe("");
+  });
+
+  // Parents page — B21 shared contact validation: the create form is also
+  // the "Invite to Portal" flow, pre-filled from a guardian record.
+  it("normalises a +92 phone to canonical 11-digit form on parse", () => {
+    const result = RegisterParentSchema.parse({
+      email: "parent@school.com",
+      password: "password123",
+      fullName: "Mr. Khan",
+      phone: "+92 300 1234567",
+      studentIds: ["s1"],
+    });
+    expect(result.phone).toBe("03001234567");
+  });
+
+  it("accepts a stored legacy 10-digit phone unchanged (invite flow grandfathering)", () => {
+    // The route cannot tell an unchanged guardian phone from a newly typed
+    // one, so the legacy shape passes through; the client enforces the
+    // strict create rule for freshly typed values.
+    const result = RegisterParentSchema.parse({
+      email: "parent@school.com",
+      password: "password123",
+      fullName: "Mr. Khan",
+      phone: "0303341057",
+      studentIds: ["s1"],
+    });
+    expect(result.phone).toBe("0303341057");
+  });
+
+  it("rejects an invalid phone with a clear message", () => {
+    expect(() =>
+      RegisterParentSchema.parse({
+        email: "parent@school.com",
+        password: "password123",
+        fullName: "Mr. Khan",
+        phone: "12345",
+        studentIds: ["s1"],
+      })
+    ).toThrow(PAKISTANI_PHONE_MESSAGE);
+  });
+
+  it("rejects a placeholder email with a clear message", () => {
+    expect(() =>
+      RegisterParentSchema.parse({
+        email: "parent@example.com",
+        password: "password123",
+        fullName: "Mr. Khan",
+        studentIds: ["s1"],
+      })
+    ).toThrow(PLACEHOLDER_EMAIL_MESSAGE);
   });
 });
 
