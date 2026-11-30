@@ -1,4 +1,6 @@
+export const runtime = "nodejs";
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 import { createWorker } from "tesseract.js";
 import { withAuth, withTenant, withErrorHandler } from "@/route-helpers";
 import { createSuccessResponse, createErrorResponse } from "@/lib/api/response";
@@ -6,6 +8,9 @@ import { AuditService } from "@/services/AuditService";
 import { logger } from "@/lib/logger/logger";
 import { enforceAiQuota, createAiErrorResponse, recordAiTelemetry } from "@/lib/ai/ai-quota-guard";
 import type { TenantContext } from "@/types/api";
+
+// Same 4MB cap as OCRService, below the Vercel serverless body limit.
+const MAX_FILE_SIZE = 4_000_000;
 
 function base64ToBuffer(base64: string): Buffer {
   const base64Data = base64.includes(",") ? base64.split(",")[1] : base64;
@@ -44,6 +49,10 @@ export const POST = withErrorHandler(
       if (documentType !== "salary_slip") return createErrorResponse(400, "Unsupported type");
 
       const buffer = base64ToBuffer(image);
+      if (buffer.length === 0) return createErrorResponse(400, "Invalid image data");
+      if (buffer.length > MAX_FILE_SIZE) {
+        return createErrorResponse(413, "File is too large. Maximum size is 4MB.");
+      }
       const audit = new AuditService();
       const startTime = Date.now();
 
@@ -52,12 +61,23 @@ export const POST = withErrorHandler(
         return createErrorResponse(422, "PDF OCR extraction is not supported");
       }
 
+      let extractedText = "";
       try {
+        // Always terminate the worker — the old code leaked it whenever
+        // recognize() threw.
         const worker = await createWorker("eng");
-        const { data } = await worker.recognize(buffer);
-        await worker.terminate();
+        try {
+          const { data } = await worker.recognize(buffer);
+          extractedText = data.text;
+        } finally {
+          try {
+            await worker.terminate();
+          } catch {
+            // Termination is best-effort.
+          }
+        }
 
-        const extractedData = extractSalaryFields(data.text);
+        const extractedData = extractSalaryFields(extractedText);
         const processingTimeMs = Date.now() - startTime;
 
         logger.info("[OCR] Document processed", {

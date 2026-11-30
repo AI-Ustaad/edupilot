@@ -1,7 +1,7 @@
 // services/OCRService.ts
 import { OCRResult, DocumentType } from "@/types/ocr";
 import { AIGateway } from "@/lib/ai/gateway/AIGateway";
-import { OCRException } from "@/errors/AppError";
+import { OCRException, AppError } from "@/errors/AppError";
 import { AuditService } from "./AuditService";
 import sharp from "sharp";
 import type { IOCRService } from "@/interfaces/IOCRService";
@@ -137,8 +137,11 @@ export class OCRService implements IOCRService {
         processingTimeMs,
       };
     } catch (error) {
+      // Preserve the real cause: a ProviderException (e.g. GEMINI_API_KEY
+      // not configured, AI response invalid) must reach the caller with its
+      // message instead of collapsing to a generic "OCR processing failed".
       throw new OCRException(
-        error instanceof OCRException ? error.message : "OCR processing failed",
+        error instanceof AppError ? error.message : "OCR processing failed",
         { mimeType, fileName, documentType }
       );
     }

@@ -7,6 +7,7 @@ import { Upload, Loader2, FileText, Image as ImageIcon, UserPlus, AlertCircle, C
 // 🚀 Hooks
 import { useCreateStaff } from "@/hooks/useStaff";
 import { useToast } from "@/components/ToastProvider";
+import { extractErrorMessage } from "@/lib/api/errorMessage";
 import { mapOCRToStaffForm } from "@/lib/mappers/staff.mapper";
 
 export default function StaffOCRPage() {
@@ -30,12 +31,16 @@ export default function StaffOCRPage() {
     if (!file) return setError("Please select a file.");
     setExtracting(true); 
     setError("");
+    const controller = new AbortController();
+    // Server allows up to 60s (maxDuration); the Gemini call can need it.
+    const timeoutId = setTimeout(() => controller.abort(), 55000);
     try {
       const formData = new FormData();
       formData.append("file", file);
       
       // 🚀 Calling the new Staff OCR API (Hybrid Google Vision + PDF Parse)
-      const res = await fetch("/api/v1/staff/ocr", { method: "POST", body: formData });
+      const res = await fetch("/api/v1/staff/ocr", { method: "POST", body: formData, signal: controller.signal });
+      clearTimeout(timeoutId);
       const json = await res.json();
       
       if (res.ok && json.success) {
@@ -43,10 +48,17 @@ export default function StaffOCRPage() {
         setExtractedData(staffFormData);
         showToast("Data extracted successfully!", "success");
       } else {
-        setError(json.error || "Extraction failed.");
+        // Error responses carry `message`, not `error` — the old code read
+        // json.error and always fell back to the generic string.
+        setError(json.message || "Extraction failed.");
       }
-    } catch (err) { 
-      setError("Network error."); 
+    } catch (err: any) {
+      clearTimeout(timeoutId);
+      if (err?.name === "AbortError") {
+        setError("Extraction timed out after 55 seconds. Please retry with a clearer document.");
+      } else {
+        setError("Network error.");
+      }
     } 
     finally { setExtracting(false); }
   };
@@ -70,7 +82,11 @@ export default function StaffOCRPage() {
       onSuccess: () => {
         showToast("Staff member created successfully!", "success");
         setTimeout(() => router.push("/staff"), 1500);
-      }
+      },
+      onError: (err: any) => {
+        // Without this, a failed create silently left the user on the page.
+        setError(extractErrorMessage(err, "Creating staff member failed."));
+      },
     });
   };
 
