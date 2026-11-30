@@ -9,6 +9,7 @@ import { PERMISSIONS } from "@/lib/auth/permissions";
 import { createApiResponse, createErrorResponse } from "@/lib/api/response";
 import { OCRService } from "@/services/OCRService";
 import { logger } from "@/lib/logger/logger";
+import { AppError } from "@/errors/AppError";
 import { enforceAiQuota, createAiErrorResponse, recordAiTelemetry } from "@/lib/ai/ai-quota-guard";
 import type { TenantContext } from "@/types/api";
 
@@ -30,16 +31,17 @@ export const POST = withErrorHandler(
             return createErrorResponse(400, "No file provided");
           }
 
-          const bytes = await file.arrayBuffer();
-          const buffer = Buffer.from(new Uint8Array(bytes));
-
           const ocrService = new OCRService();
 
-          // Validate file first
+          // Validate BEFORE reading the bytes into memory, so an oversized
+          // or unsupported file fails fast instead of being buffered first.
           const validationError = ocrService.validateFile(file.type, file.name, file.size);
           if (validationError) {
             return createErrorResponse(415, validationError);
           }
+
+          const bytes = await file.arrayBuffer();
+          const buffer = Buffer.from(new Uint8Array(bytes));
 
           const startTime = Date.now();
           try {
@@ -102,7 +104,15 @@ export const POST = withErrorHandler(
               error: err.message,
             });
 
-            return createErrorResponse(500, "Staff OCR processing failed.");
+            // Surface the real cause (e.g. provider not configured, AI
+            // response invalid) instead of swallowing it behind a generic
+            // 500: AppError messages from the OCR stack are safe to show.
+            const status = err instanceof AppError ? err.statusCode : 500;
+            const message =
+              err instanceof AppError
+                ? err.message
+                : "Staff OCR processing failed.";
+            return createErrorResponse(status, message);
           }
         }
       )

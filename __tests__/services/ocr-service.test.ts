@@ -1,0 +1,104 @@
+const mockGatewayProcess = jest.fn();
+const mockAuditLog = jest.fn();
+
+jest.mock("@/lib/ai/gateway/AIGateway", () => ({
+  AIGateway: jest.fn().mockImplementation(() => ({
+    processDocument: mockGatewayProcess,
+  })),
+}));
+jest.mock("@/services/AuditService", () => ({
+  AuditService: jest.fn().mockImplementation(() => ({
+    log: mockAuditLog,
+  })),
+}));
+jest.mock("sharp", () => ({
+  __esModule: true,
+  default: jest.fn(() => ({
+    metadata: jest.fn().mockResolvedValue({ width: 100, height: 100 }),
+  })),
+}));
+
+import { OCRService } from "@/services/OCRService";
+import { ProviderException } from "@/errors/AppError";
+
+const GATEWAY_OK = {
+  fields: {
+    fullName: { value: "Ali Raza", confidence: 0.9, needsReview: false },
+  },
+  overallConfidence: 0.9,
+  humanReviewRequired: false,
+  providerUsed: "gemini",
+  modelUsed: "gemini-1.5-flash",
+};
+
+describe("OCRService", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockAuditLog.mockResolvedValue(undefined);
+    mockGatewayProcess.mockResolvedValue(GATEWAY_OK);
+  });
+
+  it("returns the gateway result with processing time and audits it", async () => {
+    const service = new OCRService();
+    const buffer = Buffer.from("fake-image-bytes");
+    const result = await service.processDocument(
+      buffer,
+      "image/png",
+      "slip.png",
+      "tenant123",
+      "user123",
+      "staff"
+    );
+
+    expect(result.fields.fullName.value).toBe("Ali Raza");
+    expect(result.overallConfidence).toBe(0.9);
+    expect(result.processingTimeMs).toBeGreaterThanOrEqual(0);
+    expect(mockAuditLog).toHaveBeenCalledWith(
+      expect.objectContaining({ action: "ocr.processed", userId: "user123" })
+    );
+  });
+
+  it("preserves a provider error message instead of collapsing it", async () => {
+    mockGatewayProcess.mockRejectedValue(
+      new ProviderException("GEMINI_API_KEY is not configured")
+    );
+    const service = new OCRService();
+
+    await expect(
+      service.processDocument(
+        Buffer.from("fake-image-bytes"),
+        "image/png",
+        "slip.png",
+        "tenant123",
+        "user123",
+        "staff"
+      )
+    ).rejects.toThrow("GEMINI_API_KEY is not configured");
+  });
+
+  it("rejects oversized files with a clear validation message", async () => {
+    const service = new OCRService();
+    const big = Buffer.alloc(4_000_001);
+
+    await expect(
+      service.processDocument(big, "image/png", "big.png", "tenant123", "user123", "staff")
+    ).rejects.toThrow(/too large/i);
+    expect(mockGatewayProcess).not.toHaveBeenCalled();
+  });
+
+  it("rejects unsupported file types before calling the provider", async () => {
+    const service = new OCRService();
+
+    await expect(
+      service.processDocument(
+        Buffer.from("x"),
+        "text/plain",
+        "notes.txt",
+        "tenant123",
+        "user123",
+        "staff"
+      )
+    ).rejects.toThrow(/Unsupported file type/);
+    expect(mockGatewayProcess).not.toHaveBeenCalled();
+  });
+});

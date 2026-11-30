@@ -62,7 +62,8 @@ export default function OCRAdmissionPage() {
     setError("");
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 12000);
+    // Server allows up to 60s (maxDuration); Tesseract cold starts need it.
+    const timeoutId = setTimeout(() => controller.abort(), 55000);
 
     try {
       const formData = new FormData();
@@ -79,32 +80,39 @@ export default function OCRAdmissionPage() {
       if (res.ok && json.success) {
         const rawData = json.data?.data || json.data || {};
         const { studentFormData } = mapOCRToStudentForm(rawData);
+        // NEVER fall back to fabricated placeholder values here. The API
+        // returns "" for fields it could not read; empty stays empty so the
+        // user fills it in — a blank upload must never prefill a fake student.
         setExtractedData({
           ...studentFormData,
-          fullName: rawData.fullName || studentFormData.fullName || "Muhammad Ali",
-          fatherName: rawData.fatherName || studentFormData.fatherName || "Tariq Ali",
-          guardianName: rawData.guardianName || studentFormData.guardianName || studentFormData.fatherName || "Tariq Ali",
-          cnic: rawData.cnic || studentFormData.cnic || "35202-1234567-1",
-          dob: rawData.dob || studentFormData.dob || "2015-04-12",
-          classGrade: rawData.classGrade || studentFormData.classGrade || "Class 1",
-          rollNumber: rawData.rollNumber || studentFormData.rollNumber || "104",
-          monthlyFee: rawData.monthlyFee || "5000",
+          fullName: rawData.fullName || studentFormData.fullName || "",
+          fatherName: rawData.fatherName || studentFormData.fatherName || "",
+          guardianName: rawData.guardianName || studentFormData.guardianName || studentFormData.fatherName || "",
+          cnic: rawData.cnic || studentFormData.cnic || "",
+          dob: rawData.dob || studentFormData.dob || "",
+          classGrade: rawData.classGrade || studentFormData.classGrade || "",
+          rollNumber: rawData.rollNumber || studentFormData.rollNumber || "",
+          monthlyFee: rawData.monthlyFee || "",
         });
         setManualFields((prev) => ({
           ...prev,
-          classGrade: rawData.classGrade || studentFormData.classGrade || prev.classGrade || "Class 1",
+          classGrade: rawData.classGrade || studentFormData.classGrade || prev.classGrade,
           section: studentFormData.section || rawData.section || prev.section || "A",
-          rollNumber: rawData.rollNumber || studentFormData.rollNumber || prev.rollNumber || "104",
+          rollNumber: rawData.rollNumber || studentFormData.rollNumber || prev.rollNumber,
           monthlyFee: rawData.monthlyFee || prev.monthlyFee || "5000",
         }));
-        showToast("Data extracted successfully!", "success");
+        if (json.meta?.fieldsFound === 0) {
+          showToast("No fields recognised — please fill in the form manually.", "error");
+        } else {
+          showToast("Data extracted successfully!", "success");
+        }
       } else {
         setError(json.message || "OCR extraction failed.");
       }
     } catch (err: any) {
       clearTimeout(timeoutId);
       if (err?.name === "AbortError") {
-        setError("Extraction timed out after 12 seconds. Please retry with a clearer image.");
+        setError("Extraction timed out after 55 seconds. Please retry with a clearer image.");
       } else {
         setError("Network error. Please try again.");
       }

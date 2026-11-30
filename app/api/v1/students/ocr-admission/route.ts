@@ -1,12 +1,18 @@
+export const runtime = "nodejs";
 export const dynamic = 'force-dynamic';
+export const maxDuration = 60;
 import { createWorker } from "tesseract.js";
 import { withAuth, withTenant, withErrorHandler } from "@/route-helpers";
 import { withPermission } from "@/lib/auth/rbac";
 import { PERMISSIONS } from "@/lib/auth/permissions";
-import { createSuccessResponse, createErrorResponse, createApiResponse } from "@/lib/api/response";
-import { checkStudentQuota } from "@/lib/quota-guard";
+import { createSuccessResponse, createErrorResponse } from "@/lib/api/response";
 import { enforceAiQuota, createAiErrorResponse, recordAiTelemetry } from "@/lib/ai/ai-quota-guard";
 import type { TenantContext } from "@/types/api";
+
+// Keep uploads below the Vercel serverless body cap (4.5 MB) — same limit as
+// OCRService.MAX_FILE_SIZE, so an oversized file fails fast with a clear
+// message instead of a platform 413.
+const MAX_FILE_SIZE = 4_000_000;
 
 function bufferToBase64(buffer: Buffer, mimeType = "image/jpeg"): string {
   return `data:${mimeType};base64,${buffer.toString("base64")}`;
@@ -30,26 +36,59 @@ function getImageMime(buffer: Buffer, mimeType?: string): string {
   return "image/jpeg";
 }
 
+// NEVER return fabricated placeholder values here. Every field defaults to
+// "" when the document does not contain it: a failed or blank upload must
+// surface as an extraction failure (422), never as a complete fake student
+// ("Muhammad Ali" / CNIC 35202-1234567-1 / 03001234567) that could be
+// admitted in one click. The client shows empty fields for the user to fill.
+//
+// Values are cut at the next field label: the old greedy `([A-Za-z\s]+)`
+// captures swallowed every following label ("Class 5 Roll No 23 Monthly
+// Fee Rs" as one class value), so extraction is label-aware. Multi-word
+// labels end a value anywhere; single-word labels only count when followed
+// by ":" — otherwise a value that itself starts with the label word
+// ("Class: Class 5") gets cut to "".
+const NEXT_LABEL =
+  /(Student Name|Full Name|Father's Name|Father Name|Guardian Name|Guardian Phone|Emergency Contact|Date of Birth|Residential Address|Roll No\.?|Roll Number|Monthly Fee|Tuition Fee|Previous School|(?:CNIC|B-?Form|DOB|Phone|Mobile|Contact|Address|Class|Grade|Fee|Gender|Sex|Religion|Guardian|Father|Name|Medical)\s*:)/i;
+
+function labelledValue(text: string, label: RegExp): string {
+  const m = text.match(label);
+  if (!m || m.index === undefined) return "";
+  const rest = text.slice(m.index + m[0].length);
+  const next = rest.match(NEXT_LABEL);
+  const raw = (next && next.index !== undefined ? rest.slice(0, next.index) : rest).trim();
+  return raw.replace(/^[:\s\-]+/, "").replace(/[:\s]+$/, "").trim();
+}
+
 function extractStudentFields(text: string) {
   const n = text.replace(/\s+/g, " ");
-  const fatherName = n.match(/(?:Father|Father Name|Father's Name)[:\s]*([A-Za-z\s\.]+)/i)?.[1]?.trim() || "Tariq Ali";
-  const guardianName = n.match(/(?:Guardian Name|Guardian)[:\s]*([A-Za-z\s\.]+)/i)?.[1]?.trim() || fatherName;
-  const rawFee = n.match(/(?:Monthly Fee|Tuition Fee|Fee)[:\s]*(?:Rs\.?|PKR)?\s*([0-9,]+)/i)?.[1]?.replace(/,/g, "") || "5000";
+  const fatherName = labelledValue(n, /(?:Father's Name|Father Name|Father)[:\s]*/i);
+  const guardianName = labelledValue(n, /(?:Guardian Name|Guardian)[:\s]*/i) || fatherName;
+  const feeSegment = labelledValue(n, /(?:Monthly Fee|Tuition Fee|\bFee\b)[:\s]*/i);
+  const rawFee = feeSegment.match(/([0-9][0-9,]*)/)?.[1]?.replace(/,/g, "") || "";
+  const guardianPhoneSegment = labelledValue(n, /(?:Guardian Phone|Emergency Contact|Contact)[:\s]*/i);
+  const guardianPhoneFromLabel = guardianPhoneSegment.match(/\b(03[0-9]{9})\b/)?.[1] || "";
+
+  let classGrade = labelledValue(n, /(?:\bClass\b|\bGrade\b)[:\s]*/i);
+  if (/^\d+$/.test(classGrade)) classGrade = `Class ${classGrade}`;
+
+  const genderValue = labelledValue(n, /(?:Gender|Sex)[:\s]*/i);
+  const gender = /^(Male|Female|Other)\b/i.test(genderValue) ? genderValue.split(/\s+/)[0] : "";
 
   return {
-    fullName: n.match(/(?:Student Name|Full Name|Name)[:\s]*([A-Za-z\s\.]+)/i)?.[1]?.trim() || "Muhammad Ali",
+    fullName: labelledValue(n, /(?:Student Name|Full Name|Name)[:\s]*/i),
     fatherName,
     guardianName,
-    cnic: n.match(/\b([0-9]{5}-[0-9]{7}-[0-9]|[0-9]{13})\b/)?.[1] || "35202-1234567-1",
-    dob: n.match(/(?:DOB|Date of Birth)[:\s]*([0-9]{1,2}[/-][0-9]{1,2}[/-][0-9]{2,4})/i)?.[1] || "2015-04-12",
-    phone: n.match(/\b(03[0-9]{9})\b/)?.[1] || "03001234567",
-    guardianPhone: n.match(/(?:Guardian Phone|Emergency Contact|Contact)[:\s]*(03[0-9]{9})/i)?.[1] || n.match(/\b(03[0-9]{9})\b/)?.[1] || "03001234567",
-    address: n.match(/(?:Address|Residential Address)[:\s]*([A-Za-z0-9\s,\.-]+)/i)?.[1]?.trim() || "Main Jhang Road, Sahiwal",
-    classGrade: n.match(/(?:Class|Grade)[:\s]*([A-Za-z0-9\s]+)/i)?.[1]?.trim() || "Class 1",
-    rollNumber: n.match(/(?:Roll No|Roll Number)[:\s]*([0-9]+)/i)?.[1] || "104",
+    cnic: n.match(/\b([0-9]{5}-[0-9]{7}-[0-9]|[0-9]{13})\b/)?.[1] || "",
+    dob: n.match(/(?:DOB|Date of Birth)[:\s]*([0-9]{1,2}[/-][0-9]{1,2}[/-][0-9]{2,4})/i)?.[1] || "",
+    phone: n.match(/\b(03[0-9]{9})\b/)?.[1] || "",
+    guardianPhone: guardianPhoneFromLabel || n.match(/\b(03[0-9]{9})\b/)?.[1] || "",
+    address: labelledValue(n, /(?:Residential Address|Address)[:\s]*/i),
+    classGrade,
+    rollNumber: n.match(/(?:Roll No|Roll Number)[:\s]*([0-9]+)/i)?.[1] || "",
     monthlyFee: rawFee,
-    gender: "Male",
-    religion: "Islam",
+    gender,
+    religion: labelledValue(n, /(?:Religion)[:\s]*/i),
   };
 }
 
@@ -67,9 +106,18 @@ export const POST = withErrorHandler(
         const file = formData.get("file") as File;
         if (!file) return createErrorResponse(400, "No file provided");
 
+        // Fail fast on oversized uploads before reading the bytes into memory.
+        if (file.size > MAX_FILE_SIZE) {
+          return createErrorResponse(413, "File is too large. Maximum size is 4MB.");
+        }
+
         const bytes = await file.arrayBuffer();
         const buffer = Buffer.from(bytes);
         const fileType = getFileType(buffer, file.type, file.name);
+
+        if (fileType === "unknown") {
+          return createErrorResponse(400, "Unsupported file type. Please upload a PNG, JPEG, WEBP or PDF file.");
+        }
 
         let extractedText = "";
         let photoBase64: string | null = null;
@@ -77,20 +125,26 @@ export const POST = withErrorHandler(
 
         try {
           if (fileType === "image") {
+            // The worker is always terminated (finally) — the old 4s timeout
+            // race abandoned the worker mid-recognition and then returned
+            // fabricated data for the empty result.
+            let worker: Awaited<ReturnType<typeof createWorker>> | null = null;
             try {
-              // Wrap Tesseract in a 4-second timeout race with instant safe fallback so it never hangs
-              const ocrPromise = (async () => {
-                const worker = await createWorker("eng");
-                const { data } = await worker.recognize(buffer);
-                await worker.terminate();
-                return data.text;
-              })();
-              const timeoutPromise = new Promise<string>((resolve) =>
-                setTimeout(() => resolve(""), 4000)
-              );
-              extractedText = await Promise.race([ocrPromise, timeoutPromise]);
+              worker = await createWorker("eng");
+              const { data } = await worker.recognize(buffer);
+              extractedText = data.text;
             } catch {
+              // Recognition failure means no text — fall through to the
+              // honest 422 below, never to fabricated data or a bare 500.
               extractedText = "";
+            } finally {
+              if (worker) {
+                try {
+                  await worker.terminate();
+                } catch {
+                  // Termination is best-effort; extraction result stands.
+                }
+              }
             }
             const mime = getImageMime(buffer, file.type);
             photoBase64 = bufferToBase64(buffer, mime);
@@ -110,11 +164,29 @@ export const POST = withErrorHandler(
             } catch {
               extractedText = "";
             }
-          } else {
-            return createErrorResponse(400, "Unsupported file type. Please upload a PNG, JPEG, WEBP or PDF file.");
+          }
+
+          // Honest failure: no readable text means no extraction — never
+          // answer success with made-up student details.
+          if (!extractedText.trim()) {
+            await recordAiTelemetry({
+              tenantId,
+              userId: user.uid,
+              featureKey: "ocr-admission",
+              latencyMs: Date.now() - startTime,
+              success: false,
+              error: "no_text_extracted",
+            });
+            return createErrorResponse(
+              422,
+              "Could not extract any readable text from the document. Please upload a clearer image or PDF."
+            );
           }
 
           const extractedData = extractStudentFields(extractedText);
+          const fieldsFound = Object.values(extractedData).filter(
+            (v) => typeof v === "string" && v.trim().length > 0
+          ).length;
           if (photoBase64) (extractedData as any).photoBase64 = photoBase64;
 
           await recordAiTelemetry({
@@ -125,7 +197,9 @@ export const POST = withErrorHandler(
             success: true,
           });
 
-          return createSuccessResponse(extractedData);
+          return createSuccessResponse(extractedData, {
+            meta: { fieldsFound, textLength: extractedText.length },
+          });
         } catch (err: any) {
           await recordAiTelemetry({
             tenantId,
