@@ -23,25 +23,57 @@ import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useStudents } from "@/hooks/useStudents";
 import { useParents, useCreateParent } from "@/hooks/useParents";
 import { TableSkeleton } from "@/components/ui/skeleton/TableSkeleton";
+import { useToast } from "@/components/ToastProvider";
+import {
+  resolvePhoneForCreate,
+  resolvePhoneForEdit,
+  isPlaceholderEmail,
+  PLACEHOLDER_EMAIL_MESSAGE,
+} from "@/lib/validation/contact";
 
 export default function ManageParents() {
   const { data: students = [], isLoading: studentsLoading } = useStudents();
   const { data: parentsList = [], isLoading: parentsLoading } = useParents();
   const createParentMutation = useCreateParent();
+  const { showToast } = useToast();
 
   const [search, setSearch] = useState("");
   const [accountTypeFilter, setAccountTypeFilter] = useState("all");
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [form, setForm] = useState({ fullName: "", email: "", password: "", phone: "", studentIds: [] as string[] });
+  // Phone the form was pre-filled from via "Invite to Portal" (null = fresh
+  // create). B21 edit rule: an unchanged stored phone — including a legacy
+  // 10-digit number — passes through untouched and never blocks the save.
+  const [prefilledPhone, setPrefilledPhone] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    createParentMutation.mutate(form, {
-      onSuccess: () => {
-        setForm({ fullName: "", email: "", password: "", phone: "", studentIds: [] });
-        setIsFormOpen(false);
+    // B21 shared validation: a freshly typed phone must normalise to a
+    // valid 11-digit number and is stored canonical; a pre-filled guardian
+    // phone is judged by the edit rule so an unchanged legacy number never
+    // blocks creating the portal account; placeholder emails are rejected.
+    const phoneResult =
+      prefilledPhone !== null
+        ? resolvePhoneForEdit(form.phone, prefilledPhone)
+        : resolvePhoneForCreate(form.phone);
+    if ("error" in phoneResult) {
+      showToast(phoneResult.error, "error");
+      return;
+    }
+    if (form.email && isPlaceholderEmail(form.email)) {
+      showToast(PLACEHOLDER_EMAIL_MESSAGE, "error");
+      return;
+    }
+    createParentMutation.mutate(
+      { ...form, phone: phoneResult.value },
+      {
+        onSuccess: () => {
+          setForm({ fullName: "", email: "", password: "", phone: "", studentIds: [] });
+          setPrefilledPhone(null);
+          setIsFormOpen(false);
+        },
       },
-    });
+    );
   };
 
   const toggleStudent = (id: string) => {
@@ -64,6 +96,10 @@ export default function ManageParents() {
       phone: defaultPhone,
       studentIds,
     });
+    // Remember the guardian phone this form was pre-filled from: on submit
+    // the B21 edit rule applies, so an unchanged legacy number is not
+    // rejected. Cleared on a successful create.
+    setPrefilledPhone(defaultPhone || null);
     setIsFormOpen(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -181,7 +217,7 @@ export default function ManageParents() {
                   <label className="text-xs font-bold text-gray-700 block mb-1">Login Email *</label>
                   <input 
                     type="email" 
-                    placeholder="parent@example.com" 
+                    placeholder="parent@ghssahiwal.edu.pk" 
                     value={form.email} 
                     onChange={e => setForm({...form, email: e.target.value})} 
                     className="w-full border border-gray-300 rounded-xl p-3 focus:ring-2 focus:ring-blue-500 bg-gray-50 text-sm outline-none" 
