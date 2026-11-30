@@ -13,6 +13,10 @@ import {
   isPlaceholderEmail,
   PLACEHOLDER_EMAIL_MESSAGE,
 } from "@/lib/validation/contact";
+import {
+  getStaffSubmitButtonState,
+  isDuplicateStaffSubmit,
+} from "@/lib/staff/submitButton";
 import { Input, Select, Section, DocumentUpload } from "@/components/staff/form-primitives";
 
 export default function AddStaffPage() {
@@ -80,6 +84,11 @@ export default function AddStaffPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    // A save already in flight: ignore the re-submit. The button's
+    // `disabled` attribute alone does not stop it — Enter-key implicit
+    // submission bypasses a disabled submit button, and a second POST
+    // would create a duplicate staff record while the button looks dead.
+    if (isDuplicateStaffSubmit(createMutation.isPending)) return;
     if (!form.personal.fullName) {
       setError("Full Name is required.");
       return;
@@ -133,6 +142,15 @@ export default function AddStaffPage() {
     { label: "Financial" },
     { label: "Documents" }
   ];
+
+  // While a save is in flight the button must read as working ("Saving…",
+  // spinner, aria-busy), not as a dead/disabled button — the record is
+  // being created underneath it (B21 live verification, 29 Nov 2026).
+  const saveButton = getStaffSubmitButtonState(
+    createMutation.isPending,
+    "Save Staff Record",
+    "Saving…"
+  );
 
   return (
     <div className="max-w-4xl mx-auto p-6 space-y-6">
@@ -248,8 +266,8 @@ export default function AddStaffPage() {
                Next
              </button>
           ) : (
-            <button type="submit" disabled={createMutation.isPending} className="w-full bg-green-600 hover:bg-green-700 text-white px-8 py-3 rounded-xl font-bold flex items-center justify-center gap-2 transition disabled:opacity-50">
-              {createMutation.isPending ? <Loader2 className="animate-spin" size={18} /> : <Save size={18} />} Save Staff Record
+            <button type="submit" disabled={saveButton.disabled} aria-busy={saveButton.ariaBusy} className="w-full bg-green-600 hover:bg-green-700 text-white px-8 py-3 rounded-xl font-bold flex items-center justify-center gap-2 transition disabled:opacity-50 disabled:cursor-wait">
+              {createMutation.isPending ? <Loader2 className="animate-spin" size={18} /> : <Save size={18} />} {saveButton.label}
             </button>
           )}
         </div>
