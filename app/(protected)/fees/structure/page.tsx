@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
 import apiClient from "@/lib/api/client";
 import { extractErrorMessage } from "@/lib/api/errorMessage";
+import { validateFeeStructureAmounts } from "@/lib/validation/fee-structure";
 import {
   Sliders, ArrowLeft, Save, Loader2, CheckCircle,
   DollarSign, Shield, Layers, Tag, Percent, RefreshCw,
@@ -88,10 +89,28 @@ export default function FeeStructurePage() {
     loadStructure();
   }, [user?.tenantId]);
 
+  // Fee-structure validation hole (live-verified 29 Nov 2026): the old
+  // `Number(val) || 0` silently swallowed a "-" keystroke — "-" parses to
+  // NaN, so `|| 0` reset the field to 0, and typing "1" after it made
+  // "01" = 1. A "-1" was accepted as Rs 1 with a success banner. A
+  // non-numeric keystroke must leave the previous value untouched (the
+  // minus visibly does nothing); an empty field is 0 so the user can
+  // clear and retype. A negative or zero amount that does land in state
+  // (e.g. pasted "-1") is rejected by validateFeeStructureAmounts() in
+  // handleSave — never silently coerced, never saved.
+  const parseFeeAmountInput = (val: string, prev: number): number => {
+    if (val.trim() === "") return 0;
+    const num = Number(val);
+    return Number.isNaN(num) ? prev : num;
+  };
+
   const handleClassFeeChange = (classGrade: string, val: string) => {
-    const num = Number(val) || 0;
     setClassFees((prev) =>
-      prev.map((cf) => (cf.classGrade === classGrade ? { ...cf, amount: num } : cf))
+      prev.map((cf) =>
+        cf.classGrade === classGrade
+          ? { ...cf, amount: parseFeeAmountInput(val, cf.amount) }
+          : cf
+      )
     );
   };
 
@@ -100,10 +119,12 @@ export default function FeeStructurePage() {
   };
 
   const handleCategoryAmountChange = (index: number, val: string) => {
-    const num = Number(val) || 0;
     setCategories((prev) => {
       const updated = [...prev];
-      updated[index] = { ...updated[index], amount: num };
+      updated[index] = {
+        ...updated[index],
+        amount: parseFeeAmountInput(val, updated[index].amount),
+      };
       return updated;
     });
   };
@@ -121,6 +142,19 @@ export default function FeeStructurePage() {
     setSaving(true);
     setError("");
     setSuccess("");
+    // Reject non-positive fee amounts before anything is posted — a
+    // negative or zero amount must fail with a clear error, never be
+    // silently coerced and never saved. The server validates the same
+    // rule, so a direct API call cannot bypass this either.
+    const validationError = validateFeeStructureAmounts({
+      classFees,
+      categories,
+    });
+    if (validationError) {
+      setError(validationError);
+      setSaving(false);
+      return;
+    }
     try {
       await apiClient.post("/fees/structure", {
         classFees,
@@ -229,6 +263,7 @@ export default function FeeStructurePage() {
                     <span className="text-sm font-bold text-gray-400">Rs.</span>
                     <input
                       type="number"
+                      min={1}
                       value={cf.amount}
                       onChange={(e) => handleClassFeeChange(cf.classGrade, e.target.value)}
                       className="w-full border border-gray-300 rounded-lg px-3 py-1.5 font-black text-gray-900 bg-white text-right focus:outline-blue-500"
@@ -264,6 +299,7 @@ export default function FeeStructurePage() {
                     <span className="text-sm font-bold text-gray-400">Rs.</span>
                     <input
                       type="number"
+                      min={1}
                       value={cat.amount}
                       onChange={(e) => handleCategoryAmountChange(idx, e.target.value)}
                       className="w-full border border-gray-300 rounded-lg px-3 py-1.5 font-black text-gray-900 bg-white text-right focus:outline-green-500"
