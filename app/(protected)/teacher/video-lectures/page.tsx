@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, useMemo } from "react";
 import { Loader2, Upload, Film, Trash2 } from "lucide-react";
 
 // B12 round 3: see app/(protected)/video-lectures/page.tsx — this page
@@ -8,14 +8,31 @@ import { Loader2, Upload, Film, Trash2 } from "lucide-react";
 export const dynamic = "force-dynamic";
 import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
+import { useClasses } from "@/hooks/useClasses";
+import { useSettings } from "@/hooks/useSettings";
 import { useVideos, useDeleteVideo } from "@/hooks/useVideos";
+import { extractUniqueClasses } from "@/lib/utils/formatClassLabel";
 import ConfirmDeleteModal from "@/components/ui/ConfirmDeleteModal";
 import VideoUploadForm from "@/components/VideoUploadForm";
 
 export default function TeacherVideoLecturesPage() {
   const [videoToDelete, setVideoToDelete] = useState<{ id: string; title: string } | null>(null);
+  // Video Library filters (B12 follow-ups, 29 Nov): the GET route and the
+  // useVideos hook already honour classGrade/subject, and the student
+  // Video Library page already wires them up — but THIS page used to call
+  // the hook with no arguments and had no list-filter controls at all,
+  // so the Uploaded Videos list could never be narrowed. The Class and
+  // Subject dropdowns the page used to have belong to the upload form
+  // only. These are the LIST filters; the upload form is untouched.
+  const [filterClass, setFilterClass] = useState("");
+  const [filterSubject, setFilterSubject] = useState("");
 
-  const { data: videos = [], isLoading } = useVideos();
+  const { data: classesData = [] } = useClasses();
+  const { data: settings } = useSettings();
+  const subjects = settings?.subjects || [];
+  const uniqueClasses = useMemo(() => extractUniqueClasses(classesData), [classesData]);
+
+  const { data: videos = [], isLoading } = useVideos(filterClass, filterSubject);
   const deleteMutation = useDeleteVideo();
 
   const handleDelete = (id: string, title: string) => {
@@ -41,6 +58,44 @@ export default function TeacherVideoLecturesPage() {
 
       <div>
         <h2 className="text-lg font-bold text-gray-900 mb-4 border-b pb-2">Uploaded Videos</h2>
+        <div className="flex flex-wrap gap-3 mb-4">
+          <select
+            value={filterClass}
+            onChange={(e) => {
+              setFilterClass(e.target.value);
+              setFilterSubject("");
+            }}
+            className="bg-white border border-gray-300 rounded-xl p-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+            aria-label="Filter by class"
+          >
+            <option value="">All Classes</option>
+            {uniqueClasses.map((cls: string) => (
+              <option key={cls} value={cls}>{cls}</option>
+            ))}
+          </select>
+
+          <select
+            value={filterSubject}
+            onChange={(e) => setFilterSubject(e.target.value)}
+            className="bg-white border border-gray-300 rounded-xl p-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+            aria-label="Filter by subject"
+          >
+            <option value="">All Subjects</option>
+            {subjects.map((s: string) => (
+              <option key={s} value={s}>{s}</option>
+            ))}
+          </select>
+
+          <button
+            onClick={() => {
+              setFilterClass("");
+              setFilterSubject("");
+            }}
+            className="bg-gray-100 hover:bg-gray-200 text-gray-700 px-4 py-2 rounded-xl text-sm font-bold transition"
+          >
+            Clear Filters
+          </button>
+        </div>
         {videos.length === 0 ? <div className="bg-gray-50 border rounded-2xl p-8 text-center text-gray-500">No videos uploaded yet.</div> : (
           <div className="grid gap-3">
             {videos.map((v: any) => (
