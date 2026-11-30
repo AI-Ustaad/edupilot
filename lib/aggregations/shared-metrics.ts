@@ -10,14 +10,12 @@ import { normalizeTerm, canonicalizeSubject } from "@/lib/utils/formatClassLabel
 /**
  * N25 — collapse duplicate mark rows to one row per subject per exam.
  *
- * Student 360 "Recent Marks" renders MarksRepository.findByStudent() verbatim,
- * and the collection can hold the same logical mark under more than one doc id:
- * saveSkills() creates a fresh random-id doc whenever no existing mark matches,
- * and normalizeTerm() passes unrecognised term spellings through verbatim, so
- * the same exam saved under two spellings lands in two deterministic doc ids.
- * The Marks/Exams pages never show this because they filter strictly by one
- * normalized term; the 360 aggregate has no term filter, so every duplicate
- * surfaces there (Ahmed Shah: English 88 and Mathematics 92 each twice).
+ * The marks collection can hold the same logical mark under more than one doc
+ * id: saveSkills() creates a fresh random-id doc whenever no existing mark
+ * matches, and normalizeTerm() passes unrecognised term spellings through
+ * verbatim, so the same exam saved under two spellings lands in two
+ * deterministic doc ids. Term-filtered lists (Marks/Exams pages) never show
+ * this because they filter strictly by one normalized term.
  *
  * Key: normalized term + canonical subject. When several rows share a key the
  * most recently updated one wins (updatedAt, then createdAt); ties keep the
@@ -55,6 +53,46 @@ export function dedupeMarksBySubjectAndTerm<T extends Record<string, any>>(marks
     const key = subject
       ? `${normalizeTerm(mark.term || mark.examType)}|||${subject}`
       : `__unidentified__${index}`;
+    const recency = Math.max(markTimestamp(mark.updatedAt), markTimestamp(mark.createdAt));
+    const existing = winners.get(key);
+    if (!existing) {
+      winners.set(key, { record: mark, recency, firstIndex: index });
+    } else if (recency > existing.recency) {
+      winners.set(key, { record: mark, recency, firstIndex: existing.firstIndex });
+    }
+  });
+  return [...winners.values()]
+    .sort((a, b) => a.firstIndex - b.firstIndex)
+    .map((entry) => entry.record);
+}
+
+/**
+ * N25 rework — collapse mark rows to ONE row per subject (latest mark wins).
+ *
+ * Why the per-term dedupe above was not enough for Student 360: the 360
+ * "Recent Marks" strip shows NO term at all (subject + score only), and the
+ * aggregate has no term filter — it renders every marks doc for the student.
+ * Ahmed Shah holds the same scores in more than one term ("1st Term" from the
+ * Class 1-A reconciliation seed, "Final Exams" from the Exams/Marks ledger,
+ * whose term dropdown defaults to "Final Exams"), so per-term dedupe kept
+ * English 88 and Mathematics 92 twice each — four rows the user reads as
+ * duplicates. A stronger term normalizer would not fix that either: the two
+ * terms are genuinely different exams, not two spellings of one.
+ *
+ * So the 360 strip dedupes by canonical subject only: the most recently
+ * updated mark per subject wins (updatedAt, then createdAt); ties keep the
+ * first-seen row. Rows without a subject cannot be proven to duplicate
+ * another row, so each is kept. First-seen order is preserved. Per-exam
+ * detail is untouched — the Marks/Exams pages still filter by term and show
+ * every exam separately.
+ */
+export function dedupeMarksBySubject<T extends Record<string, any>>(marks: T[]): T[] {
+  if (!Array.isArray(marks)) return [];
+  const winners = new Map<string, { record: T; recency: number; firstIndex: number }>();
+  marks.forEach((mark, index) => {
+    if (!mark) return;
+    const subject = canonicalizeSubject(mark.subject).toLowerCase();
+    const key = subject ? subject : `__unidentified__${index}`;
     const recency = Math.max(markTimestamp(mark.updatedAt), markTimestamp(mark.createdAt));
     const existing = winners.get(key);
     if (!existing) {

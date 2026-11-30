@@ -21,7 +21,7 @@ import { EVENTS } from "@/lib/events/event-types";
 import { logger } from "@/lib/logger/logger";
 import { adminDb } from "@/lib/firebase-admin";
 import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
-import { dedupeMarksBySubjectAndTerm } from "@/lib/aggregations/shared-metrics";
+import { dedupeMarksBySubject } from "@/lib/aggregations/shared-metrics";
 import { invalidateCache } from "@/lib/cache";
 import { findSmallestMissingRollNumber } from "@/lib/students/rollNumbers";
 import { cascadeDeleteStudent } from "@/lib/deletion/cascade";
@@ -629,10 +629,12 @@ export class StudentService implements IStudentService {
     const safeAttendance = Array.isArray(attendanceRecords) ? attendanceRecords : [];
     const safeFees = Array.isArray(feeRecords) ? feeRecords : [];
     const safeMarks = Array.isArray(marks) ? marks : [];
-    // N25 — one row per subject per exam: the marks collection can hold the
-    // same logical mark under more than one doc id, and without this the 360
-    // "Recent Marks" list (and the average below) double-counts it.
-    const dedupedMarks = dedupeMarksBySubjectAndTerm(safeMarks);
+    // N25 rework — one row per subject: the 360 "Recent Marks" strip shows
+    // NO term, so per-term dedupe still left English 88 / Mathematics 92
+    // twice each (the same scores exist in "1st Term" AND "Final Exams").
+    // The most recent mark per subject wins; per-exam detail stays on the
+    // Marks/Exams pages. The average below is computed from this list.
+    const dedupedMarks = dedupeMarksBySubject(safeMarks);
     const safeBehavior = Array.isArray(behaviorLogs) ? behaviorLogs : [];
     const safeTimeline = Array.isArray(timeline) ? timeline : [];
 
