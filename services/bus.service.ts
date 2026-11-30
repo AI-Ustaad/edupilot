@@ -61,36 +61,17 @@ export class BusService implements IBusService {
     return bus as Bus;
   }
 
+  // N21 — a list read must be a pure read. getAll used to (a) DELETE buses
+  // matching hardcoded test identifiers (bYubkoGC / AtlwmG7Z / "C1-TEST-01")
+  // on every read — the same delete-on-read defect as N29 (homework) — which
+  // wiped the 24 Nov fleet data the moment the page loaded, and (b) FABRICATE
+  // three GHS-01/02/03 buses with invented drivers/phones and persist them
+  // when the fleet was empty. The fleet is genuinely empty (no real buses
+  // exist; only test data ever did), so an empty list is the honest answer.
+  // Test-data cleanup belongs in the explicit admin clean-stuck-data route,
+  // never in a GET.
   async getAll(tenantId: string): Promise<Bus[]> {
-    const list = (await this.repo.findAll(tenantId)) as (Bus & { id: string })[];
-    const cleanList: Bus[] = [];
-    for (const b of list) {
-      if (
-        b.id === "bYubkoGC" ||
-        b.id === "AtlwmG7Z" ||
-        String(b.busNumber || "").trim() === "C1-TEST-01"
-      ) {
-        this.repo.delete(b.id, tenantId).catch(() => {});
-      } else {
-        cleanList.push(b);
-      }
-    }
-
-    if (cleanList.length === 0 && (tenantId === "tenant_ghs_sahiwal" || tenantId.includes("ghs"))) {
-      const defaultBuses = [
-        { busNumber: "GHS-01", route: "Main Jhang Road - High School", driverName: "Muhammad Aslam", driverContact: "0300-1122334", capacity: 40 },
-        { busNumber: "GHS-02", route: "Farid Town - College Chowk", driverName: "Tariq Mehmood", driverContact: "0301-5566778", capacity: 45 },
-        { busNumber: "GHS-03", route: "Model Town - Stadium Road", driverName: "Rashid Ali", driverContact: "0302-9988776", capacity: 40 },
-      ];
-      for (const item of defaultBuses) {
-        try {
-          const id = await this.repo.create({ ...item, tenantId, schoolId: tenantId } as any, tenantId);
-          cleanList.push({ id, ...item, tenantId, schoolId: tenantId } as any);
-        } catch {}
-      }
-    }
-
-    return cleanList;
+    return (await this.repo.findAll(tenantId)) as (Bus & { id: string })[];
   }
 
   async getById(id: string, tenantId: string): Promise<Bus | null> {

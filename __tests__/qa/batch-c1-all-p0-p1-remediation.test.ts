@@ -48,7 +48,7 @@ describe("Batch C1 Comprehensive QA Remediation Suite (R1, N2, N5, N6, W1, D2, D
       expect(result.data.some((p) => p.id === "valid_plan_1")).toBe(true);
     });
 
-    it("should render buses with TEST in busNumber and only prune stuck IDs bYubkoGC and AtlwmG7Z", async () => {
+    it("should render every saved bus, including TEST-numbered records (N21: no delete-on-read)", async () => {
       const mockBuses = [
         { id: "bYubkoGC", busNumber: "TEST-01", route: "Main Road", capacity: 40, tenantId },
         { id: "AtlwmG7Z", busNumber: "TEST-02", route: "Ring Road", capacity: 40, tenantId },
@@ -56,15 +56,18 @@ describe("Batch C1 Comprehensive QA Remediation Suite (R1, N2, N5, N6, W1, D2, D
       ];
       const mockBusRepo: any = {
         findAll: jest.fn().mockResolvedValue(mockBuses),
+        create: jest.fn().mockResolvedValue("new-bus-id"),
         delete: jest.fn().mockResolvedValue(undefined),
       };
       const busService = new BusService(mockBusRepo);
       const result = await busService.getAll(tenantId);
 
-      expect(mockBusRepo.delete).toHaveBeenCalledWith("bYubkoGC", tenantId);
-      expect(mockBusRepo.delete).toHaveBeenCalledWith("AtlwmG7Z", tenantId);
-      expect(result.some((b) => b.id === "bYubkoGC")).toBe(false);
-      expect(result.some((b) => b.id === "AtlwmG7Z")).toBe(false);
+      // N21: a list read must not delete anything — the old code pruned
+      // bYubkoGC / AtlwmG7Z on every read, which wiped the 24 Nov fleet data.
+      expect(mockBusRepo.delete).not.toHaveBeenCalled();
+      expect(mockBusRepo.create).not.toHaveBeenCalled();
+      expect(result.some((b) => b.id === "bYubkoGC")).toBe(true);
+      expect(result.some((b) => b.id === "AtlwmG7Z")).toBe(true);
       expect(result.some((b) => b.id === "valid_bus_1")).toBe(true);
     });
 
