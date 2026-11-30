@@ -139,8 +139,32 @@ describe("Phase 1 P0 Core CRUD & Remediation QA Suite (R1, W2, N2, N21)", () => 
     });
   });
 
-  describe("4. N21: Restore Missing Bus Fleet Data", () => {
-    it("BusService.getAll should restore default school fleet if empty", async () => {
+  describe("4. N21: Bus fleet list is a pure read (no delete-on-read, no fabricated seed buses)", () => {
+    it("N21 regression: getAll must return every stored bus — including the old hardcoded test identifiers — and never delete on read", async () => {
+      const mockBuses = [
+        { id: "bYubkoGC", busNumber: "BUS-101", route: "Main Road", tenantId },
+        { id: "AtlwmG7Z", busNumber: "BUS-102", route: "Town Route", tenantId },
+        { id: "bus_test_01", busNumber: "C1-TEST-01", route: "Test Route", tenantId },
+        { id: "bus_real", busNumber: "GHS-10", route: "College Chowk", tenantId },
+      ];
+      const mockRepo: any = {
+        findAll: jest.fn().mockResolvedValue(mockBuses),
+        create: jest.fn().mockResolvedValue("new-bus"),
+        delete: jest.fn().mockResolvedValue(undefined),
+      };
+      const service = new BusService(mockRepo);
+      const buses = await service.getAll(tenantId);
+
+      expect(mockRepo.delete).not.toHaveBeenCalled();
+      expect(mockRepo.create).not.toHaveBeenCalled();
+      expect(buses.length).toBe(4);
+      expect(buses.some((b) => b.id === "bYubkoGC")).toBe(true);
+      expect(buses.some((b) => b.id === "AtlwmG7Z")).toBe(true);
+      expect(buses.some((b) => b.busNumber === "C1-TEST-01")).toBe(true);
+      expect(buses.some((b) => b.id === "bus_real")).toBe(true);
+    });
+
+    it("N21 regression: getAll returns an honest empty list when the fleet is empty — it must not invent GHS-01/02/03 buses", async () => {
       const mockRepo: any = {
         findAll: jest.fn().mockResolvedValue([]),
         create: jest.fn().mockImplementation(async (item: any) => `bus_${item.busNumber}`),
@@ -149,10 +173,9 @@ describe("Phase 1 P0 Core CRUD & Remediation QA Suite (R1, W2, N2, N21)", () => 
       const service = new BusService(mockRepo);
       const buses = await service.getAll(tenantId);
 
-      expect(buses.length).toBe(3);
-      expect(buses.some((b) => b.busNumber === "GHS-01")).toBe(true);
-      expect(buses.some((b) => b.busNumber === "GHS-02")).toBe(true);
-      expect(buses.some((b) => b.busNumber === "GHS-03")).toBe(true);
+      expect(buses).toEqual([]);
+      expect(mockRepo.create).not.toHaveBeenCalled();
+      expect(mockRepo.delete).not.toHaveBeenCalled();
     });
   });
 
