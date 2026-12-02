@@ -24,15 +24,9 @@ export default function AdminAnalyticsPage() {
   const activeUsers = analyticsData.activeUsers ?? (totalStudents + totalStaff);
 
   const rawTrend = analyticsData.trend || [];
-  const trend = Array.isArray(rawTrend) && rawTrend.length > 0
-    ? rawTrend
-    : [
-        { date: "11-15", students: 50, revenue: 5000 },
-        { date: "11-16", students: 50, revenue: 5000 },
-        { date: "11-17", students: 50, revenue: 5000 },
-        { date: "11-18", students: 50, revenue: 5000 },
-        { date: "11-19", students: 50, revenue: 5000 },
-      ];
+  // B28 — never fabricate trend bars. An empty trend means no fee payments
+  // have been collected yet; the chart renders an honest empty state below.
+  const trend = Array.isArray(rawTrend) ? rawTrend : [];
 
   return (
     <RequirePermission permissions={["analytics.view" as any]}>
@@ -60,15 +54,19 @@ export default function AdminAnalyticsPage() {
 
         <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
           <h3 className="font-bold text-gray-900 mb-6">Revenue & Enrollment Trend</h3>
-          <ResponsiveContainer width="100%" height={300}>
-            <BarChart data={trend}>
-              <XAxis dataKey="date" stroke="#94a3b8" fontSize={12} />
-              <YAxis stroke="#94a3b8" fontSize={12} />
-              <Tooltip cursor={{ fill: '#f1f5f9' }} />
-              <Bar dataKey="students" fill="#10b981" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="revenue" fill="#3b82f6" radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
+          {trend.length > 0 ? (
+            <ResponsiveContainer width="100%" height={300}>
+              <BarChart data={trend}>
+                <XAxis dataKey="date" stroke="#94a3b8" fontSize={12} />
+                <YAxis stroke="#94a3b8" fontSize={12} />
+                <Tooltip cursor={{ fill: '#f1f5f9' }} />
+                <Bar dataKey="students" fill="#10b981" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="revenue" fill="#3b82f6" radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          ) : (
+            <p className="text-gray-500 font-medium py-16 text-center">No fee payments recorded yet — the trend appears once fees are collected.</p>
+          )}
         </div>
       </div>
     </RequirePermission>
