@@ -4,6 +4,7 @@ import { StaffRepository } from "@/repositories/staff.repository";
 import { FeesService } from "@/services/fees.service";
 import { TenantRepository } from "@/repositories/tenant.repository";
 import { DashboardService } from "@/services/dashboard.service";
+import { computeDailyCollected } from "@/lib/aggregations/shared-metrics";
 import type { IAnalyticsService, TenantAnalytics } from "@/interfaces/IAnalyticsService";
 
 export class AnalyticsService implements IAnalyticsService {
@@ -31,21 +32,24 @@ export class AnalyticsService implements IAnalyticsService {
     const tenant = await this.tenantRepo.findById(tenantId, tenantId).catch(() => null);
     const name = tenant?.name || "Government High School Sahiwal";
 
-    const rawTrend = (dashData?.markedTrendSeries || dashData?.attendanceTrend || []);
-    const trend = Array.isArray(rawTrend) && rawTrend.length > 0
-      ? rawTrend.map((t: any) => ({
-          date: t.day || t.date || "11-19",
-          students,
-          revenue,
-          attendance: t.percent || t.percentage || 94,
-        }))
-      : [
-          { date: "11-15", students: 50, revenue: 5000, attendance: 95 },
-          { date: "11-16", students: 50, revenue: 5000, attendance: 96 },
-          { date: "11-17", students: 50, revenue: 5000, attendance: 97 },
-          { date: "11-18", students: 50, revenue: 5000, attendance: 100 },
-          { date: "11-19", students: 50, revenue: 5000, attendance: 94 },
-        ];
+    // B28 — the trend must show what was actually collected ON each date,
+    // never the running total. The old code repeated the current total
+    // collected on every attendance-marked day (three Rs 10,000 bars for
+    // Rs 10,000 total collected). Daily figures come from the same
+    // reconciled fee records the Fees page lists (listFees), so the bars
+    // sum to the Collected total and every bar's date is a real payment
+    // date. `students` stays the current enrollment level per bar:
+    // enrollment is a level, not a daily flow. No fabricated fallback:
+    // with no payments the trend is empty and the page shows an honest
+    // empty state.
+    const feePage = await this.feesService
+      .listFees(tenantId, undefined, 1, 500)
+      .catch(() => null);
+    const trend = computeDailyCollected(feePage?.data || []).map((d) => ({
+      date: d.date,
+      students,
+      revenue: d.revenue,
+    }));
 
     return {
       tenantId,

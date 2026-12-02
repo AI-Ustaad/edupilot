@@ -157,6 +157,49 @@ export function computeFeeSummary(records: any[]): FeeSummary {
   };
 }
 
+export interface DailyCollectedPoint {
+  /** "MM-DD" label, matching the chart's existing date format. */
+  date: string;
+  /** Full "YYYY-MM-DD" date (Asia/Karachi), for sorting and tests. */
+  fullDate: string;
+  /** Amount actually collected on that date (Rs). */
+  revenue: number;
+}
+
+/**
+ * B28 — group fee collections by the date the money was actually collected.
+ *
+ * The Analytics "Revenue & Enrollment Trend" used to repeat the CURRENT total
+ * collected on every bar (three Rs 10,000 bars for Rs 10,000 total collected
+ * across 11-22, 11-24 and 11-26). Bars must show the amount collected ON each
+ * date, so the bars sum to the Collected total and every bar's date is a real
+ * payment date.
+ *
+ * Rules: only records with amountPaid > 0 count; the date comes from paidAt
+ * (falling back to createdAt for paid records that predate paidAt); unpaid,
+ * zero-amount, null and undated records are skipped; same-day payments merge
+ * into one point; points sort ascending by date. Dates are Asia/Karachi
+ * calendar dates (PKT, UTC+5, no DST), matching the audit's dates.
+ */
+export function computeDailyCollected(fees: any[]): DailyCollectedPoint[] {
+  if (!Array.isArray(fees) || fees.length === 0) return [];
+  const byDate = new Map<string, number>();
+  for (const f of fees) {
+    if (!f) continue;
+    const paid = Number(f.amountPaid ?? f.financial?.amountPaid ?? 0);
+    if (!Number.isFinite(paid) || paid <= 0) continue;
+    const rawDate = f.paidAt ?? f.financial?.paidAt ?? f.paymentDetails?.paidAt ?? f.createdAt;
+    const millis = markTimestamp(rawDate);
+    if (!Number.isFinite(millis)) continue;
+    // Asia/Karachi is UTC+5 with no DST: shift before taking the UTC date.
+    const fullDate = new Date(millis + 5 * 3600 * 1000).toISOString().slice(0, 10);
+    byDate.set(fullDate, (byDate.get(fullDate) || 0) + paid);
+  }
+  return [...byDate.entries()]
+    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+    .map(([fullDate, revenue]) => ({ date: fullDate.slice(5), fullDate, revenue }));
+}
+
 export interface MarkedDayTrendPoint {
   date: string;
   day: string;
