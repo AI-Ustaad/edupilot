@@ -9,6 +9,7 @@ import { useStudents } from "@/hooks/useStudents";
 import { useStaff } from "@/hooks/useStaff";
 import { useToast } from "@/components/ToastProvider";
 import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
+import { normalizePersonName } from "@/lib/utils/normalization";
 
 // 🛡️ Natural Sorting Logic (Prep, Class 1, Class 2, Class 10)
 const sortClasses = (a: any, b: any) => {
@@ -279,7 +280,16 @@ export default function ClassesManagementPage() {
                         }
 
                         const effectiveStaff = matchedStaff || fallbackStaff;
-                        const effectiveTeacherName = effectiveStaff?.fullName || effectiveStaff?.name || (rawIncharge && rawIncharge !== "Unassigned" && rawIncharge !== "Not Assigned" ? rawIncharge : "");
+                        // B22 follow-up (N36) — display-only: the section doc
+                        // stores the teacher name raw ("ghzandar Ali", planted
+                        // pre-B22), and it is the fallback whenever no staffList
+                        // member matches. Normalise on display; nothing is
+                        // written back.
+                        const effectiveTeacherName = normalizePersonName(
+                          effectiveStaff?.fullName ||
+                            effectiveStaff?.name ||
+                            (rawIncharge && rawIncharge !== "Unassigned" && rawIncharge !== "Not Assigned" ? rawIncharge : "")
+                        );
                         const isAssigned = Boolean(effectiveTeacherName);
 
                         return (
