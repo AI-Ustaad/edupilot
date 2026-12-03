@@ -80,15 +80,29 @@ export class PayrollService {
       const designation = staff.professional?.designation || staff.designation || "Faculty";
       const department = staff.professional?.department || staff.department || "General";
 
-      const basicSalary = existing?.basicSalary !== undefined ? Number(existing.basicSalary) : getStaffSalary(staff);
-      const allowances = existing?.allowances || staff.payroll?.allowances || [];
+      // N37 — one source of truth for salary: the staff record.
+      // A stored `payroll` doc is a snapshot from when it was created
+      // (markPaid); preferring it for an UNPAID month shows a stale
+      // figure while the Staff directory shows the live one — Hassan
+      // Hussain read Rs 45,000 in Payroll vs Rs 0 in Staff, TEST-P29
+      // Rs 0 in Payroll vs Rs 45,000 in Staff (3 Dec audit). Only a
+      // Paid month keeps its snapshot: money already paid is history
+      // and must not be rewritten by a later salary edit.
+      const isPaid = existing?.status === "Paid";
+      const basicSalary =
+        isPaid && existing?.basicSalary !== undefined
+          ? Number(existing.basicSalary)
+          : getStaffSalary(staff);
+      const allowances =
+        (isPaid ? existing?.allowances : undefined) ?? staff.payroll?.allowances ?? [];
       const totalAllowances = allowances.reduce((sum: number, a: any) => sum + (Number(a.amount) || 0), 0);
-      const deductions = existing?.deductions || staff.payroll?.deductions || [];
+      const deductions =
+        (isPaid ? existing?.deductions : undefined) ?? staff.payroll?.deductions ?? [];
       const totalDeductions = deductions.reduce((sum: number, d: any) => sum + (Number(d.amount) || 0), 0);
       const grossSalary = basicSalary + totalAllowances;
       const netSalary = Math.max(0, grossSalary - totalDeductions);
 
-      const status: "Paid" | "Pending" = existing?.status === "Paid" ? "Paid" : "Pending";
+      const status: "Paid" | "Pending" = isPaid ? "Paid" : "Pending";
       const paymentMethod = existing?.paymentMethod || staff.payroll?.salaryPaymentMethod || "Bank Transfer";
 
       return {

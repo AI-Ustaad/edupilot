@@ -1,11 +1,21 @@
 "use client";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/context/AuthContext";
 import { Loader2, Camera, Upload, Save, UserPlus, FileText } from "lucide-react";
 import Image from "next/image";
 import { useCreateStaff, useStaffOCR } from "@/hooks/useStaff";
 import { useToast } from "@/components/ToastProvider";
+import apiClient from "@/lib/api/client";
+import { safeObject } from "@/lib/api/safeResponse";
+import { extractErrorMessage } from "@/lib/api/errorMessage";
+import { resolveStaffPlanLimit } from "@/lib/staff/planLimit";
+import {
+  getStaffSubmitButtonState,
+  isDuplicateStaffSubmit,
+} from "@/lib/staff/submitButton";
 import { type StaffFormData } from "@/lib/mappers/staff.mapper";
 import { logger } from "@/lib/logger/logger";
 import {
@@ -13,10 +23,6 @@ import {
   isPlaceholderEmail,
   PLACEHOLDER_EMAIL_MESSAGE,
 } from "@/lib/validation/contact";
-import {
-  getStaffSubmitButtonState,
-  isDuplicateStaffSubmit,
-} from "@/lib/staff/submitButton";
 import { Input, Select, Section, DocumentUpload } from "@/components/staff/form-primitives";
 
 export default function AddStaffPage() {
@@ -28,6 +34,19 @@ export default function AddStaffPage() {
 
   const [activeTab, setActiveTab] = useState(0);
   const [error, setError] = useState("");
+
+  // Plan-limit pre-check (3 Dec 2026 audit): the Free plan holds 10 staff
+  // and the tenant is at 10/10, so the server answers every save with a
+  // 403. Say so up front instead of letting the user fill the form and
+  // fail. Same GET /api/v1/subscriptions payload the Billing page uses.
+  // If the check cannot load, the form stays usable (fail open) — the
+  // server remains the authority and its error lands in the banner below.
+  const { data: subData } = useQuery({
+    queryKey: ["subscription", user?.tenantId],
+    queryFn: async () => safeObject(await apiClient.get("/subscriptions")),
+    enabled: !!user?.tenantId,
+  });
+  const planLimit = resolveStaffPlanLimit(subData);
 
   const [form, setForm] = useState<StaffFormData>({
     personal: { fullName: "", fatherName: "", cnic: "", dob: "", gender: "Male", bloodGroup: "", nationality: "", religion: "", maritalStatus: "Single", photo: "" },
@@ -89,6 +108,12 @@ export default function AddStaffPage() {
     // submission bypasses a disabled submit button, and a second POST
     // would create a duplicate staff record while the button looks dead.
     if (isDuplicateStaffSubmit(createMutation.isPending)) return;
+    // At the plan ceiling the server will 403 every save — refuse up
+    // front with the honest reason instead of a failed submit.
+    if (planLimit.atLimit) {
+      setError(planLimit.message ?? "Staff limit reached for your plan.");
+      return;
+    }
     if (!form.personal.fullName) {
       setError("Full Name is required.");
       return;
@@ -132,7 +157,15 @@ export default function AddStaffPage() {
     });
     createMutation.mutate(
       payload,
-      { onSuccess: () => router.push("/staff") }
+      {
+        onSuccess: () => router.push("/staff"),
+        // The hook toasts the failure, but a 5-second toast is not
+        // enough: keep the reason in the page banner so a failed save
+        // never looks like a silent no-op on the Documents step (3 Dec
+        // audit: later attempts "silently stayed" there after the toast
+        // had auto-dismissed).
+        onError: (err) => setError(extractErrorMessage(err, "Failed to add staff.")),
+      }
     );
   };
 
@@ -171,6 +204,13 @@ export default function AddStaffPage() {
       </div>
 
       {error && <div className="bg-red-50 text-red-700 p-3 rounded-xl font-bold">{error}</div>}
+
+      {planLimit.atLimit && (
+        <div className="bg-amber-50 border border-amber-200 text-amber-800 p-3 rounded-xl font-bold">
+          {planLimit.message}{" "}
+          <Link href="/settings/billing" className="underline">View billing &amp; upgrade</Link>
+        </div>
+      )}
 
       <div className="flex gap-1 border-b border-gray-200">
         {tabs.map((tab, idx) => (
@@ -266,7 +306,7 @@ export default function AddStaffPage() {
                Next
              </button>
           ) : (
-            <button type="submit" disabled={saveButton.disabled} aria-busy={saveButton.ariaBusy} className="w-full bg-green-600 hover:bg-green-700 text-white px-8 py-3 rounded-xl font-bold flex items-center justify-center gap-2 transition disabled:opacity-50 disabled:cursor-wait">
+            <button type="submit" disabled={saveButton.disabled || planLimit.atLimit} aria-busy={saveButton.ariaBusy} className="w-full bg-green-600 hover:bg-green-700 text-white px-8 py-3 rounded-xl font-bold flex items-center justify-center gap-2 transition disabled:opacity-50 disabled:cursor-wait">
               {createMutation.isPending ? <Loader2 className="animate-spin" size={18} /> : <Save size={18} />} {saveButton.label}
             </button>
           )}
