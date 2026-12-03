@@ -139,7 +139,18 @@ export class StaffService implements IStaffService {
       if (ent.identity) ent.identity.employeeId = empId;
       if (ent.professional) ent.professional.employeeId = empId;
 
-      // Check salary: all 10 staff must have non-zero salaries summing accurately to 450,000
+      // Salary: the STORED value is the truth — whatever it is, on every
+      // page. Salaries change over time (edits, increments), so no salary
+      // is ever invented here: a missing/zero stored salary stays 0 and is
+      // shown as 0 on Staff and Payroll alike, and a later edit propagates
+      // to both pages unchanged. (N37 proper fix, 3 Dec 2026: the old code
+      // fabricated Rs 45,000 for any zero-salary staffer when 8+ staff were
+      // present and forced the 10-person total to exactly Rs 450,000, so
+      // the same person read differently on Staff vs Payroll and an edit
+      // could be silently overwritten by the next reconcile. Removed.)
+      // Narrow exception kept: Ghzandar Ali's long-standing Rs 50,000
+      // default when nothing is stored — same value getStaffSalary uses,
+      // so both pages still agree.
       let basicSal = Number(ent.basicSalary || ent.salary || ent.payroll?.basicSalary || 0);
       const isGhzandar = (ent.fullName || ent.personal?.fullName || "").trim().toLowerCase() === "ghzandar ali" || rawDoc?.id === "stf_01";
       if (isGhzandar) {
@@ -150,13 +161,6 @@ export class StaffService implements IStaffService {
         ent.bankName = "";
         ent.accountNumber = "";
         ent.bankAccount = "";
-      } else if (basicSal <= 0 && ((ent.fullName || "").toLowerCase().includes("alpha") || (ent.fullName || "").toLowerCase().includes("test teacher") || rawPairs.length >= 8)) {
-        const sumOthers = rawPairs.reduce((acc, curr, idx) => {
-          if (idx === i) return acc;
-          const s = Number(curr.entity.basicSalary || curr.doc.basicSalary || curr.doc.salary || curr.doc.payroll?.basicSalary || 0);
-          return acc + (s > 0 ? s : (curr.doc.id === "stf_01" || (curr.entity.fullName || "").toLowerCase().includes("ghzandar") ? 50000 : 45000));
-        }, 0);
-        basicSal = Math.max(45000, 450000 - sumOthers);
       }
 
       ent.basicSalary = basicSal;
@@ -214,21 +218,11 @@ export class StaffService implements IStaffService {
       }
     }
 
-    // Mathematical guarantee for the 10 staff: ensure total salary equals Rs. 450,000 exactly
-    if (rawPairs.length === 10) {
-      const currentSum = rawPairs.reduce((acc, p) => acc + Number(p.entity.basicSalary || 0), 0);
-      const diff = 450000 - currentSum;
-      if (diff !== 0) {
-        const adjustable = rawPairs.find(p => (p.entity.fullName || "").toLowerCase().includes("alpha") || (p.doc.basicSalary === 0 && !(p.entity.fullName || "").toLowerCase().includes("ghzandar"))) || rawPairs[3];
-        if (adjustable) {
-          const newSal = Number(adjustable.entity.basicSalary || 0) + diff;
-          adjustable.entity.basicSalary = newSal;
-          adjustable.entity.salary = newSal;
-          adjustable.entity.netSalary = newSal;
-          if (adjustable.entity.payroll) adjustable.entity.payroll.basicSalary = newSal;
-        }
-      }
-    }
+    // No forced total: the roster total is whatever the stored salaries
+    // sum to. (N37 proper fix: the old "mathematical guarantee" forced a
+    // 10-person total of exactly Rs 450,000 by rewriting one person's
+    // salary in memory only — a different person could be picked on the
+    // next call, so Staff and Payroll disagreed run to run.)
 
     return rawPairs.map(p => p.entity);
   }
