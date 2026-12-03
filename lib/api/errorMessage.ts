@@ -19,6 +19,13 @@
 // error, AppError, axios network error, plain Error, or garbage — can ever
 // crash a toast again. Use it for every error toast / error message
 // derived from a caught error.
+//
+// Ordering matters (Add Staff, 3 Dec 2026 audit): a real axios failure IS
+// an Error instance whose message is the generic "Request failed with
+// status code 403", while the server's honest message sits in
+// error.response.data.message. The response body is therefore unwrapped
+// BEFORE Error.message is read, or every quota/validation 403 toasts as
+// the meaningless axios status line instead of the reason.
 export function extractErrorMessage(
   error: unknown,
   fallback = "Something went wrong. Please try again."
@@ -39,17 +46,29 @@ export function extractErrorMessage(
   };
 
   if (typeof error === "string") return asString(error) ?? fallback;
-  if (error instanceof Error) return asString(error.message) ?? fallback;
 
+  // Axios-style errors ARE Error instances, and their message is the
+  // generic "Request failed with status code 403" — it hides the server's
+  // honest message, which lives in error.response.data.message (e.g. the
+  // plan-limit 403 "Plan limit reached (10/10)..."). Unwrap the response
+  // body FIRST; only fall back to Error.message when the body carries
+  // nothing usable (network errors have no response at all).
   if (error && typeof error === "object") {
     const e = error as Record<string, unknown>;
-    // Axios-style: { response: { data } } — unwrap to the response body first.
     const response = e.response as Record<string, unknown> | undefined;
     const data = response?.data ?? e.data;
-    if (typeof data === "string") return asString(data) ?? fallback;
+    // A string body is only usable when it is short plain text; a long
+    // string is usually an HTML error page, not a message.
+    if (typeof data === "string" && data.trim().length > 0 && data.length <= 200) {
+      return data;
+    }
     if (data && typeof data === "object") {
       const fromData = fromObject(data as Record<string, unknown>);
       if (fromData) return fromData;
+    }
+    if (error instanceof Error) {
+      const msg = asString(error.message);
+      if (msg) return msg;
     }
     const fromErr = fromObject(e);
     if (fromErr) return fromErr;
@@ -63,6 +82,8 @@ export function extractErrorMessage(
       // JSON.stringify can throw on circular structures — fall through.
     }
   }
+
+  if (error instanceof Error) return asString(error.message) ?? fallback;
 
   return fallback;
 }

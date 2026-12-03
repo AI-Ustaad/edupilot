@@ -98,4 +98,43 @@ describe("extractErrorMessage", () => {
     expect(typeof msg).toBe("string");
     expect(msg.length).toBeGreaterThan(0);
   });
+
+  // Add Staff, 3 Dec 2026 audit: the save failed with toast "Request failed
+  // with status code 403" while the server had sent the honest reason.
+  // A real axios failure IS an Error instance — its generic message must
+  // not win over error.response.data.message.
+  it("unwraps the server message from a real axios Error instance (quota 403)", () => {
+    const axiosError = new Error("Request failed with status code 403") as any;
+    axiosError.response = {
+      status: 403,
+      data: {
+        success: false,
+        error: "QUOTA_EXCEEDED",
+        message: "Plan limit reached (10/10). Please upgrade your subscription or archive inactive records.",
+      },
+    };
+    expect(extractErrorMessage(axiosError, "Failed to add staff.")).toBe(
+      "Plan limit reached (10/10). Please upgrade your subscription or archive inactive records."
+    );
+  });
+
+  it("unwraps a Vercel platform error carried by a real Error instance", () => {
+    const axiosError = new Error("Request failed with status code 413") as any;
+    axiosError.response = {
+      status: 413,
+      data: {
+        error: {
+          code: "FUNCTION_PAYLOAD_TOO_LARGE",
+          message: "The payload sent to a function exceeds the maximum allowed size.",
+        },
+      },
+    };
+    expect(extractErrorMessage(axiosError, "Failed to upload video lecture.")).toBe(
+      "The payload sent to a function exceeds the maximum allowed size."
+    );
+  });
+
+  it("falls back to Error.message when there is no response (network error)", () => {
+    expect(extractErrorMessage(new Error("Network Error"), "Failed.")).toBe("Network Error");
+  });
 });
