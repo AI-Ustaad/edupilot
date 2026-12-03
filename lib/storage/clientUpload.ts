@@ -102,6 +102,24 @@
 //   transient stall then succeeds instead of failing the user. Only a
 //   timeout is retried; real Storage errors (unauthorized, canceled,
 //   ...) still fail immediately, never retried.
+//
+// B12 ROUND 5 (3 Dec 2026): the stall reproduced AGAIN on the live site
+// (3 Dec, two attempts, 0% for 60–90s, no error) — and the 120s bound
+// is far too slow for a 132 KB file that should start transferring in
+// seconds. Diagnosis (~/workspace/gh-analysis/b12-diagnosis-2026-12-03.md):
+// the most likely cause is a MISSING CORS configuration on the Storage
+// bucket — session creation sends custom X-Goog-Upload-* headers, which
+// trigger a preflight from the Vercel origin, and Firebase buckets have
+// no CORS by default (no cors.json exists in this repo). The decisive
+// network check could not run (DevTools would not open in the cloud
+// browser), so the cause is still unproven — but the code must stop
+// making the user wait 120s to learn the upload is stuck. So round 5:
+// a NO-PROGRESS WATCHDOG — if no bytes transfer within 30s of an
+// attempt starting, cancel and reject with an honest error naming CORS
+// as the likely cause (and the timeout message gains the same hint).
+// The watchdog is the early signal; the 120s absolute timeout stays.
+// storage/cors.json (new) holds the CORS config the owner applies with
+// `gsutil cors set` — the console step that should actually fix it.
 import { ref, uploadBytesResumable, getDownloadURL } from "firebase/storage";
 import type { UploadTaskSnapshot } from "firebase/storage";
 import { storage } from "@/lib/firebase";
@@ -122,6 +140,20 @@ export const VIDEO_UPLOAD_MAX_ATTEMPTS = 2;
  *  creation does not fire in the same instant as the cancelled one. */
 export const VIDEO_UPLOAD_RETRY_DELAY_MS = 2_000;
 
+/** No-progress watchdog bound: if the upload reports no bytes transferred
+ *  within this long of an attempt starting, the attempt is cancelled and
+ *  rejected as a stall instead of waiting out the full 120s timeout.
+ *  B12 ROUND 5 (3 Dec 2026): every live stall so far sat at 0% with no
+ *  error — the resumable-upload session creation never completes, so the
+ *  SDK's `next` callback never fires with bytes > 0. A 132 KB file should
+ *  start transferring within seconds; 30s of silence means the browser
+ *  cannot reach Storage at all (most likely the bucket has no CORS
+ *  configuration for this site — see storage/cors.json), and the user
+ *  deserves that answer in 30s, not 120s. Only the FIRST 30s are
+ *  watched: once any bytes transfer, the watchdog disarms and the 120s
+ *  absolute timeout covers a mid-upload stall. */
+export const VIDEO_UPLOAD_NO_PROGRESS_MS = 30_000;
+
 /** Code carried by a timeout Error raised by withTimeout, so the caller
  *  can tell a stall apart from a real Storage error. */
 const UPLOAD_TIMEOUT_CODE = "upload-timeout";
@@ -138,7 +170,26 @@ function timeoutMessage(timeoutMs: number): string {
   return (
     `Video upload timed out after ${seconds} seconds — the upload made no progress. ` +
     `The browser could not reach Firebase Storage: the connection stalled before any ` +
-    `data was sent. Check your connection and try again.`
+    `data was sent. Check your connection and try again. If this keeps happening, the ` +
+    `Storage bucket may be missing its CORS configuration for this site — ask the ` +
+    `project owner to check the bucket's CORS configuration.`
+  );
+}
+
+/** Message for a no-progress watchdog trip (B12 round 5). The upload never
+ *  transferred a single byte, so the browser never got past the session
+ *  creation — that points at reachability, not at the file or the account.
+ *  The most likely cause is a missing CORS configuration on the Storage
+ *  bucket (see storage/cors.json), so the message names it directly
+ *  instead of leaving the user — and the owner — guessing. */
+function noProgressMessage(noProgressMs: number): string {
+  const seconds = Math.round(noProgressMs / 1000);
+  return (
+    `Video upload made no progress after ${seconds} seconds — no data reached Firebase Storage. ` +
+    `The browser could not reach Storage: this usually means the Storage bucket is missing ` +
+    `its CORS configuration for this site, or the connection stalled before any data was sent. ` +
+    `Ask the project owner to check the bucket's CORS configuration (Firebase console → Storage, ` +
+    `or "gsutil cors get") and try again.`
   );
 }
 
@@ -230,10 +281,14 @@ export async function uploadVideoToStorage(
     onProgress?: (bytesTransferred: number, totalBytes: number) => void;
     /** Pause between a timed-out attempt and its retry. Tests pass 0. */
     retryDelayMs?: number;
+    /** No-progress watchdog bound for one attempt (default
+     *  VIDEO_UPLOAD_NO_PROGRESS_MS). Tests pass a small value. */
+    noProgressMs?: number;
   }
 ): Promise<string> {
   const timeoutMs = opts?.timeoutMs ?? VIDEO_UPLOAD_TIMEOUT_MS;
   const retryDelayMs = opts?.retryDelayMs ?? VIDEO_UPLOAD_RETRY_DELAY_MS;
+  const noProgressMs = opts?.noProgressMs ?? VIDEO_UPLOAD_NO_PROGRESS_MS;
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
 
   let lastTimeoutError: Error | undefined;
@@ -250,10 +305,17 @@ export async function uploadVideoToStorage(
     // path, and wiring them here makes the promise settle exactly once —
     // success, error, or (via the timeout race) cancellation. The `next`
     // callback reports live progress (B12 round 3).
+    //
+    // B12 ROUND 5: the `next` callback is also the watchdog's sensor. The
+    // SDK fires `next` with bytesTransferred 0 while the resumable session
+    // is being created, so only bytesTransferred > 0 counts as progress —
+    // a session-creation stall (the observed failure) never disarms it.
+    let progressSeen = false;
     const uploadPromise = new Promise<void>((resolve, reject) => {
       const unsubscribe = task.on(
         "state_changed",
         (snapshot: UploadTaskSnapshot) => {
+          if (snapshot.bytesTransferred > 0) progressSeen = true;
           opts?.onProgress?.(snapshot.bytesTransferred, snapshot.totalBytes);
         },
         (err) => {
@@ -266,14 +328,55 @@ export async function uploadVideoToStorage(
         }
       );
     });
+    // B12 ROUND 5: one wait for the attempt with BOTH bounds sharing a
+    // single cleanup, so no timer is left dangling when the other bound
+    // wins. The absolute timeout (120s) bounds the whole attempt; the
+    // no-progress watchdog fires first (30s) if no bytes have
+    // transferred — the observed stall, where session creation never
+    // completes and `next` never fires with bytes > 0. Either bound
+    // cancels the task and rejects with the timeout code, so the caller
+    // treats it like a timeout (one retry with a fresh task). The
+    // rejection always fires even if cancel() throws (round-3 guarantee).
     try {
-      await withTimeout(
-        uploadPromise,
-        timeoutMs,
-        () => task.cancel(),
-        timeoutMessage(timeoutMs),
-        UPLOAD_TIMEOUT_CODE
-      );
+      await new Promise<void>((resolve, reject) => {
+        let settled = false;
+        const settle = (fn: () => void) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(absTimer);
+          clearTimeout(watchdogTimer);
+          fn();
+        };
+        const absTimer = setTimeout(() => {
+          settle(() => {
+            try {
+              task.cancel();
+            } catch {
+              // Cancellation failing must never swallow the timeout itself.
+            }
+            const err = new Error(timeoutMessage(timeoutMs));
+            (err as Error & { code?: string }).code = UPLOAD_TIMEOUT_CODE;
+            reject(err);
+          });
+        }, timeoutMs);
+        const watchdogTimer = setTimeout(() => {
+          if (progressSeen) return;
+          settle(() => {
+            try {
+              task.cancel();
+            } catch {
+              // Cancellation failing must never swallow the watchdog itself.
+            }
+            const err = new Error(noProgressMessage(noProgressMs));
+            (err as Error & { code?: string }).code = UPLOAD_TIMEOUT_CODE;
+            reject(err);
+          });
+        }, noProgressMs);
+        uploadPromise.then(
+          () => settle(resolve),
+          (err) => settle(() => reject(err))
+        );
+      });
     } catch (err) {
       // B12 ROUND 4: only a timeout gets a retry — and only once. A real
       // Storage error (unauthorized, canceled, ...) means the upload
