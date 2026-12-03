@@ -5,7 +5,7 @@
  * Ensures /dashboard, /fees, /attendance, and /result agree 100%.
  */
 
-import { normalizeTerm, canonicalizeSubject } from "@/lib/utils/formatClassLabel";
+import { normalizeTerm, canonicalizeSubject, formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
 
 /**
  * N25 — collapse duplicate mark rows to one row per subject per exam.
@@ -117,6 +117,27 @@ export interface FeeSummary {
  * Computes exact financial conservation invariants for a set of fee records.
  * Collected + Pending === Gross
  */
+export function resolveFeeRecordAmounts(record: any): { collected: number; pending: number } {
+  const status = (record.status || record.financial?.status || "").toString().toLowerCase().trim();
+  const isPaid = status === "paid";
+
+  // Resolve collected amount (verified cash)
+  const rawPaid = Number(record.amountPaid ?? record.financial?.amountPaid ?? 0);
+  const rawAssessed = Number(record.amount ?? record.financial?.amount ?? record.paymentDetails?.amount ?? 0);
+  const assessed = rawAssessed > 0 ? rawAssessed : 5000;
+
+  const collected = isPaid ? (rawPaid > 0 ? rawPaid : assessed) : Math.max(0, rawPaid);
+
+  // Resolve pending amount
+  const rawDue = Number(record.amountDue ?? record.financial?.amountDue ?? 0);
+  const due = isPaid ? 0 : (rawDue > 0 ? rawDue : Math.max(0, assessed - collected));
+
+  return {
+    collected,
+    pending: isPaid ? 0 : (due > 0 ? due : assessed),
+  };
+}
+
 export function computeFeeSummary(records: any[]): FeeSummary {
   if (!Array.isArray(records) || records.length === 0) {
     return {
@@ -155,6 +176,24 @@ export function computeFeeSummary(records: any[]): FeeSummary {
     totalPending,
     grossTotal: totalCollected + totalPending,
   };
+}
+
+export interface ClassDistributionEntry {
+  name: string;
+  value: number;
+}
+export function computeClassDistribution(students: any[]): ClassDistributionEntry[] {
+  const byClassSection = new Map<string, number>();
+  for (const s of students || []) {
+    if (!s) continue;
+    const cls = formatClassLabel(s.classGrade || s.className || s.classId || "");
+    const sec = cleanSectionName(s.section || "A");
+    const key = cls ? `${cls} - Section ${sec}` : `Unassigned - Section ${sec}`;
+    byClassSection.set(key, (byClassSection.get(key) || 0) + 1);
+  }
+  return [...byClassSection.entries()]
+    .map(([name, value]) => ({ name, value }))
+    .sort((a, b) => b.value - a.value || a.name.localeCompare(b.name, undefined, { numeric: true }));
 }
 
 export interface DailyCollectedPoint {
@@ -247,11 +286,14 @@ export interface AttendanceTrendResult {
  */
 export function computeAttendanceTrend(
   allAttendanceRecords: any[],
-  endDateStr?: string
+  endDateStr?: string,
+  totalStudents?: number
 ): AttendanceTrendResult {
   const endDate = endDateStr ? new Date(endDateStr) : new Date();
   const calendarSlots: CalendarDaySlot[] = [];
   const markedTrendSeries: MarkedDayTrendPoint[] = [];
+  const enrolled = Number(totalStudents) || 0;
+  const useEnrolledDenominator = enrolled > 0;
 
   for (let i = 6; i >= 0; i--) {
     const d = new Date(endDate);
@@ -278,7 +320,9 @@ export function computeAttendanceTrend(
     }
 
     const pct = isMarked
-      ? Math.round(((present + late) / totalMarked) * 100)
+      ? useEnrolledDenominator
+        ? Math.round(((present + late) / enrolled) * 100)
+        : Math.round(((present + late) / totalMarked) * 100)
       : null;
 
     const slot: CalendarDaySlot = {
