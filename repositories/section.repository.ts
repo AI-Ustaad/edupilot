@@ -1,7 +1,7 @@
 import { BaseRepository } from "./base.repository";
 import { adminDb, dbTimestamp } from "@/lib/firebase-admin";
 import type { ISectionRepository } from "@/interfaces/ISectionRepository";
-import { normalizeNaturalKey, sectionNaturalKey, sectionDocId } from "@/lib/utils/normalization";
+import { normalizeNaturalKey, sectionNaturalKey, sectionDocId, normalizePersonName } from "@/lib/utils/normalization";
 import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
 
 export interface Section {
@@ -202,8 +202,14 @@ export class SectionRepository extends BaseRepository<Section> implements ISecti
               id: existingSection.id,
               classGrade,
               sectionName: sec,
-              incharge: existingSection.incharge || "Unassigned",
-              classTeacherName: existingSection.classTeacherName || "Unassigned",
+              // B22 follow-up (N36) — display-only: the staff docs this
+              // reconcile reads are raw Firestore docs, never passed through
+              // StaffPersistenceMapper, so a legacy stored "ghzandar Ali"
+              // reaches here verbatim. Normalise on READ for the returned
+              // payload so the Classes page shows "Ghzandar Ali". The batch
+              // writes above keep the stored values exactly as before.
+              incharge: normalizePersonName(existingSection.incharge) || "Unassigned",
+              classTeacherName: normalizePersonName(existingSection.classTeacherName) || "Unassigned",
               classTeacherId: existingSection.classTeacherId || null,
               capacity: existingSection.capacity || 30,
               tenantId,
@@ -239,6 +245,11 @@ export class SectionRepository extends BaseRepository<Section> implements ISecti
             finalSections.push({
               id: docId,
               ...newSec,
+              // B22 follow-up (N36) — display-only, same as above: the
+              // created section doc keeps the raw stored name; only the
+              // returned payload is normalised.
+              incharge: normalizePersonName(newSec.incharge) || "Unassigned",
+              classTeacherName: normalizePersonName(newSec.classTeacherName) || "Unassigned",
             });
           }
         }
