@@ -182,7 +182,7 @@ export default function ConfigurationDashboardPage() {
             { label: "Houses", status: "Configured", icon: Home, count: 2, outOfScope: false },
             { label: "Shifts", status: "Configured", icon: Clock, count: 1, outOfScope: false },
             { label: "Grading", status: "Configured", icon: GraduationCap, count: 1, outOfScope: false },
-            { label: "Departments", status: "Configured", icon: Briefcase, count: 8, outOfScope: false },
+            { label: "Departments", status: "Configured", icon: Briefcase, count: data?.configuredDepartments ?? 0, outOfScope: false },
             // Explicitly Out of Scope for Free Plan:
             { label: "Parents", status: "Out of Scope", icon: Users, count: 0, outOfScope: true, reason: "Enterprise Parent Portal add-on" },
             { label: "Library", status: "Out of Scope", icon: Library, count: 0, outOfScope: true, reason: "Enterprise Barcode Circulation add-on" },
