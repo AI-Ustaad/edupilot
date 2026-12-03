@@ -4,6 +4,7 @@ import { Clock, Users, CheckCircle2, XCircle, AlertCircle, Calendar, Save, Loade
 import { useStaff } from "@/hooks/useStaff";
 import { useToast } from "@/components/ToastProvider";
 import apiClient from "@/lib/api/client";
+import { safeArray } from "@/lib/api/safeResponse";
 import {
   applyMarkAllPresent,
   getStaffOnApprovedLeave,
@@ -24,17 +25,22 @@ export default function StaffAttendancePage() {
   // member on approved leave as Present.
   const [approvedLeaves, setApprovedLeaves] = useState<any[]>([]);
 
-  // N24: load leave requests once; staff with an APPROVED leave covering the
-  // selected date are On Leave, never Present. A failed fetch leaves the list
-  // empty (old behaviour) rather than blocking the page.
+  // N24 rework: the leaves fetch used to hand-roll its parse as
+  // `(res?.data || res)` then `data.records || []` — but apiClient is plain
+  // axios and GET /leave returns the standard envelope
+  // `{ success, data: [...] }`, so `res.data` is the envelope OBJECT, not
+  // the array, and `data.records` is undefined: EVERY approved leave was
+  // silently discarded, onLeaveStaffIds was always empty, and Mark All
+  // Present marked everyone Present (live failure 28 Nov). The repo's
+  // shared safeArray() unwraps the axios response + envelope correctly —
+  // the leave-requests page already uses it for the same endpoint.
   useEffect(() => {
     let isMounted = true;
     apiClient
       .get("/leave")
       .then((res: any) => {
         if (!isMounted) return;
-        const data = (res as any)?.data || (res as any) || [];
-        setApprovedLeaves(Array.isArray(data) ? data : data.records || []);
+        setApprovedLeaves(safeArray(res));
       })
       .catch((err) => {
         console.error("Failed to load leave requests for staff attendance:", err);
@@ -62,8 +68,12 @@ export default function StaffAttendancePage() {
       setLoadingRecords(true);
       try {
         const res = await apiClient.get(`/attendance/staff?date=${selectedDate}`);
-        const data = (res as any)?.data || (res as any) || [];
-        const records = Array.isArray(data) ? data : (data.records || []);
+        // N24 rework: same envelope bug as the leaves fetch above — GET
+        // /attendance/staff returns `{ success, data: [...] }`, so the old
+        // `(res?.data || res)` + `data.records || []` parse discarded every
+        // saved record (a reload always showed "Not Marked"). safeArray()
+        // unwraps the axios response + envelope correctly.
+        const records = safeArray(res);
 
         if (isMounted) {
           const map: Record<string, { status: AttendanceStatus; remarks: string }> = {};

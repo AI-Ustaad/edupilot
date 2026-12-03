@@ -25,6 +25,27 @@ const mockLeaves = [
   { teacherId: "STF-004", teacherName: "Hamza Nawaz", status: "pending", startDate: TODAY, endDate: TODAY },
 ];
 
+// N24 rework: the old test mocked apiClient.get() to resolve with the BARE
+// array — but in production apiClient is plain axios and the API returns
+// the standard envelope `{ success, data: [...] }`, so `res.data` is the
+// envelope OBJECT. The old page parse discarded it and the test never saw
+// the failure. These mocks reproduce the real axios response shape, so the
+// tests fail on the unfixed page and pass with the fix.
+const envelope = (data: any[]) => ({
+  data: {
+    success: true,
+    message: "Success",
+    data,
+    errors: null,
+    meta: null,
+    traceId: "trace_test",
+    timestamp: new Date().toISOString(),
+  },
+  status: 200,
+  headers: {},
+  config: {},
+});
+
 const mockShowToast = jest.fn();
 
 jest.mock("@/hooks/useStaff", () => ({
@@ -41,9 +62,9 @@ jest.mock("@/lib/api/client", () => ({
 beforeEach(() => {
   jest.clearAllMocks();
   (apiClient.get as jest.Mock).mockImplementation((url: string) => {
-    if (url.startsWith("/attendance/staff")) return Promise.resolve([]);
-    if (url === "/leave") return Promise.resolve(mockLeaves);
-    return Promise.resolve([]);
+    if (url.startsWith("/attendance/staff")) return Promise.resolve(envelope([]));
+    if (url === "/leave") return Promise.resolve(envelope(mockLeaves));
+    return Promise.resolve(envelope([]));
   });
   (apiClient.post as jest.Mock).mockResolvedValue({});
 });
@@ -78,8 +99,8 @@ test("Mark All Present marks approved-leave staff On Leave, never Present", asyn
 
 test("with no approved leaves, Mark All Present marks everyone Present", async () => {
   (apiClient.get as jest.Mock).mockImplementation((url: string) => {
-    if (url === "/leave") return Promise.resolve([]);
-    return Promise.resolve([]);
+    if (url === "/leave") return Promise.resolve(envelope([]));
+    return Promise.resolve(envelope([]));
   });
 
   render(React.createElement(StaffAttendancePage));
@@ -95,4 +116,36 @@ test("with no approved leaves, Mark All Present marks everyone Present", async (
   );
   expect(byId["STF-001"]).toBe("present");
   expect(byId["STF-004"]).toBe("present");
+});
+
+test("saved attendance records load from the API envelope and are never overridden by the leave pre-fill", async () => {
+  // Same envelope bug as the leaves fetch: GET /attendance/staff returns
+  // `{ success, data: [...] }`, so the old parse discarded every saved
+  // record and a reload always showed "Not Marked".
+  const mockRecords = [
+    { staffId: "STF-001", status: "present", remarks: "" },
+    { staffId: "STF-004", status: "late", remarks: "" },
+  ];
+  (apiClient.get as jest.Mock).mockImplementation((url: string) => {
+    if (url.startsWith("/attendance/staff")) return Promise.resolve(envelope(mockRecords));
+    if (url === "/leave") return Promise.resolve(envelope(mockLeaves));
+    return Promise.resolve(envelope([]));
+  });
+
+  render(React.createElement(StaffAttendancePage));
+  expect(await screen.findByText("Iqra Qureshi")).toBeTruthy();
+  expect(await screen.findByText("Hamza Nawaz")).toBeTruthy();
+
+  const iqraRow = screen.getByText("Iqra Qureshi").closest("tr") as HTMLElement;
+  const hamzaRow = screen.getByText("Hamza Nawaz").closest("tr") as HTMLElement;
+
+  // Hamza's saved "late" record loads on arrival.
+  await waitFor(() => {
+    expect(within(hamzaRow).getByText("Late").className).toContain("bg-yellow-500");
+  });
+  // Iqra has an approved leave AND a saved "present" record: the saved
+  // record wins — the leave pre-fill must never override it.
+  await waitFor(() => {
+    expect(within(iqraRow).getByText("Present").className).toContain("bg-green-600");
+  });
 });
