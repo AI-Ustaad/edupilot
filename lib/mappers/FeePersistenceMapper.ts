@@ -179,8 +179,23 @@ export class FeePersistenceMapper {
     const email = doc.email || doc.identity?.email;
     const dueDate = doc.dueDate || doc.financial?.dueDate;
     const remarks = doc.remarks || doc.financial?.remarks;
-    const receiptNumber = doc.receiptNumber || doc.paymentDetails?.receiptNumber || doc.financial?.receiptNumber;
-    const paidAt = doc.paidAt || doc.paymentDetails?.paidAt || doc.financial?.paidAt;
+    // N33 (live-verified 3 Dec 2026): a receipt is proof of money actually
+    // collected. Reverting a paid fee to Pending used to leave the old
+    // receiptNumber/paidAt in the stored document (a merge-update never
+    // removes a field it is not told about), so the ledger showed
+    // RCP-202611-XQ7TXG on a PENDING fee. The write paths now delete
+    // those fields on revert, but rows stored before this fix still carry
+    // them — so a receipt is only surfaced when money was actually
+    // collected (amountPaid > 0). A pending/partial-with-zero-collected
+    // record never displays a receipt, whatever the stored document says.
+    const receiptNumber =
+      collected > 0
+        ? doc.receiptNumber || doc.paymentDetails?.receiptNumber || doc.financial?.receiptNumber
+        : undefined;
+    const paidAt =
+      collected > 0
+        ? doc.paidAt || doc.paymentDetails?.paidAt || doc.financial?.paidAt
+        : undefined;
 
     return {
       feeId: doc.id || "",

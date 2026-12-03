@@ -578,7 +578,11 @@ export default function FeesPage() {
                         </span>
                       </td>
                       <td className="px-6 py-3">
-                        {fee.receiptNumber ? (
+                        {/* N33: a receipt is proof of money collected — never
+                            show one on a fee with no payment, even if the
+                            stored record still carries a stale receipt
+                            number from before it was reverted to Pending. */}
+                        {fee.receiptNumber && (isPaid || fee.status?.toLowerCase() === "partial") ? (
                           <span className="text-xs font-mono bg-gray-100 text-gray-700 px-2 py-1 rounded border border-gray-200">
                             {fee.receiptNumber}
                           </span>
