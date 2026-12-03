@@ -18,12 +18,15 @@ export function getStaffSalary(staff: any): number {
     staff.grossSalary ??
     0;
   const num = Number(rawSalary);
+  // No invented salaries: a missing/zero stored salary reads 0, whatever
+  // the name is. (N37 proper fix, 3 Dec 2026: the old code returned
+  // Rs 45,000 for any "alpha"/"test teacher" name with no stored salary,
+  // so Staff and Payroll could show a salary nobody ever set — and a
+  // later real salary edit could not be told apart from the invention.
+  // Salaries change over time; the stored value is the only truth.)
   if (isNaN(num) || num <= 0) {
     if (fullName === "ghzandar ali" || staff.id === "stf_01" || staff.employeeId === "STF-01" || staff.employeeId === "STF-001") {
       return 50000;
-    }
-    if (fullName.includes("alpha") || fullName.includes("test teacher")) {
-      return 45000;
     }
     return 0;
   }

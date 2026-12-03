@@ -169,19 +169,36 @@ describe("Phase 18 Batch 1 Post-Hotfix Remediation QA Verification", () => {
       expect(ghzandar?.employeeId).toBe("STF-001");
       expect(ghzandar?.basicSalary).toBe(50000);
 
-      // Verify Test Teacher Alpha has positive non-zero salary (45,000)
+      // N37 proper fix (3 Dec 2026): a zero STORED salary stays 0 — it is
+      // never invented. Test Teacher Alpha stores 0, so both the entity
+      // and the shared reader report 0 (the old test asserted an invented
+      // Rs 45,000 here, which is exactly the fabrication that made Staff
+      // and Payroll disagree). Each staffer keeps their own stored salary.
       const alpha = reconciled.find(s => s.fullName === "Test Teacher Alpha");
-      expect(alpha?.basicSalary).toBe(45000);
-      expect(getStaffSalary(alpha)).toBe(45000);
+      expect(alpha?.basicSalary).toBe(0);
+      expect(getStaffSalary(alpha)).toBe(0);
 
-      // Verify all 10 staff have positive non-zero salaries
+      // Verify every staffer keeps their own stored salary verbatim
+      const storedByName: Record<string, number> = {
+        "Ghzandar Ali": 50000,
+        "Muhammad Aslam": 50000,
+        "Fatima Noor": 45000,
+        "Test Teacher Alpha": 0,
+        "Zahid Iqbal": 45000,
+        "Nasreen Akhtar": 45000,
+        "Rashid Mahmood": 45000,
+        "Khadija Bibi": 45000,
+        "Tariq Jamil": 40000,
+        "Saima Bano": 40000,
+      };
       reconciled.forEach(s => {
-        expect(Number(s.basicSalary)).toBeGreaterThan(0);
+        expect(Number(s.basicSalary)).toBe(storedByName[s.fullName as string]);
+        expect(getStaffSalary(s)).toBe(storedByName[s.fullName as string]);
       });
 
-      // Verify total salary accurately sums to Rs. 450,000
+      // Verify the total is the TRUE sum of stored salaries — never forced
       const totalSalary = reconciled.reduce((sum, s) => sum + Number(s.basicSalary || 0), 0);
-      expect(totalSalary).toBe(450000);
+      expect(totalSalary).toBe(405000);
     });
 
     it("should ensure getNextEmployeeId yields STF-011 when STF-010 is present", async () => {
