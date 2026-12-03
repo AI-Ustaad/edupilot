@@ -27,7 +27,12 @@ export const GET = withErrorHandler(
   withAuth(
     withTenant(async (req: Request, { tenantId }: TenantContext) => {
       const { searchParams } = new URL(req.url);
-      const classGrade = searchParams.get("class");
+      // The syllabus hook (hooks/useSyllabus.ts) sends `classGrade`; the
+      // legacy `class` param is still honoured as a fallback so older
+      // callers keep working. Reading only `class` silently dropped the
+      // filter, so class-filtered pages listed every class's materials.
+      const classGrade =
+        searchParams.get("classGrade") || searchParams.get("class");
       const subject = searchParams.get("subject");
 
       const data = await syllabusService.findWithFilters(tenantId, {
