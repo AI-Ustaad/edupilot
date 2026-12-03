@@ -6,6 +6,13 @@ import { QueryKeys } from "@/lib/api/queryKeys";
 import { useAuth } from "@/context/AuthContext";
 
 // 🔄 Fetch Dashboard Metrics
+// N34: dashboard counts are live operational data — never paint a stale
+// snapshot. The global QueryClient defaults (staleTime 5 min, gcTime
+// 30 min, refetchOnMount: false) let the Dashboard show a minutes-old
+// roster on first load and the current roster only on a later load, which
+// is exactly the 3 Dec audit's "first load A 15 / C 14, later loads
+// A 14 / C 15" flip while the roster was being mutated that morning.
+// This query always refetches on mount and keeps no cache.
 export const useDashboardMetrics = () => {
   const { user } = useAuth();
   const tenantId = user?.tenantId || "unknown";
@@ -19,6 +26,9 @@ export const useDashboardMetrics = () => {
       return safeObject(res);
     },
     enabled: !!tenantId && tenantId !== "unknown",
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnMount: "always",
   });
 };
 

@@ -5,19 +5,17 @@
  * Ensures /dashboard, /fees, /attendance, and /result agree 100%.
  */
 
-import { normalizeTerm, canonicalizeSubject } from "@/lib/utils/formatClassLabel";
+import { normalizeTerm, canonicalizeSubject, formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
 
 /**
  * N25 — collapse duplicate mark rows to one row per subject per exam.
  *
- * Student 360 "Recent Marks" renders MarksRepository.findByStudent() verbatim,
- * and the collection can hold the same logical mark under more than one doc id:
- * saveSkills() creates a fresh random-id doc whenever no existing mark matches,
- * and normalizeTerm() passes unrecognised term spellings through verbatim, so
- * the same exam saved under two spellings lands in two deterministic doc ids.
- * The Marks/Exams pages never show this because they filter strictly by one
- * normalized term; the 360 aggregate has no term filter, so every duplicate
- * surfaces there (Ahmed Shah: English 88 and Mathematics 92 each twice).
+ * The marks collection can hold the same logical mark under more than one doc
+ * id: saveSkills() creates a fresh random-id doc whenever no existing mark
+ * matches, and normalizeTerm() passes unrecognised term spellings through
+ * verbatim, so the same exam saved under two spellings lands in two
+ * deterministic doc ids. Term-filtered lists (Marks/Exams pages) never show
+ * this because they filter strictly by one normalized term.
  *
  * Key: normalized term + canonical subject. When several rows share a key the
  * most recently updated one wins (updatedAt, then createdAt); ties keep the
@@ -68,6 +66,46 @@ export function dedupeMarksBySubjectAndTerm<T extends Record<string, any>>(marks
     .map((entry) => entry.record);
 }
 
+/**
+ * N25 rework — collapse mark rows to ONE row per subject (latest mark wins).
+ *
+ * Why the per-term dedupe above was not enough for Student 360: the 360
+ * "Recent Marks" strip shows NO term at all (subject + score only), and the
+ * aggregate has no term filter — it renders every marks doc for the student.
+ * Ahmed Shah holds the same scores in more than one term ("1st Term" from the
+ * Class 1-A reconciliation seed, "Final Exams" from the Exams/Marks ledger,
+ * whose term dropdown defaults to "Final Exams"), so per-term dedupe kept
+ * English 88 and Mathematics 92 twice each — four rows the user reads as
+ * duplicates. A stronger term normalizer would not fix that either: the two
+ * terms are genuinely different exams, not two spellings of one.
+ *
+ * So the 360 strip dedupes by canonical subject only: the most recently
+ * updated mark per subject wins (updatedAt, then createdAt); ties keep the
+ * first-seen row. Rows without a subject cannot be proven to duplicate
+ * another row, so each is kept. First-seen order is preserved. Per-exam
+ * detail is untouched — the Marks/Exams pages still filter by term and show
+ * every exam separately.
+ */
+export function dedupeMarksBySubject<T extends Record<string, any>>(marks: T[]): T[] {
+  if (!Array.isArray(marks)) return [];
+  const winners = new Map<string, { record: T; recency: number; firstIndex: number }>();
+  marks.forEach((mark, index) => {
+    if (!mark) return;
+    const subject = canonicalizeSubject(mark.subject).toLowerCase();
+    const key = subject ? subject : `__unidentified__${index}`;
+    const recency = Math.max(markTimestamp(mark.updatedAt), markTimestamp(mark.createdAt));
+    const existing = winners.get(key);
+    if (!existing) {
+      winners.set(key, { record: mark, recency, firstIndex: index });
+    } else if (recency > existing.recency) {
+      winners.set(key, { record: mark, recency, firstIndex: existing.firstIndex });
+    }
+  });
+  return [...winners.values()]
+    .sort((a, b) => a.firstIndex - b.firstIndex)
+    .map((entry) => entry.record);
+}
+
 export interface FeeSummary {
   totalRecords: number;
   totalCollected: number;
@@ -79,6 +117,27 @@ export interface FeeSummary {
  * Computes exact financial conservation invariants for a set of fee records.
  * Collected + Pending === Gross
  */
+export function resolveFeeRecordAmounts(record: any): { collected: number; pending: number } {
+  const status = (record.status || record.financial?.status || "").toString().toLowerCase().trim();
+  const isPaid = status === "paid";
+
+  // Resolve collected amount (verified cash)
+  const rawPaid = Number(record.amountPaid ?? record.financial?.amountPaid ?? 0);
+  const rawAssessed = Number(record.amount ?? record.financial?.amount ?? record.paymentDetails?.amount ?? 0);
+  const assessed = rawAssessed > 0 ? rawAssessed : 5000;
+
+  const collected = isPaid ? (rawPaid > 0 ? rawPaid : assessed) : Math.max(0, rawPaid);
+
+  // Resolve pending amount
+  const rawDue = Number(record.amountDue ?? record.financial?.amountDue ?? 0);
+  const due = isPaid ? 0 : (rawDue > 0 ? rawDue : Math.max(0, assessed - collected));
+
+  return {
+    collected,
+    pending: isPaid ? 0 : (due > 0 ? due : assessed),
+  };
+}
+
 export function computeFeeSummary(records: any[]): FeeSummary {
   if (!Array.isArray(records) || records.length === 0) {
     return {
@@ -117,6 +176,67 @@ export function computeFeeSummary(records: any[]): FeeSummary {
     totalPending,
     grossTotal: totalCollected + totalPending,
   };
+}
+
+export interface ClassDistributionEntry {
+  name: string;
+  value: number;
+}
+export function computeClassDistribution(students: any[]): ClassDistributionEntry[] {
+  const byClassSection = new Map<string, number>();
+  for (const s of students || []) {
+    if (!s) continue;
+    const cls = formatClassLabel(s.classGrade || s.className || s.classId || "");
+    const sec = cleanSectionName(s.section || "A");
+    const key = cls ? `${cls} - Section ${sec}` : `Unassigned - Section ${sec}`;
+    byClassSection.set(key, (byClassSection.get(key) || 0) + 1);
+  }
+  return [...byClassSection.entries()]
+    .map(([name, value]) => ({ name, value }))
+    .sort((a, b) => b.value - a.value || a.name.localeCompare(b.name, undefined, { numeric: true }));
+}
+
+export interface DailyCollectedPoint {
+  /** "MM-DD" label, matching the chart's existing date format. */
+  date: string;
+  /** Full "YYYY-MM-DD" date (Asia/Karachi), for sorting and tests. */
+  fullDate: string;
+  /** Amount actually collected on that date (Rs). */
+  revenue: number;
+}
+
+/**
+ * B28 — group fee collections by the date the money was actually collected.
+ *
+ * The Analytics "Revenue & Enrollment Trend" used to repeat the CURRENT total
+ * collected on every bar (three Rs 10,000 bars for Rs 10,000 total collected
+ * across 11-22, 11-24 and 11-26). Bars must show the amount collected ON each
+ * date, so the bars sum to the Collected total and every bar's date is a real
+ * payment date.
+ *
+ * Rules: only records with amountPaid > 0 count; the date comes from paidAt
+ * (falling back to createdAt for paid records that predate paidAt); unpaid,
+ * zero-amount, null and undated records are skipped; same-day payments merge
+ * into one point; points sort ascending by date. Dates are Asia/Karachi
+ * calendar dates (PKT, UTC+5, no DST), matching the audit's dates.
+ */
+export function computeDailyCollected(fees: any[]): DailyCollectedPoint[] {
+  if (!Array.isArray(fees) || fees.length === 0) return [];
+  const byDate = new Map<string, number>();
+  for (const f of fees) {
+    if (!f) continue;
+    const paid = Number(f.amountPaid ?? f.financial?.amountPaid ?? 0);
+    if (!Number.isFinite(paid) || paid <= 0) continue;
+    const rawDate = f.paidAt ?? f.financial?.paidAt ?? f.paymentDetails?.paidAt ?? f.createdAt;
+    const millis = markTimestamp(rawDate);
+    if (!Number.isFinite(millis)) continue;
+    // Asia/Karachi is UTC+5 with no DST: shift before taking the UTC date.
+    const fullDate = new Date(millis + 5 * 3600 * 1000).toISOString().slice(0, 10);
+    byDate.set(fullDate, (byDate.get(fullDate) || 0) + paid);
+  }
+  return [...byDate.entries()]
+    .sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
+    .map(([fullDate, revenue]) => ({ date: fullDate.slice(5), fullDate, revenue }));
 }
 
 export interface MarkedDayTrendPoint {
@@ -166,11 +286,14 @@ export interface AttendanceTrendResult {
  */
 export function computeAttendanceTrend(
   allAttendanceRecords: any[],
-  endDateStr?: string
+  endDateStr?: string,
+  totalStudents?: number
 ): AttendanceTrendResult {
   const endDate = endDateStr ? new Date(endDateStr) : new Date();
   const calendarSlots: CalendarDaySlot[] = [];
   const markedTrendSeries: MarkedDayTrendPoint[] = [];
+  const enrolled = Number(totalStudents) || 0;
+  const useEnrolledDenominator = enrolled > 0;
 
   for (let i = 6; i >= 0; i--) {
     const d = new Date(endDate);
@@ -197,7 +320,9 @@ export function computeAttendanceTrend(
     }
 
     const pct = isMarked
-      ? Math.round(((present + late) / totalMarked) * 100)
+      ? useEnrolledDenominator
+        ? Math.round(((present + late) / enrolled) * 100)
+        : Math.round(((present + late) / totalMarked) * 100)
       : null;
 
     const slot: CalendarDaySlot = {
