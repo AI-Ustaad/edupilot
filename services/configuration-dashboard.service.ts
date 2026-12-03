@@ -21,6 +21,7 @@ import { ShiftRepository } from "@/repositories/shift.repository";
 import { GradingRepository } from "@/repositories/grading.repository";
 import { DepartmentRepository } from "@/repositories/department.repository";
 import { formatClassLabel } from "@/lib/utils/formatClassLabel";
+import { countStaffByDepartment } from "@/lib/aggregations/shared-metrics";
 import type {
   IConfigurationDashboardService,
   ConfigurationDashboardMetrics,
@@ -91,6 +92,13 @@ export class ConfigurationDashboardService
       configuredRooms: counts.rooms,
       configuredBuildings: counts.buildings,
       configuredFacilities: counts.facilities,
+      // N38: departments as the Departments page lists them — distinct
+      // departments among staff records (see getCounts.staffDepartments).
+      // Never the hardcoded 8 the page used to show, and never the
+      // `departments` collection count: the page renders
+      // staffAnalytics.byDepartment, i.e. countStaffByDepartment over
+      // the same staff list, so this is the number that must agree.
+      configuredDepartments: counts.staffDepartments,
       libraryStatus: counts.library > 0 ? "Configured" : "Not Configured",
       transportStatus: counts.transport > 0 ? "Configured" : "Not Configured",
       hostelStatus: counts.hostel > 0 ? "Configured" : "Not Configured",
@@ -131,6 +139,11 @@ export class ConfigurationDashboardService
     shifts: number;
     grading: number;
     departments: number;
+    // N38: distinct departments among staff records — the number the
+    // Departments page lists (staffAnalytics.byDepartment keys). Kept
+    // separate from `departments` (the departments collection count),
+    // which the page does NOT list.
+    staffDepartments: number;
   }> {
     const [
       academicYear,
@@ -193,6 +206,13 @@ export class ConfigurationDashboardService
       shifts: Array.isArray(shifts) ? shifts.length : 0,
       grading: Array.isArray(grading) ? grading.length : 0,
       departments: Array.isArray(departments) ? departments.length : 0,
+      // N38: the Departments page lists staffAnalytics.byDepartment,
+      // which is countStaffByDepartment over this same staffList — so
+      // the Config dashboard reads the same count from the same list.
+      // (A school with 8 provisioned departments but staff in only 1
+      // reports 1 here, matching the page; the collection count above
+      // is a different question and stays out of the dashboard figure.)
+      staffDepartments: Object.keys(countStaffByDepartment(staffList)).length,
     };
   }
 
@@ -217,6 +237,7 @@ export class ConfigurationDashboardService
       shifts: number;
       grading: number;
       departments: number;
+      staffDepartments: number;
     }
   ): {
     percentage: number;

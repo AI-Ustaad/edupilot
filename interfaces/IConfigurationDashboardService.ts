@@ -11,6 +11,10 @@ export interface ConfigurationDashboardMetrics {
   configuredRooms: number;
   configuredBuildings: number;
   configuredFacilities: number;
+  // N38: distinct departments among staff records — the same number the
+  // Departments page lists (staffAnalytics.byDepartment keys). Never a
+  // hardcoded figure and never the departments collection count.
+  configuredDepartments: number;
   libraryStatus: string;
   transportStatus: string;
   hostelStatus: string;
