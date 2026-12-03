@@ -165,7 +165,7 @@ function DashboardContent() {
                 <TrendingUp size={20} className="text-blue-600" /> Weekly Attendance Trend
               </h3>
               <p className="text-xs text-gray-500 mt-0.5 font-medium">
-                2-Day Avg: {attendanceStats.avg || 97}% • Today ({todayDateStr}): {todayDisplayPercent}
+                Avg: {attendanceStats.avg}% • Today ({todayDateStr}): {todayDisplayPercent}
               </p>
             </div>
           </div>
