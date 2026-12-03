@@ -19,6 +19,7 @@ import { computeFeeSummary } from "@/lib/aggregations/shared-metrics";
 import { compareLedgerRecords } from "@/lib/students/rollNumbers";
 
 import { adminDb } from "@/lib/firebase-admin";
+import { FieldValue } from "firebase-admin/firestore";
 
 export function normalizeBillingMonth(raw?: string): {
   monthName: string;
@@ -257,6 +258,30 @@ export class FeesService implements IFeesService {
     const feeDocId = `fee_${parsed.studentId}_${normalized.key.replace("_", "")}`;
     document.id = feeDocId;
 
+    // N33 (live-verified 3 Dec 2026): reverting a paid fee to Pending left
+    // the old receipt on the row (RCP-202611-XQ7TXG on a PENDING fee).
+    // createFee builds receiptNumber/paidAt as `undefined` for an unpaid
+    // fee, and Firestore runs with `ignoreUndefinedProperties: true`
+    // (lib/firebase-admin.ts), so a merge-update silently drops those
+    // keys and the stored receipt survives the revert. When the new
+    // state is unpaid, delete the stored receipt fields outright — but
+    // only when a prior record actually has them: FieldValue.delete()
+    // is only valid in update(), never in set(), so a brand-new pending
+    // record simply omits the keys instead.
+    if (!isPaid) {
+      const prior = await this.repository
+        .findById(feeDocId, tenantId)
+        .catch(() => null);
+      const priorDoc = prior as unknown as Record<string, unknown> | null;
+      if (priorDoc && (priorDoc.receiptNumber || priorDoc.paidAt)) {
+        document.receiptNumber = FieldValue.delete() as unknown as string;
+        document.paidAt = FieldValue.delete() as unknown as string;
+      } else {
+        delete document.receiptNumber;
+        delete document.paidAt;
+      }
+    }
+
     // Prune any legacy or duplicate records for this student and month
     try {
       const db = (this.repository as any).db || adminDb;
@@ -409,6 +434,30 @@ export class FeesService implements IFeesService {
         delete updatePayload[key as keyof typeof updatePayload];
       }
     });
+
+    // N33 (same hole as createFee, via the PUT path): the strip-undefined
+    // loop above drops receiptNumber/paidAt when the caller does not send
+    // them, so a PUT that reverts a paid fee to Pending leaves the stored
+    // receipt in place — a merge-update never removes a field it is not
+    // told about. A receipt is proof of money actually collected, so when
+    // the resulting state is unpaid AND nothing was collected, delete the
+    // stored receipt fields explicitly. (A paid record, or a partial
+    // payment with money collected, keeps its receipt.)
+    const effectiveStatus = String(
+      (data as Record<string, unknown>).status ??
+        (existing as unknown as Record<string, unknown>).status ??
+        ""
+    ).toLowerCase();
+    const effectivePaid = Number(
+      (data as Record<string, unknown>).amountPaid ??
+        (existing as unknown as Record<string, unknown>).amountPaid ??
+        0
+    );
+    const hasPayment = Number.isFinite(effectivePaid) && effectivePaid > 0;
+    if (effectiveStatus !== "paid" && !hasPayment) {
+      updatePayload.receiptNumber = FieldValue.delete();
+      updatePayload.paidAt = FieldValue.delete();
+    }
 
     await this.repository.update(id, updatePayload, tenantId);
     const updated = await this.repository.findById(id, tenantId);

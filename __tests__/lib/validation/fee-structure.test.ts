@@ -21,6 +21,8 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import {
   isPositiveFeeAmount,
+  parseFeeAmountInput,
+  buildFeeStructurePayload,
   validateFeeStructureAmounts,
 } from "@/lib/validation/fee-structure";
 
@@ -128,7 +130,7 @@ describe("validateFeeStructureAmounts", () => {
 describe("fee-structure validation is wired on both halves", () => {
   it("the page validates before posting — never posts a bad amount", () => {
     const source = read("app/(protected)/fees/structure/page.tsx");
-    expect(source).toContain("validateFeeStructureAmounts");
+    expect(source).toContain("buildFeeStructurePayload");
     // The old class-fee / category handlers used `const num =
     // Number(val) || 0`, which silently swallowed a "-" keystroke into 0,
     // so a typed "-1" landed as Rs 1. That exact handler line must be
@@ -145,5 +147,102 @@ describe("fee-structure validation is wired on both halves", () => {
     // a 0 category became 0, and a -1 was stored as-is.
     expect(source).not.toContain("Number(cf.amount) || 5000");
     expect(source).not.toContain("Number(cat.amount) || 0");
+  });
+});
+
+describe("v2 REGRESSION (3 Dec 2026 audit): a typed -100 must be rejected, never stored as 100", () => {
+  // The v1 fix kept `type="number"` inputs. For a number input the browser
+  // sanitises a lone "-" to "" before the handler sees it, and the v1
+  // handler mapped "" to 0 — so "-100" accumulated onto that 0 as
+  // 1 -> 10 -> 100 and validation saw a valid positive 100. The fix keeps
+  // the raw typed string and parses it only at save time.
+  test("parseFeeAmountInput keeps the minus: '-100' parses to -100, never 100 or 0", () => {
+    expect(parseFeeAmountInput("-100")).toBe(-100);
+    expect(parseFeeAmountInput("-1")).toBe(-1);
+    expect(parseFeeAmountInput("5000")).toBe(5000);
+    expect(parseFeeAmountInput(5000)).toBe(5000);
+  });
+
+  test("parseFeeAmountInput never coerces an empty/unparseable field to 0", () => {
+    expect(parseFeeAmountInput("")).toBeNaN();
+    expect(parseFeeAmountInput("   ")).toBeNaN();
+    expect(parseFeeAmountInput("abc")).toBeNaN();
+    expect(parseFeeAmountInput(null)).toBeNaN();
+    expect(parseFeeAmountInput(undefined)).toBeNaN();
+  });
+
+  test("the live defect, end to end through the save path: Class 1 '-100' is rejected with an honest error", () => {
+    const result = buildFeeStructurePayload({
+      classFees: [
+        { classGrade: "Class 1", amount: "-100" },
+        { classGrade: "Class 2", amount: "5000" },
+      ],
+      categories: [
+        { name: "Monthly Tuition Fee", feeType: "Tuition", amount: "5000", frequency: "Monthly" },
+      ],
+    });
+    expect(result).toEqual({ error: "Class 1 fee must be greater than Rs 0." });
+  });
+
+  test("a pasted '-100' category amount is rejected and named", () => {
+    const result = buildFeeStructurePayload({
+      classFees: [{ classGrade: "Class 1", amount: "5000" }],
+      categories: [
+        { name: "Transport Fee", feeType: "Transport", amount: "-100", frequency: "Monthly" },
+      ],
+    });
+    expect(result).toEqual({ error: "Transport Fee amount must be greater than Rs 0." });
+  });
+
+  test("a cleared (empty) class fee is rejected, never coerced to 0 and then saved", () => {
+    const result = buildFeeStructurePayload({
+      classFees: [{ classGrade: "Class 1", amount: "" }],
+      categories: [],
+    });
+    expect(result).toEqual({ error: "Class 1 fee must be greater than Rs 0." });
+  });
+
+  test("a zero class fee is rejected, not saved", () => {
+    const result = buildFeeStructurePayload({
+      classFees: [{ classGrade: "Class 1", amount: "0" }],
+      categories: [],
+    });
+    expect(result).toEqual({ error: "Class 1 fee must be greater than Rs 0." });
+  });
+
+  test("valid typed amounts produce a numeric payload for the POST", () => {
+    const result = buildFeeStructurePayload({
+      classFees: [
+        { classGrade: "Class 1", amount: "5000" },
+        { classGrade: "Class 2", amount: " 6000 " },
+      ],
+      categories: [
+        { name: "Monthly Tuition Fee", feeType: "Tuition", amount: "5000", frequency: "Monthly" },
+      ],
+    });
+    expect(result).toEqual({
+      classFees: [
+        { classGrade: "Class 1", amount: 5000 },
+        { classGrade: "Class 2", amount: 6000 },
+      ],
+      categories: [
+        { name: "Monthly Tuition Fee", feeType: "Tuition", amount: 5000, frequency: "Monthly" },
+      ],
+    });
+  });
+
+  it("the page keeps fee amounts as raw text inputs — a number input would sanitise '-' to '' again", () => {
+    const source = read("app/(protected)/fees/structure/page.tsx");
+    // Both fee-amount inputs (class fees + categories) are text inputs
+    // with decimal keyboards; the only remaining type="number" input is
+    // the discount percentage (min 0 / max 100 clamp), which is not a
+    // fee amount. (Attribute lines are indented; the explanatory comment
+    // also mentions inputMode, so count indented occurrences only.)
+    expect((source.match(/^\s+inputMode="decimal"/gm) || []).length).toBe(2);
+    expect(source).not.toContain("min={1}");
+    expect(source).toContain("buildFeeStructurePayload");
+    // The v1 handler that mapped "" to 0 must be gone.
+    expect(source).not.toContain('if (val.trim() === "") return 0;');
+    expect(source).not.toContain("parseFeeAmountInput(val, cf.amount)");
   });
 });

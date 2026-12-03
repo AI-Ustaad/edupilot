@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
 import apiClient from "@/lib/api/client";
 import { extractErrorMessage } from "@/lib/api/errorMessage";
-import { validateFeeStructureAmounts } from "@/lib/validation/fee-structure";
+import { buildFeeStructurePayload } from "@/lib/validation/fee-structure";
 import {
   Sliders, ArrowLeft, Save, Loader2, CheckCircle,
   DollarSign, Shield, Layers, Tag, Percent, RefreshCw,
@@ -14,13 +14,18 @@ import { PERMISSIONS } from "@/lib/auth/permissions";
 
 interface ClassFee {
   classGrade: string;
-  amount: number;
+  // Raw typed string, NOT a number: a `type="number"` input sanitises a
+  // lone "-" to "" before the handler ever sees it, and mapping "" to 0
+  // let "-100" accumulate into a valid-looking 100 (3 Dec 2026 live
+  // regression of the #56 fix). The string is parsed only at save time
+  // by buildFeeStructurePayload(), so "-100" reaches validation as -100.
+  amount: string;
 }
 
 interface FeeCategory {
   name: string;
   feeType: string;
-  amount: number;
+  amount: string;
   frequency: string;
 }
 
@@ -39,23 +44,23 @@ export default function FeeStructurePage() {
   const [error, setError] = useState("");
 
   const [classFees, setClassFees] = useState<ClassFee[]>([
-    { classGrade: "Class 1", amount: 5000 },
-    { classGrade: "Class 2", amount: 5000 },
-    { classGrade: "Class 3", amount: 5000 },
-    { classGrade: "Class 4", amount: 5000 },
-    { classGrade: "Class 5", amount: 5000 },
-    { classGrade: "Class 6", amount: 5000 },
-    { classGrade: "Class 7", amount: 5000 },
-    { classGrade: "Class 8", amount: 5000 },
-    { classGrade: "Class 9", amount: 5000 },
-    { classGrade: "Class 10", amount: 5000 },
+    { classGrade: "Class 1", amount: "5000" },
+    { classGrade: "Class 2", amount: "5000" },
+    { classGrade: "Class 3", amount: "5000" },
+    { classGrade: "Class 4", amount: "5000" },
+    { classGrade: "Class 5", amount: "5000" },
+    { classGrade: "Class 6", amount: "5000" },
+    { classGrade: "Class 7", amount: "5000" },
+    { classGrade: "Class 8", amount: "5000" },
+    { classGrade: "Class 9", amount: "5000" },
+    { classGrade: "Class 10", amount: "5000" },
   ]);
 
   const [categories, setCategories] = useState<FeeCategory[]>([
-    { name: "Monthly Tuition Fee", feeType: "Tuition", amount: 5000, frequency: "Monthly" },
-    { name: "Admission Fee", feeType: "Admission", amount: 10000, frequency: "One-Time" },
-    { name: "Examination Fee", feeType: "Other", amount: 1500, frequency: "Termly" },
-    { name: "Transport Fee", feeType: "Transport", amount: 3000, frequency: "Monthly" },
+    { name: "Monthly Tuition Fee", feeType: "Tuition", amount: "5000", frequency: "Monthly" },
+    { name: "Admission Fee", feeType: "Admission", amount: "10000", frequency: "One-Time" },
+    { name: "Examination Fee", feeType: "Other", amount: "1500", frequency: "Termly" },
+    { name: "Transport Fee", feeType: "Transport", amount: "3000", frequency: "Monthly" },
   ]);
 
   const [discounts, setDiscounts] = useState<DiscountPolicy[]>([
@@ -72,10 +77,22 @@ export default function FeeStructurePage() {
         const res: any = await apiClient.get("/fees/structure");
         const data = res?.data || res;
         if (data?.classFees && data.classFees.length > 0) {
-          setClassFees(data.classFees);
+          setClassFees(
+            data.classFees.map((cf: any) => ({
+              classGrade: cf.classGrade,
+              amount: String(cf.amount ?? 5000),
+            }))
+          );
         }
         if (data?.categories && data.categories.length > 0) {
-          setCategories(data.categories);
+          setCategories(
+            data.categories.map((cat: any) => ({
+              name: cat.name,
+              feeType: cat.feeType,
+              amount: String(cat.amount ?? 0),
+              frequency: cat.frequency,
+            }))
+          );
         }
         if (data?.discounts && data.discounts.length > 0) {
           setDiscounts(data.discounts);
@@ -89,42 +106,33 @@ export default function FeeStructurePage() {
     loadStructure();
   }, [user?.tenantId]);
 
-  // Fee-structure validation hole (live-verified 29 Nov 2026): the old
-  // `Number(val) || 0` silently swallowed a "-" keystroke — "-" parses to
-  // NaN, so `|| 0` reset the field to 0, and typing "1" after it made
-  // "01" = 1. A "-1" was accepted as Rs 1 with a success banner. A
-  // non-numeric keystroke must leave the previous value untouched (the
-  // minus visibly does nothing); an empty field is 0 so the user can
-  // clear and retype. A negative or zero amount that does land in state
-  // (e.g. pasted "-1") is rejected by validateFeeStructureAmounts() in
-  // handleSave — never silently coerced, never saved.
-  const parseFeeAmountInput = (val: string, prev: number): number => {
-    if (val.trim() === "") return 0;
-    const num = Number(val);
-    return Number.isNaN(num) ? prev : num;
-  };
-
+  // Fee-structure validation hole (live-verified 29 Nov 2026, REGRESSED
+  // 3 Dec 2026): the v1 handlers parsed the input with `Number(val)` and
+  // mapped "" to 0 — but a `type="number"` input never delivers "-" to
+  // the handler at all, the browser sanitises it to "", so typing "-100"
+  // became 0 then "01" = 1, "10", "100" and saved as Rs 100. The fix is
+  // to NOT parse here at all: store the typed string verbatim (the inputs
+  // below are type="text" with inputMode="decimal" for exactly this
+  // reason) and parse + validate only in handleSave via
+  // buildFeeStructurePayload(). A negative or empty amount that lands in
+  // state (typed or pasted "-100") is rejected there with a clear error —
+  // never silently coerced, never saved.
   const handleClassFeeChange = (classGrade: string, val: string) => {
     setClassFees((prev) =>
       prev.map((cf) =>
-        cf.classGrade === classGrade
-          ? { ...cf, amount: parseFeeAmountInput(val, cf.amount) }
-          : cf
+        cf.classGrade === classGrade ? { ...cf, amount: val } : cf
       )
     );
   };
 
   const handleApplyAllTuition = (amount: number) => {
-    setClassFees((prev) => prev.map((cf) => ({ ...cf, amount })));
+    setClassFees((prev) => prev.map((cf) => ({ ...cf, amount: String(amount) })));
   };
 
   const handleCategoryAmountChange = (index: number, val: string) => {
     setCategories((prev) => {
       const updated = [...prev];
-      updated[index] = {
-        ...updated[index],
-        amount: parseFeeAmountInput(val, updated[index].amount),
-      };
+      updated[index] = { ...updated[index], amount: val };
       return updated;
     });
   };
@@ -142,23 +150,21 @@ export default function FeeStructurePage() {
     setSaving(true);
     setError("");
     setSuccess("");
-    // Reject non-positive fee amounts before anything is posted — a
-    // negative or zero amount must fail with a clear error, never be
-    // silently coerced and never saved. The server validates the same
-    // rule, so a direct API call cannot bypass this either.
-    const validationError = validateFeeStructureAmounts({
-      classFees,
-      categories,
-    });
-    if (validationError) {
-      setError(validationError);
+    // Parse the raw typed strings and reject non-positive fee amounts
+    // before anything is posted — a typed "-100" parses to -100 here and
+    // fails with a clear error, never silently coerced to 100 and never
+    // saved. The server validates the same rule, so a direct API call
+    // cannot bypass this either.
+    const payload = buildFeeStructurePayload({ classFees, categories });
+    if ("error" in payload) {
+      setError(payload.error);
       setSaving(false);
       return;
     }
     try {
       await apiClient.post("/fees/structure", {
-        classFees,
-        categories,
+        classFees: payload.classFees,
+        categories: payload.categories,
         discounts,
       });
       setSuccess("Fee structure saved successfully! Active student fees updated.");
@@ -262,8 +268,8 @@ export default function FeeStructurePage() {
                   <div className="flex items-center gap-2">
                     <span className="text-sm font-bold text-gray-400">Rs.</span>
                     <input
-                      type="number"
-                      min={1}
+                      type="text"
+                      inputMode="decimal"
                       value={cf.amount}
                       onChange={(e) => handleClassFeeChange(cf.classGrade, e.target.value)}
                       className="w-full border border-gray-300 rounded-lg px-3 py-1.5 font-black text-gray-900 bg-white text-right focus:outline-blue-500"
@@ -298,8 +304,8 @@ export default function FeeStructurePage() {
                   <div className="flex items-center gap-2">
                     <span className="text-sm font-bold text-gray-400">Rs.</span>
                     <input
-                      type="number"
-                      min={1}
+                      type="text"
+                      inputMode="decimal"
                       value={cat.amount}
                       onChange={(e) => handleCategoryAmountChange(idx, e.target.value)}
                       className="w-full border border-gray-300 rounded-lg px-3 py-1.5 font-black text-gray-900 bg-white text-right focus:outline-green-500"
