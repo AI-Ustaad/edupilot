@@ -1,0 +1,1 @@
+[{"maxAgeSeconds":3600,"method":["GET","POST","PUT","DELETE","OPTIONS"],"origin":["https://edupilot-u2ug.vercel.app","http://localhost:3000"],"responseHeader":["Authorization","Content-Type","X-Goog-Upload-Protocol","X-Goog-Upload-Command","X-Goog-Upload-Header-Content-Length","X-Goog-Upload-Header-Content-Type","X-Goog-Upload-URL","X-Goog-Upload-Status"]}]

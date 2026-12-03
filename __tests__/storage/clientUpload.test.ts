@@ -31,6 +31,16 @@
 // blames the Storage rules), and the upload phase retries ONCE with a
 // fresh task after a timeout — a transient stall then succeeds. Only a
 // timeout is retried; real Storage errors fail immediately, never retried.
+//
+// B12 ROUND 5 (3 Dec 2026): the stall reproduced again (3 Dec, two
+// attempts, 0% for 60–90s, no error) and 120s is far too slow for a
+// 132 KB file. Most likely cause: the Storage bucket has no CORS
+// configuration for the Vercel origin (see storage/cors.json — no cors
+// file existed in the repo). These tests pin the round-5 guarantees: a
+// NO-PROGRESS WATCHDOG — no bytes transferred within 30s of an attempt
+// starting cancels the task and rejects with an honest error naming CORS
+// as the likely cause; any progress disarms the watchdog for that
+// attempt; a watchdog trip is a timeout, so it gets the one retry.
 import { ref, uploadBytesResumable, getDownloadURL } from "firebase/storage";
 import { uploadVideoToStorage } from "@/lib/storage/clientUpload";
 
@@ -272,5 +282,112 @@ describe("uploadVideoToStorage", () => {
       uploadVideoToStorage(file, "tenant1", { timeoutMs: 50, retryDelayMs: 0 })
     ).rejects.toThrow(/storage\/unauthorized.*Storage rules/i);
     expect(mockUpload).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects within the watchdog bound when the task never reports progress", async () => {
+    // Round 5: the live stall sits at 0% — the resumable session is
+    // never created, so `next` never fires with bytes > 0. The helper
+    // must fail in ~30s (here 50ms via noProgressMs), not wait out the
+    // full 120s, and the error must name CORS as the likely cause. The
+    // watchdog trip is a timeout, so it gets the one retry — the
+    // rejection comes from the second attempt.
+    const { task } = makeFakeTask();
+    mockUpload.mockReturnValue(task);
+    const file = new File(["x"], "test.mp4", { type: "video/mp4" });
+    const started = Date.now();
+    let caught: unknown;
+    try {
+      await uploadVideoToStorage(file, "tenant1", {
+        timeoutMs: 5000,
+        noProgressMs: 50,
+        retryDelayMs: 0,
+      });
+    } catch (err) {
+      caught = err;
+    }
+    const elapsed = Date.now() - started;
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).message).toMatch(/no progress/i);
+    expect((caught as Error).message).toMatch(/CORS/i);
+    expect(mockUpload).toHaveBeenCalledTimes(2);
+    expect(task.cancel).toHaveBeenCalledTimes(2);
+    expect(elapsed).toBeLessThan(2000);
+  });
+
+  it("does not trip the watchdog when progress fires, and succeeds", async () => {
+    // Round 5: any bytes transferred disarms the watchdog for that
+    // attempt — a healthy upload must never be killed early.
+    const { task, callbacks } = makeFakeTask();
+    mockUpload.mockImplementation(() => {
+      queueMicrotask(() => {
+        callbacks.next?.({ bytesTransferred: 100, totalBytes: 400 });
+        callbacks.complete?.();
+      });
+      return task;
+    });
+    const file = new File(["x"], "test.mp4", { type: "video/mp4" });
+    const onProgress = jest.fn();
+    const url = await uploadVideoToStorage(file, "tenant1", {
+      noProgressMs: 50,
+      timeoutMs: 5000,
+      onProgress,
+    });
+    expect(url).toContain("firebasestorage.googleapis.com");
+    expect(onProgress).toHaveBeenCalledWith(100, 400);
+    expect(mockUpload).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not trip the watchdog after progress — a later stall hits the absolute timeout instead", async () => {
+    // Round 5: progress disarms the watchdog permanently for the
+    // attempt. If the upload then stalls mid-way, the 120s absolute
+    // timeout (here 50ms) is what fires — and its message must be the
+    // timeout message, not the no-progress message.
+    const { task, callbacks } = makeFakeTask();
+    mockUpload.mockImplementation(() => {
+      queueMicrotask(() => callbacks.next?.({ bytesTransferred: 100, totalBytes: 400 }));
+      return task; // never completes after the first progress report
+    });
+    const file = new File(["x"], "test.mp4", { type: "video/mp4" });
+    let caught: unknown;
+    try {
+      await uploadVideoToStorage(file, "tenant1", {
+        timeoutMs: 50,
+        noProgressMs: 500,
+        retryDelayMs: 0,
+      });
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(Error);
+    expect((caught as Error).message).toMatch(/timed out after/i);
+    // The absolute-timeout message (not the watchdog's "made no progress
+    // after N seconds" message) — the watchdog never tripped.
+    expect((caught as Error).message).not.toMatch(/made no progress after/i);
+  });
+
+  it("retries once with a fresh task when the first attempt trips the watchdog, and succeeds", async () => {
+    // Round 5: a watchdog trip is a timeout, so it gets the one retry
+    // with a fresh task — a transient stall on the first attempt must
+    // not fail the user when the second attempt transfers.
+    const stalled = makeFakeTask();
+    const completing = makeFakeTask();
+    mockUpload
+      .mockImplementationOnce(() => stalled.task) // never reports progress
+      .mockImplementation(() => {
+        queueMicrotask(() => {
+          completing.callbacks.next?.({ bytesTransferred: 200, totalBytes: 400 });
+          completing.callbacks.complete?.();
+        });
+        return completing.task;
+      });
+    const file = new File(["x"], "test.mp4", { type: "video/mp4" });
+    const url = await uploadVideoToStorage(file, "tenant1", {
+      timeoutMs: 5000,
+      noProgressMs: 50,
+      retryDelayMs: 0,
+    });
+    expect(mockUpload).toHaveBeenCalledTimes(2);
+    expect(stalled.task.cancel).toHaveBeenCalled();
+    expect(url).toContain("firebasestorage.googleapis.com");
   });
 });
