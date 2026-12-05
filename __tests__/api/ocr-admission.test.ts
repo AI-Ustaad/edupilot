@@ -1,14 +1,21 @@
 const mockCreateWorker = jest.fn();
 const mockPdfParse = jest.fn();
 const mockMammothExtract = jest.fn();
+const mockProcessDocument = jest.fn();
 
 jest.mock("tesseract.js", () => ({ createWorker: mockCreateWorker }));
 jest.mock("pdf-parse", () => ({ __esModule: true, default: mockPdfParse }));
 jest.mock("mammoth", () => ({ extractRawText: mockMammothExtract }));
+jest.mock("@/services/OCRService", () => ({
+  OCRService: jest.fn().mockImplementation(() => ({
+    processDocument: mockProcessDocument,
+  })),
+}));
 
 import { POST } from "@/app/api/v1/students/ocr-admission/route";
 import { getSessionUser } from "@/lib/auth/auth-server";
 import { enforceAiQuota, recordAiTelemetry } from "@/lib/ai/ai-quota-guard";
+import { OCRException } from "@/errors/AppError";
 
 jest.mock("@/lib/auth/auth-server");
 jest.mock("@/lib/ai/ai-quota-guard", () => ({
@@ -78,6 +85,11 @@ describe("OCR Admission API", () => {
     });
     (enforceAiQuota as jest.Mock).mockResolvedValue({ allowed: true });
     (recordAiTelemetry as jest.Mock).mockResolvedValue(undefined);
+    // Default: Gemini unavailable, so the existing tests exercise the
+    // Tesseract fallback path exactly as before.
+    mockProcessDocument.mockRejectedValue(
+      new OCRException("GEMINI_API_KEY is not configured")
+    );
   });
 
   it("returns 401 when not authenticated", async () => {
@@ -98,6 +110,7 @@ describe("OCR Admission API", () => {
     const res = await POST(makeRequest(big) as any, {} as any);
     expect(res.status).toBe(413);
     expect(mockCreateWorker).not.toHaveBeenCalled();
+    expect(mockProcessDocument).not.toHaveBeenCalled();
   });
 
   it("returns 400 for unsupported file types", async () => {
@@ -210,6 +223,70 @@ describe("OCR Admission API", () => {
       expect(res.status).toBe(422);
       const json = await res.json();
       expect(json.message).toMatch(/readable text/i);
+    });
+  });
+
+  describe("Gemini primary path (#61)", () => {
+    const GEMINI_OK = {
+      fields: {
+        fullName: { value: "Test Student OCR", confidence: 0.9, needsReview: false },
+        fatherName: { value: "", confidence: 0, needsReview: false },
+        guardianName: { value: "", confidence: 0, needsReview: false },
+        cnic: { value: "", confidence: 0, needsReview: false },
+        dob: { value: "", confidence: 0, needsReview: false },
+        phone: { value: "", confidence: 0, needsReview: false },
+        guardianPhone: { value: "", confidence: 0, needsReview: false },
+        address: { value: "", confidence: 0, needsReview: false },
+        classGrade: { value: "Class 6", confidence: 0.9, needsReview: false },
+        rollNumber: { value: "77", confidence: 0.9, needsReview: false },
+        monthlyFee: { value: "5000", confidence: 0.8, needsReview: false },
+        gender: { value: "", confidence: 0, needsReview: false },
+        religion: { value: "", confidence: 0, needsReview: false },
+      },
+      overallConfidence: 0.85,
+      humanReviewRequired: false,
+      providerUsed: "gemini",
+      modelUsed: "gemini-1.5-flash",
+      processingTimeMs: 120,
+    };
+
+    it("uses Gemini first and returns its fields without running Tesseract", async () => {
+      mockProcessDocument.mockResolvedValue(GEMINI_OK);
+      const res = await POST(makeRequest(pngFile("form")) as any, {} as any);
+      const json = await res.json();
+
+      expect(res.status).toBe(200);
+      expect(json.success).toBe(true);
+      expect(json.data.fullName).toBe("Test Student OCR");
+      expect(json.data.classGrade).toBe("Class 6");
+      expect(json.data.rollNumber).toBe("77");
+      expect(json.data.monthlyFee).toBe("5000");
+      expect(json.data.fatherName).toBe("");
+      expect(json.meta.fieldsFound).toBe(4);
+      expect(json.data.photoBase64).toMatch(/^data:image\/png;base64,/);
+      expect(mockCreateWorker).not.toHaveBeenCalled();
+      expect(mockProcessDocument).toHaveBeenCalledWith(
+        expect.any(Buffer),
+        "image/png",
+        "form.png",
+        "tenant123",
+        "user123",
+        "student"
+      );
+    });
+
+    it("falls back to Tesseract when Gemini fails", async () => {
+      mockProcessDocument.mockRejectedValue(
+        new OCRException("GEMINI_API_KEY is not configured")
+      );
+      mockWorker("Student Name: Sana Khan Father Name: Imran Khan");
+      const res = await POST(makeRequest(pngFile("form")) as any, {} as any);
+      const json = await res.json();
+
+      expect(res.status).toBe(200);
+      expect(json.data.fullName).toBe("Sana Khan");
+      expect(json.data.fatherName).toBe("Imran Khan");
+      expect(mockCreateWorker).toHaveBeenCalledTimes(1);
     });
   });
 });
