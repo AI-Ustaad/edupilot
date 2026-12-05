@@ -11,11 +11,7 @@ import toast from "react-hot-toast";
 import { useClasses } from "@/hooks/useClasses";
 import { useCreateStudent } from "@/hooks/useStudents";
 import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
-import {
-  resolvePhoneForCreate,
-  isPlaceholderEmail,
-  PLACEHOLDER_EMAIL_MESSAGE,
-} from "@/lib/validation/contact";
+import { validateContactField } from "@/lib/validation/contact";
 
 export default function AddStudentPage() {
   const router = useRouter();
@@ -30,6 +26,17 @@ export default function AddStudentPage() {
 
   const [error, setError] = useState("");
   const [isCreating, setIsCreating] = useState(false);
+
+  // B21 live fix: inline per-field errors for the contact fields. The
+  // validator used to run only at submit, and the browser's native
+  // `required` check on Full Name / Class blocks onSubmit before the
+  // phone check can ever run — so an invalid phone showed no message,
+  // no invalid marker and no normalisation while typing.
+  const [fieldErrors, setFieldErrors] = useState<{
+    phone?: string | null;
+    guardianPhone?: string | null;
+    email?: string | null;
+  }>({});
 
   // 🔄 Load classes from tenant classes API via useClasses()
   const { data: classesData = [], isLoading: classesLoading } = useClasses();
@@ -108,6 +115,30 @@ export default function AddStudentPage() {
     setForm((prev) => ({ ...prev, [field]: value }));
   };
 
+  // B21 live fix: validate a contact field on blur — an invalid phone
+  // (e.g. 10-digit "0300123456") shows its message + invalid marker
+  // immediately, and a valid non-canonical phone ("3001234567",
+  // "+92 300 1234567") is normalised in place to 03001234567.
+  const handleContactBlur = (field: "phone" | "guardianPhone" | "email") => {
+    const next = validateContactField(field === "email" ? "email" : "phone", form[field]);
+    if (next.value !== form[field]) {
+      setForm((prev) => ({ ...prev, [field]: next.value }));
+    }
+    setFieldErrors((prev) => ({ ...prev, [field]: next.error }));
+  };
+
+  // Re-validate live only once the field already shows an error, so the
+  // message clears the moment the input becomes valid — without nagging
+  // while the user is still typing a fresh value. The value is NOT
+  // rewritten here (normalisation happens on blur, never mid-typing).
+  const handleContactChange = (field: "phone" | "guardianPhone" | "email", value: string) => {
+    handleChange(field, value);
+    if (fieldErrors[field]) {
+      const next = validateContactField(field === "email" ? "email" : "phone", value);
+      setFieldErrors((prev) => ({ ...prev, [field]: next.error }));
+    }
+  };
+
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
@@ -127,25 +158,25 @@ export default function AddStudentPage() {
     // B21: new phones must normalise to canonical 11-digit form
     // (+92… / 300… accepted, stored as 03…); legacy 10-digit values are
     // rejected for NEW records, and placeholder emails are not accepted.
-    const studentPhoneResult = resolvePhoneForCreate(form.phone);
-    if ("error" in studentPhoneResult) {
-      setError(studentPhoneResult.error);
+    // Same validateContactField() as the blur handlers, so submit and
+    // inline feedback can never disagree — and the failing field gets its
+    // inline marker too, not just the top banner.
+    const phoneNext = validateContactField("phone", form.phone);
+    const guardianNext = validateContactField("phone", form.guardianPhone);
+    const emailNext = validateContactField("email", form.email);
+    if (phoneNext.error || guardianNext.error || emailNext.error) {
+      setFieldErrors({
+        phone: phoneNext.error,
+        guardianPhone: guardianNext.error,
+        email: emailNext.error,
+      });
+      setError(phoneNext.error || guardianNext.error || emailNext.error || "");
       return;
     }
+    setFieldErrors({ phone: null, guardianPhone: null, email: null });
 
-    const guardianPhoneResult = resolvePhoneForCreate(form.guardianPhone);
-    if ("error" in guardianPhoneResult) {
-      setError(guardianPhoneResult.error);
-      return;
-    }
-
-    if (form.email && isPlaceholderEmail(form.email)) {
-      setError(PLACEHOLDER_EMAIL_MESSAGE);
-      return;
-    }
-
-    const studentPhone = studentPhoneResult.value;
-    const guardianPhone = guardianPhoneResult.value;
+    const studentPhone = phoneNext.value;
+    const guardianPhone = guardianNext.value;
 
     setError("");
     setIsCreating(true);
@@ -294,8 +325,8 @@ export default function AddStudentPage() {
           <Input label="Blood Group" value={form.bloodGroup} onChange={e => handleChange("bloodGroup", e.target.value)} placeholder="O+" />
           <Input label="Religion" value={form.religion} onChange={e => handleChange("religion", e.target.value)} placeholder="Islam" />
           <Input label="Nationality" value={form.nationality} onChange={e => handleChange("nationality", e.target.value)} placeholder="Pakistani" />
-          <Input label="Phone" value={form.phone} onChange={e => handleChange("phone", e.target.value)} placeholder="0300-0000000" />
-          <Input label="Email" value={form.email} onChange={e => handleChange("email", e.target.value)} placeholder="student@example.com" />
+          <Input label="Phone" value={form.phone} onChange={e => handleContactChange("phone", e.target.value)} onBlur={() => handleContactBlur("phone")} error={fieldErrors.phone} placeholder="0300-0000000" />
+          <Input label="Email" value={form.email} onChange={e => handleContactChange("email", e.target.value)} onBlur={() => handleContactBlur("email")} error={fieldErrors.email} placeholder="student@example.com" />
           <Input label="Address" value={form.address} onChange={e => handleChange("address", e.target.value)} placeholder="123 Main Street" />
 
           {/* 🚀 DYNAMIC CLASSES DROPDOWN */}
@@ -333,7 +364,7 @@ export default function AddStudentPage() {
           <Input label="Admission Number" value={form.admissionNumber} onChange={e => handleChange("admissionNumber", e.target.value)} placeholder="Leave blank to auto-generate" />
           <Input label="Guardian Name" value={form.guardianName} onChange={e => handleChange("guardianName", e.target.value)} />
           <Input label="Guardian Relation" value={form.guardianRelation} onChange={e => handleChange("guardianRelation", e.target.value)} placeholder="Uncle, Brother, etc." />
-          <Input label="Guardian Phone" value={form.guardianPhone} onChange={e => handleChange("guardianPhone", e.target.value)} />
+          <Input label="Guardian Phone" value={form.guardianPhone} onChange={e => handleContactChange("guardianPhone", e.target.value)} onBlur={() => handleContactBlur("guardianPhone")} error={fieldErrors.guardianPhone} />
           <Input label="Previous School" value={form.previousSchool} onChange={e => handleChange("previousSchool", e.target.value)} />
           <Input label="Medical Conditions" value={form.medicalConditions} onChange={e => handleChange("medicalConditions", e.target.value)} placeholder="Allergies, etc." />
         </div>
@@ -353,11 +384,16 @@ export default function AddStudentPage() {
   );
 }
 
-function Input({ label, ...props }: { label: string } & React.InputHTMLAttributes<HTMLInputElement>) {
+function Input({ label, error, ...props }: { label: string; error?: string | null } & React.InputHTMLAttributes<HTMLInputElement>) {
   return (
     <div>
       <label className="text-sm font-bold text-gray-700 mb-1.5 block">{label}</label>
-      <input {...props} className="w-full border border-gray-200 bg-gray-50 rounded-xl p-2.5 text-gray-900 focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none transition" />
+      <input
+        {...props}
+        aria-invalid={error ? true : undefined}
+        className={`w-full border rounded-xl p-2.5 text-gray-900 focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none transition ${error ? "border-red-400 bg-red-50" : "border-gray-200 bg-gray-50"}`}
+      />
+      {error && <p className="mt-1 text-sm font-semibold text-red-600">{error}</p>}
     </div>
   );
 }

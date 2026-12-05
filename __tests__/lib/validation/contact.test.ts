@@ -5,6 +5,9 @@ import {
   resolvePhoneForCreate,
   resolvePhoneForEdit,
   isPlaceholderEmail,
+  validateContactField,
+  PAKISTANI_PHONE_MESSAGE,
+  PLACEHOLDER_EMAIL_MESSAGE,
 } from "@/lib/validation/contact";
 
 // B21 — 10-digit phones + test emails: regression tests for the shared
@@ -148,5 +151,72 @@ describe("isPlaceholderEmail", () => {
     expect(isPlaceholderEmail("")).toBe(false);
     expect(isPlaceholderEmail(null)).toBe(false);
     expect(isPlaceholderEmail("not-an-email")).toBe(false);
+  });
+});
+
+describe("validateContactField — B21 live fix (inline blur/change feedback)", () => {
+  // The Add Student form used to run the validator only at submit, and the
+  // browser's native `required` check on Full Name / Class blocked
+  // onSubmit before the phone check could run — so typing an invalid
+  // phone showed nothing (live FAIL 5 Dec 2026 on /students/add).
+  // validateContactField() is what the blur/change handlers call, so
+  // these tests pin the exact behaviour the live check exercises.
+
+  test("legacy 10-digit phone starting with 03 is an inline error", () => {
+    expect(validateContactField("phone", "0300123456")).toEqual({
+      value: "0300123456",
+      error: PAKISTANI_PHONE_MESSAGE,
+    });
+    expect(validateContactField("phone", "0308245206")).toEqual({
+      value: "0308245206",
+      error: PAKISTANI_PHONE_MESSAGE,
+    });
+  });
+
+  test("short / garbage phone input is an inline error", () => {
+    expect(validateContactField("phone", "12345")).toEqual({
+      value: "12345",
+      error: PAKISTANI_PHONE_MESSAGE,
+    });
+    expect(validateContactField("phone", "abc")).toEqual({
+      value: "abc",
+      error: PAKISTANI_PHONE_MESSAGE,
+    });
+  });
+
+  test("valid non-canonical phone normalises on blur, no error", () => {
+    expect(validateContactField("phone", "3001234567")).toEqual({
+      value: "03001234567",
+      error: null,
+    });
+    expect(validateContactField("phone", "+92 300 1234567")).toEqual({
+      value: "03001234567",
+      error: null,
+    });
+    expect(validateContactField("phone", "0300 1234567")).toEqual({
+      value: "03001234567",
+      error: null,
+    });
+  });
+
+  test("canonical phone and empty phone are valid, no error", () => {
+    expect(validateContactField("phone", "03001234567")).toEqual({
+      value: "03001234567",
+      error: null,
+    });
+    expect(validateContactField("phone", "")).toEqual({ value: "", error: null });
+    expect(validateContactField("phone", "   ")).toEqual({ value: "", error: null });
+  });
+
+  test("placeholder email is an inline error, real email is not", () => {
+    expect(validateContactField("email", "student@example.com")).toEqual({
+      value: "student@example.com",
+      error: PLACEHOLDER_EMAIL_MESSAGE,
+    });
+    expect(validateContactField("email", "ali@ghssahiwal.edu.pk")).toEqual({
+      value: "ali@ghssahiwal.edu.pk",
+      error: null,
+    });
+    expect(validateContactField("email", "")).toEqual({ value: "", error: null });
   });
 });

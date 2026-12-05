@@ -107,6 +107,40 @@ export function resolvePhoneForEdit(
 
 export { isPhoneError };
 
+/**
+ * Inline (blur / change) validation for one contact field on a CREATE form
+ * (Add Student / Add Staff) — B21 live fix.
+ *
+ * The validator was previously only called at submit time, and the
+ * browser's native `required` check on Full Name / Class blocks the
+ * form's onSubmit before the phone check can ever run — so typing an
+ * invalid phone showed no message, no invalid marker and no
+ * normalisation (live FAIL 5 Dec 2026 on /students/add).
+ *
+ * Called on blur (and on change once the field already shows an error).
+ * Returns the canonical value to store — phones are normalised on blur
+ * ("3001234567" → "03001234567", "+92 300 1234567" → "03001234567") —
+ * plus the inline error message, or null when the field is valid.
+ * Empty is valid (phone/email are optional on create).
+ */
+export function validateContactField(
+  field: "phone" | "email",
+  value: unknown,
+): { value: string; error: string | null } {
+  const raw = value === null || value === undefined ? "" : String(value);
+  if (field === "email") {
+    const trimmed = raw.trim();
+    if (!trimmed) return { value: raw, error: null };
+    if (isPlaceholderEmail(trimmed)) {
+      return { value: raw, error: PLACEHOLDER_EMAIL_MESSAGE };
+    }
+    return { value: raw, error: null };
+  }
+  const result = resolvePhoneForCreate(raw);
+  if ("error" in result) return { value: raw, error: result.error };
+  return { value: result.value, error: null };
+}
+
 // Reserved / placeholder email domains that must never be stored as a real
 // contact address (B21: live staff records still carry
 // teacher02.test@example.com … teacher10.test@example.com).
