@@ -1,13 +1,55 @@
 "use client";
-import { Building2, Users } from "lucide-react";
-import { useStaffAnalytics } from "@/hooks/useStaff";
+import { AlertCircle, Building2, Loader2, RefreshCw, Users } from "lucide-react";
+import { useStaffDirectory } from "@/hooks/useStaff";
+import { countStaffByDepartment } from "@/lib/aggregations/shared-metrics";
 
+/**
+ * N38 follow-up — Departments page must render the SAME list Config counts.
+ *
+ * The page used to render from useStaffAnalytics() (GET /staff/analytics)
+ * with NO loading state and NO error UI: any query failure — e.g. the 15 s
+ * axios timeout on a cold serverless start, never retried because
+ * refetchOnMount is false — rendered exactly as "No department data
+ * available", while Config showed 1. The page now fetches the staff
+ * directory — the endpoint that demonstrably works live — and counts
+ * departments client-side with the shared countStaffByDepartment helper
+ * (unassigned staff -> "General"), the same rule Config's count uses.
+ * Loading and error states are distinct from the empty state, with Retry,
+ * so a failed fetch can never again masquerade as "no data".
+ */
 export default function StaffDepartmentsPage() {
-  const { data: analytics } = useStaffAnalytics();
+  const { data: result, isLoading, error, refetch } = useStaffDirectory({ limit: 1000 });
 
-  const departments = analytics?.byDepartment
-    ? Object.entries(analytics.byDepartment).map(([name, count]) => ({ name, count: count as number }))
-    : [];
+  if (isLoading) {
+    return (
+      <div className="flex h-[60vh] items-center justify-center">
+        <Loader2 className="animate-spin text-blue-600" size={40} />
+      </div>
+    );
+  }
+
+  if (error || !result) {
+    return (
+      <div className="max-w-6xl mx-auto p-6">
+        <div className="bg-white border border-gray-200 rounded-2xl p-12 text-center">
+          <AlertCircle size={48} className="mx-auto text-red-400 mb-4" />
+          <p className="font-bold text-gray-500">Failed to load departments.</p>
+          <p className="text-sm text-gray-400 mt-2">The staff list could not be loaded. Please try again.</p>
+          <button
+            onClick={() => refetch()}
+            className="mt-4 inline-flex items-center gap-2 bg-gray-100 hover:bg-gray-200 text-gray-700 px-4 py-2 rounded-xl font-bold text-sm transition"
+          >
+            <RefreshCw size={16} /> Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const staff = result?.data || [];
+  const total = result?.total || staff.length;
+  const byDepartment = countStaffByDepartment(staff);
+  const departments = Object.entries(byDepartment).map(([name, count]) => ({ name, count }));
 
   return (
     <div className="max-w-6xl mx-auto p-6 space-y-6">
@@ -39,7 +81,7 @@ export default function StaffDepartmentsPage() {
               </div>
               <div className="mt-4 bg-gray-100 rounded-full h-2">
                 <div className="bg-blue-600 rounded-full h-2 transition-all"
-                  style={{ width: `${Math.min(100, (dept.count / (analytics?.total || 1)) * 100)}%` }} />
+                  style={{ width: `${Math.min(100, (dept.count / (total || 1)) * 100)}%` }} />
               </div>
             </div>
           ))}
