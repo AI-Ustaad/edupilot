@@ -1,7 +1,7 @@
 import { adminDb } from "@/lib/firebase-admin";
 import { StudentService } from "./StudentService";
 import { StaffService } from "./StaffService";
-import { FeesService } from "./fees.service";
+import { FeesService, resolveLatestBillingMonth } from "./fees.service";
 import { AttendanceService } from "./attendance.service";
 import type { IDashboardService, DashboardData } from "@/interfaces/IDashboardService";
 import { formatClassLabel } from "@/lib/utils/formatClassLabel";
@@ -105,8 +105,6 @@ export class DashboardService implements IDashboardService {
       }
 
       // 3. Fees & Revenue Aggregation — see below (N26)
-      const targetMonthLabel = "November 2026";
-      const targetMonthPrefix = "nov";
 
       const activeStudentList = rawStudents.filter((s: any) => {
         const st = (s.status || "active").toString().toLowerCase().trim();
@@ -116,6 +114,17 @@ export class DashboardService implements IDashboardService {
       const rawFees = feesSnap.docs
         .map((d: any) => ({ id: d.id, ...d.data() }))
         .filter((f: any) => !f.deleted);
+
+      // N39: the billing month is derived from the data — the latest
+      // feeMonth present among the tenant's fee records — falling back
+      // to the current calendar month when there are no records. The
+      // old hardcoded "November 2026" / "nov" froze the dashboard on
+      // November even after December billing began (the Fees page
+      // already lets the user pick December, so the two pages could
+      // never agree again without this change).
+      const targetBillingMonth = resolveLatestBillingMonth(rawFees);
+      const targetMonthLabel = targetBillingMonth.label;
+      const targetMonthPrefix = targetBillingMonth.monthName.slice(0, 3).toLowerCase();
 
       // 3. Fees & Revenue Aggregation — N26: same fee source as the Fees page.
       // The Dashboard used to index fee records by studentId (one record per
