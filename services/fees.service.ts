@@ -43,6 +43,99 @@ export function normalizeBillingMonth(raw?: string): {
   return { monthName, year, key, label, monthNum };
 }
 
+/**
+ * N39 — ONE shared helper for the current billing month.
+ *
+ * The billing month used to be hardcoded as "November 2026" in three
+ * places (dashboard aggregation, the fees auto-seed, the new-student fee
+ * record), so the December rollover was impossible without a code change.
+ * Every default / fallback billing month must come from here, never from a
+ * literal month string. The shape matches normalizeBillingMonth so the two
+ * are interchangeable as { monthName, year, key, label, monthNum }.
+ *
+ * NOTE: normalizeBillingMonth itself is deliberately NOT changed — its
+ * "November 2026" default for a missing input is also relied on by
+ * PayrollService and by existing tests, and payroll month handling is out
+ * of scope for N39.
+ */
+export interface BillingMonth {
+  monthName: string;
+  year: string;
+  key: string;
+  label: string;
+  monthNum: string;
+}
+
+const BILLING_MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+
+const BILLING_MONTH_INDEX: Record<string, number> = {
+  january: 1, jan: 1,
+  february: 2, feb: 2,
+  march: 3, mar: 3,
+  april: 4, apr: 4,
+  may: 5,
+  june: 6, jun: 6,
+  july: 7, jul: 7,
+  august: 8, aug: 8,
+  september: 9, sep: 9, sept: 9,
+  october: 10, oct: 10,
+  november: 11, nov: 11,
+  december: 12, dec: 12,
+};
+
+export function getCurrentBillingMonth(now: Date = new Date()): BillingMonth {
+  const monthIdx = now.getMonth() + 1;
+  const monthName = BILLING_MONTH_NAMES[monthIdx - 1];
+  const year = String(now.getFullYear());
+  const monthNum = String(monthIdx).padStart(2, "0");
+  return {
+    monthName,
+    year,
+    key: `${monthName.slice(0, 3).toLowerCase()}_${year}`,
+    label: `${monthName} ${year}`,
+    monthNum,
+  };
+}
+
+/**
+ * N39 — derive the dashboard's billing month from the data: the latest
+ * feeMonth present among the tenant's fee records (full month names and
+ * 3-letter abbreviations both parse; unparseable values are skipped).
+ * Falls back to the current calendar month (getCurrentBillingMonth) when
+ * there are no records or none carries a parseable month — so a fresh
+ * tenant, or a tenant whose billing has not started yet, still shows a
+ * sane current month instead of a stale hardcoded one.
+ */
+export function resolveLatestBillingMonth(records: any[], now: Date = new Date()): BillingMonth {
+  let latest: BillingMonth | null = null;
+  let latestOrder = -Infinity;
+  for (const record of records || []) {
+    const raw = (record?.feeMonth || record?.financial?.feeMonth || record?.month || "").toString().trim();
+    if (!raw) continue;
+    const parts = raw.split(/\s+/);
+    const monthIdx = BILLING_MONTH_INDEX[(parts[0] || "").toLowerCase()];
+    if (!monthIdx) continue;
+    const yearPart = parts[1] || "";
+    const year = /^\d{4}$/.test(yearPart) ? yearPart : "2026";
+    const order = Number(year) * 12 + monthIdx;
+    if (!Number.isFinite(order) || order <= latestOrder) continue;
+    latestOrder = order;
+    const monthName = BILLING_MONTH_NAMES[monthIdx - 1];
+    const monthNum = String(monthIdx).padStart(2, "0");
+    latest = {
+      monthName,
+      year,
+      key: `${monthName.slice(0, 3).toLowerCase()}_${year}`,
+      label: `${monthName} ${year}`,
+      monthNum,
+    };
+  }
+  return latest ?? getCurrentBillingMonth(now);
+}
+
 export class FeesService implements IFeesService {
   private audit: AuditService;
   private validation: ValidationService;
@@ -77,7 +170,10 @@ export class FeesService implements IFeesService {
 
       const docs = snap.docs;
       const byStudentMonth = new Map<string, any[]>();
-      const currentNorm = normalizeBillingMonth("November 2026");
+      // N39: the seed month is the CURRENT calendar month, never a
+      // hardcoded "November 2026" — otherwise every auto-seeded record
+      // keeps landing in November after billing rolls over.
+      const currentNorm = getCurrentBillingMonth();
 
       const batch = db.batch ? db.batch() : null;
       let mutationCount = 0;
@@ -85,7 +181,7 @@ export class FeesService implements IFeesService {
       for (const d of docs) {
         const data = d.data();
         const studentId = data.studentId || "";
-        const m = (data.feeMonth || data.month || "November 2026").toString().trim();
+        const m = (data.feeMonth || data.month || getCurrentBillingMonth().label).toString().trim();
         const norm = normalizeBillingMonth(m);
         const key = `${studentId}_${norm.key}`;
         if (!byStudentMonth.has(key)) {
@@ -184,7 +280,7 @@ export class FeesService implements IFeesService {
         }
       }
 
-      // 2. Auto-seed missing monthly fee records for active students (November 2026)
+      // 2. Auto-seed missing monthly fee records for active students (current billing month)
       for (const student of activeStudents) {
         const key = `${student.id}_${currentNorm.key}`;
         const existingRecords = byStudentMonth.get(key) || [];
