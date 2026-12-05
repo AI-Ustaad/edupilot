@@ -3,6 +3,7 @@ import { OCRResult, DocumentType } from "@/types/ocr";
 import { IAIGateway } from "@/interfaces/IAIGateway";
 import { GeminiProvider } from "@/lib/ai/providers/GeminiProvider";
 import { StaffStrategy } from "@/lib/ai/strategies/StaffStrategy";
+import { StudentStrategy } from "@/lib/ai/strategies/StudentStrategy";
 import { DocumentStrategy } from "@/interfaces/IAIGateway";
 import { ProviderException, OCRException } from "@/errors/AppError";
 
@@ -19,8 +20,9 @@ export class AIGateway implements IAIGateway {
   private registerStrategies(): void {
     const staffStrategy = new StaffStrategy();
     this.strategies.set("staff", staffStrategy);
+    const studentStrategy = new StudentStrategy();
+    this.strategies.set("student", studentStrategy);
     // Future strategies will be added here:
-    // this.strategies.set("student", new StudentStrategy());
     // this.strategies.set("cnic", new CNICStrategy());
     // this.strategies.set("degree", new DegreeStrategy());
     // this.strategies.set("salary_slip", new SalarySlipStrategy());

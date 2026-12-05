@@ -7,6 +7,7 @@ import { withPermission } from "@/lib/auth/rbac";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { createSuccessResponse, createErrorResponse } from "@/lib/api/response";
 import { enforceAiQuota, createAiErrorResponse, recordAiTelemetry } from "@/lib/ai/ai-quota-guard";
+import { OCRService } from "@/services/OCRService";
 import type { TenantContext } from "@/types/api";
 
 // Keep uploads below the Vercel serverless body cap (4.5 MB) — same limit as
@@ -123,7 +124,50 @@ export const POST = withErrorHandler(
         let photoBase64: string | null = null;
         const startTime = Date.now();
 
+        // Primary path: Gemini vision via OCRService (responds in seconds).
+        // Tesseract's in-function cold start routinely exceeds the client's
+        // 55 s abort, so Gemini goes first. Any Gemini failure (no key,
+        // validation, provider error) falls through to the Tesseract /
+        // pdf / docx path below — the user still gets an extraction.
+        let extractedData: ReturnType<typeof extractStudentFields> | null = null;
+        let fieldsFound = 0;
         try {
+          const ocrService = new OCRService();
+          const ocrMime =
+            fileType === "pdf"
+              ? "application/pdf"
+              : fileType === "image"
+                ? getImageMime(buffer, file.type)
+                : file.type;
+          const result = await ocrService.processDocument(
+            buffer,
+            ocrMime,
+            file.name,
+            tenantId,
+            user.uid,
+            "student"
+          );
+          const flat: Record<string, string> = {};
+          for (const [key, field] of Object.entries(result.fields || {})) {
+            flat[key] = String((field as any)?.value ?? "");
+          }
+          // Spread over the empty-fields shape so the response always
+          // carries exactly the same keys as the Tesseract path.
+          extractedData = { ...extractStudentFields(""), ...flat } as ReturnType<
+            typeof extractStudentFields
+          >;
+          fieldsFound = Object.values(extractedData).filter(
+            (v) => typeof v === "string" && v.trim().length > 0
+          ).length;
+          if (fileType === "image") {
+            photoBase64 = bufferToBase64(buffer, getImageMime(buffer, file.type));
+          }
+        } catch {
+          extractedData = null; // fall through to Tesseract below
+        }
+
+        try {
+          if (!extractedData) {
           if (fileType === "image") {
             // The worker is always terminated (finally) — the old 4s timeout
             // race abandoned the worker mid-recognition and then returned
@@ -165,28 +209,31 @@ export const POST = withErrorHandler(
               extractedText = "";
             }
           }
+          }
 
           // Honest failure: no readable text means no extraction — never
           // answer success with made-up student details.
-          if (!extractedText.trim()) {
-            await recordAiTelemetry({
-              tenantId,
-              userId: user.uid,
-              featureKey: "ocr-admission",
-              latencyMs: Date.now() - startTime,
-              success: false,
-              error: "no_text_extracted",
-            });
-            return createErrorResponse(
-              422,
-              "Could not extract any readable text from the document. Please upload a clearer image or PDF."
-            );
-          }
+          if (!extractedData) {
+            if (!extractedText.trim()) {
+              await recordAiTelemetry({
+                tenantId,
+                userId: user.uid,
+                featureKey: "ocr-admission",
+                latencyMs: Date.now() - startTime,
+                success: false,
+                error: "no_text_extracted",
+              });
+              return createErrorResponse(
+                422,
+                "Could not extract any readable text from the document. Please upload a clearer image or PDF."
+              );
+            }
 
-          const extractedData = extractStudentFields(extractedText);
-          const fieldsFound = Object.values(extractedData).filter(
-            (v) => typeof v === "string" && v.trim().length > 0
-          ).length;
+            extractedData = extractStudentFields(extractedText);
+            fieldsFound = Object.values(extractedData).filter(
+              (v) => typeof v === "string" && v.trim().length > 0
+            ).length;
+          }
           if (photoBase64) (extractedData as any).photoBase64 = photoBase64;
 
           await recordAiTelemetry({
