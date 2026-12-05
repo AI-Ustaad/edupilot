@@ -13,6 +13,8 @@ import { POST } from "@/app/api/v1/video-lectures/upload/route";
 import { getSessionUser } from "@/lib/auth/auth-server";
 import { tenantResolver } from "@/services/tenant.resolver";
 import { uploadVideoViaServer } from "@/lib/storage/serverUpload";
+import { logger } from "@/lib/logger/logger";
+import { serverEnv } from "@/lib/env.server";
 
 // The route instantiates the services at call time, so the mock factories
 // have to exist before the route module loads: they stash the spies on
@@ -169,8 +171,9 @@ describe("POST /api/v1/video-lectures/upload — server-side upload", () => {
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
-  test("storage failure → honest 500 error, no record created", async () => {
-    mockUploadFile.mockRejectedValueOnce(new Error("storage boom"));
+  test("storage failure → original error logged server-side, honest 500 error, no record created", async () => {
+    const errorSpy = jest.spyOn(logger, "error").mockImplementation(() => {});
+    mockUploadFile.mockRejectedValueOnce(Object.assign(new Error("storage boom"), { code: 404 }));
 
     const { res, body } = await postUpload(makeFormData());
 
@@ -178,6 +181,19 @@ describe("POST /api/v1/video-lectures/upload — server-side upload", () => {
     expect(body.success).toBe(false);
     expect(body.message).toBe("Video upload to storage failed. Please check your connection and try again.");
     expect(mockCreate).not.toHaveBeenCalled();
+    // B12 diagnosability: the original error (not just the generic
+    // banner) must reach the server logs, with the bucket targeted.
+    expect(errorSpy).toHaveBeenCalledWith(
+      "[VideoUpload] Storage upload failed",
+      expect.objectContaining({
+        metadata: expect.objectContaining({
+          bucket: serverEnv.storageBucket,
+          error: "storage boom",
+          code: 404,
+        }),
+      })
+    );
+    errorSpy.mockRestore();
   });
 });
 

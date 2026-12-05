@@ -16,6 +16,8 @@ import { PERMISSIONS } from "@/lib/auth/permissions";
 import { createErrorResponse, createApiResponse } from "@/lib/api/response";
 import { UploadService } from "@/services/upload.service";
 import { VideoLectureService } from "@/services/video-lecture.service";
+import { logger } from "@/lib/logger/logger";
+import { serverEnv } from "@/lib/env.server";
 import type { TenantContext } from "@/types/api";
 
 const ALLOWED_VIDEO_TYPES = ["video/mp4", "video/webm", "video/quicktime", "video/x-msvideo", "video/x-matroska"];
@@ -64,7 +66,22 @@ export const POST = withErrorHandler(
             `videos/${tenantId}`,
             true // makePublic: permanent Firebase download-token URL (same shape as the client path's getDownloadURL)
           );
-        } catch {
+        } catch (error) {
+          // B12 diagnosability (5 Dec 2026): the original Storage error
+          // was discarded here, so a live failure (404 vs 403, bucket
+          // name, permission) was recorded nowhere — not even in Vercel
+          // logs. Log it server-side BEFORE rethrowing the generic
+          // user-facing error. The banner stays generic: no internals
+          // leak to the UI.
+          logger.error("[VideoUpload] Storage upload failed", {
+            metadata: {
+              bucket: serverEnv.storageBucket,
+              fileName: file.name,
+              folder: `videos/${tenantId}`,
+              error: (error as any)?.message,
+              code: (error as any)?.code,
+            },
+          });
           // No data-URL fallback here by design: recording a URL for an
           // object that was never stored is exactly how B12 produced
           // "Watch Now" 404s behind a success toast. Fail honestly.

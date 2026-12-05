@@ -1,6 +1,7 @@
 import { StorageRepository } from "@/repositories/storage.repository";
 import { UploadService } from "@/services/upload.service";
 import { adminStorage } from "@/lib/firebase-admin";
+import { logger } from "@/lib/logger/logger";
 
 jest.mock("@/lib/firebase-admin", () => ({
   adminStorage: {
@@ -110,6 +111,34 @@ describe("Storage Security - StorageRepository & UploadService", () => {
       await expect(
         repo.uploadFile(buffer, "logo.png", "image/png", "public", true)
       ).rejects.toThrow("Failed to make file public: Uniform bucket-level access enabled");
+    });
+
+    // B12 diagnosability (5 Dec 2026): save() is the only call that
+    // writes bytes, and its failures were silent — the live 11:48
+    // failure (progress 100%, then the generic banner) was
+    // undiagnosable because of it. A save() failure must log the bucket
+    // + the original error, then rethrow the original error.
+    it("logs the bucket and original error and rethrows when save() fails (B12 diagnosability)", async () => {
+      mockFile.save.mockRejectedValue(Object.assign(new Error("No such object"), { code: 404 }));
+      const repo = new StorageRepository();
+      const buffer = Buffer.from("test-content");
+
+      await expect(
+        repo.uploadFile(buffer, "lecture.mp4", "video/mp4", "videos/tenant_123", true)
+      ).rejects.toThrow("No such object");
+
+      expect(logger.error).toHaveBeenCalledWith(
+        "[StorageRepository] Failed to save file to storage",
+        expect.objectContaining({
+          metadata: expect.objectContaining({
+            bucket: "edupilot-d262f.appspot.com",
+            fileName: "tenant_123/test.pdf",
+            error: "No such object",
+            code: 404,
+          }),
+        })
+      );
+      expect(mockFile.makePublic).not.toHaveBeenCalled();
     });
   });
 

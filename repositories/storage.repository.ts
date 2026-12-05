@@ -23,7 +23,19 @@ export class StorageRepository implements IStorageRepository {
   ): Promise<string> {
     const bucket = adminStorage.bucket();
     const fileRef = bucket.file(folder ? `${folder}/${fileName}` : fileName);
-    await fileRef.save(buffer, { contentType });
+    try {
+      await fileRef.save(buffer, { contentType });
+    } catch (error: any) {
+      // B12 diagnosability (5 Dec 2026): save() failures were silent —
+      // the only call in the upload chain that writes bytes, and its
+      // error was logged nowhere. Log the bucket + the original error,
+      // then rethrow the original error so the caller's log still sees
+      // the real code/message.
+      logger.error("[StorageRepository] Failed to save file to storage", {
+        metadata: { bucket: bucket.name, fileName: fileRef.name, error: error?.message, code: error?.code },
+      });
+      throw error;
+    }
 
     if (makePublic) {
       try {
