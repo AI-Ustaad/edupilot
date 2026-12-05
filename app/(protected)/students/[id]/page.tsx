@@ -7,6 +7,7 @@ import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import EditStudentModal from "@/components/students/EditStudentModal";
 import { useToast } from "@/components/ToastProvider";
+import { formatFeeHistoryDate } from "@/lib/date";
 
 export default function StudentProfilePage({ params }: { params: { id: string } }) {
   const router = useRouter();
@@ -185,7 +186,7 @@ export default function StudentProfilePage({ params }: { params: { id: string } 
                           {f.status || ((f.amountPaid && f.amountPaid >= (f.amount || 5000)) ? "Paid" : "Pending")}
                         </span>
                       </td>
-                      <td className="p-3 text-gray-500">{f.date || "N/A"}</td>
+                      <td className="p-3 text-gray-500">{formatFeeHistoryDate(f)}</td>
                     </tr>
                   ))
                 ) : (
