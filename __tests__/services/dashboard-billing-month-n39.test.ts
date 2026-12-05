@@ -243,10 +243,11 @@ describe("N39 — Fees auto-seed uses the current calendar month", () => {
     const expectedLabel = expectedCurrentLabel();
     const expectedKey = getCurrentBillingMonth().key.replace("_", "");
     expect(result.data).toHaveLength(1);
-    expect(result.data[0].feeMonth).toBe(expectedLabel);
-    expect(result.data[0].id).toBe(`fee_student_1_${expectedKey}`);
-    expect(result.data[0].status.toLowerCase()).toBe("pending");
-    expect(Number(result.data[0].amount)).toBe(5000);
+    const [firstFee] = result.data;
+    expect(firstFee.feeMonth).toBe(expectedLabel);
+    expect(firstFee.id).toBe(`fee_student_1_${expectedKey}`);
+    expect(firstFee.status?.toLowerCase()).toBe("pending");
+    expect(Number(firstFee.amount)).toBe(5000);
   });
 
   it("does not seed a duplicate on a second call (reconcile is idempotent)", async () => {
@@ -255,6 +256,7 @@ describe("N39 — Fees auto-seed uses the current calendar month", () => {
     const second = await service.listFees(TENANT_ID, {}, 1, 100);
 
     expect(second.data).toHaveLength(1);
-    expect(second.data[0].feeMonth).toBe(expectedCurrentLabel());
+    const [secondFee] = second.data;
+    expect(secondFee.feeMonth).toBe(expectedCurrentLabel());
   });
 });
