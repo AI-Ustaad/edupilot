@@ -25,7 +25,11 @@ describe('SyllabusRepository', () => {
     });
 
     const syllabi = await repo.findWithFilters(tenantId, { classGrade: '10', subject: 'Math' });
-    expect(syllabi).toHaveLength(2);
+    // Filters must actually filter: only the Math doc matches. (This
+    // test previously expected 2 — the unfiltered mock return — which
+    // encoded the live bug: class-filtered pages listed every class.)
+    expect(syllabi).toHaveLength(1);
+    expect(syllabi[0].id).toBe('s1');
   });
 
   test('should find syllabi with no filters', async () => {
