@@ -3,7 +3,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import apiClient from "@/lib/api/client";
 import { safeArray } from "@/lib/api/safeResponse";
 import { extractErrorMessage } from "@/lib/api/errorMessage";
-import { uploadVideoToStorage } from "@/lib/storage/clientUpload";
+import { uploadVideoViaServer } from "@/lib/storage/serverUpload";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/components/ToastProvider";
 
@@ -24,29 +24,17 @@ export const useUploadVideo = (onProgress?: (bytesTransferred: number, totalByte
 
   return useMutation({
     mutationFn: async (formData: FormData) => {
-      // B12 rework: upload the bytes straight from the browser to Firebase
-      // Storage (see lib/storage/clientUpload). Routing a multi-MB video
-      // through the serverless function hits Vercel's 4.5 MB request-body
-      // cap (413) and the function timeout — and the platform's structured
-      // error body crashed the app via the toast (see errorMessage.ts).
-      // The function now only receives the small metadata JSON + the
-      // download URL, which the POST /video-lectures JSON branch accepts.
+      // B12 server-side upload (5 Dec 2026): the browser-to-Storage
+      // resumable path is dead (stall at 0% / immediate storage/unknown on
+      // every live attempt), so the bytes now go to
+      // POST /api/v1/video-lectures/upload, which stores them with the
+      // Firebase Admin SDK and creates the lecture record in one call.
+      // uploadVideoToStorage (client resumable path) is intentionally NOT
+      // used here — it stays in the codebase untouched, but nothing calls
+      // it from the upload flow anymore.
       const file = formData.get("file") as File | null;
       if (!file) throw new Error("A video file is required.");
-      // B12 round 3: onProgress lets the form show live upload progress
-      // instead of a bare spinner, so a stall is visible as a stuck %.
-      const videoUrl = await uploadVideoToStorage(file, tenantId, { onProgress });
-      return apiClient.post(
-        "/video-lectures",
-        {
-          title: String(formData.get("title") || ""),
-          description: String(formData.get("description") || ""),
-          classGrade: String(formData.get("classGrade") || ""),
-          subject: String(formData.get("subject") || ""),
-          videoUrl,
-        },
-        { timeout: 120000 }
-      );
+      return uploadVideoViaServer(formData, { onProgress });
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ["videos"] });
