@@ -1,28 +1,30 @@
 // B12 server-side video upload route tests (5 Dec 2026).
 //
 // POST /api/v1/video-lectures/upload takes the file bytes from the browser
-// and stores them with the Firebase Admin SDK (UploadService), then creates
-// the lecture record (VideoLectureService). The browser-to-Storage resumable
-// path is dead, so this route is the only upload path. These tests prove
-// validation happens BEFORE any storage call (no orphaned objects),
-// oversize and non-video files are rejected, and a storage failure never
-// creates a record. The XHR helper tests prove progress events reach the
-// caller and error bodies reject with a plain string message (never an
-// object — the B12 toast-crash vector).
+// and stores them in the Vercel Blob public store via @vercel/blob put(),
+// then creates the lecture record (VideoLectureService). The Firebase
+// Admin SDK path is dead — the project has no Storage bucket at all
+// (GCS 404, root cause 5 Dec 12:07) — so put() replaces UploadService.
+// The browser-to-Storage resumable path is dead too, so this route is
+// the only upload path. These tests prove validation happens BEFORE any
+// storage call (no orphaned blobs), oversize and non-video files are
+// rejected, and a blob failure never creates a record. The XHR helper
+// tests prove progress events reach the caller and error bodies reject
+// with a plain string message (never an object — the B12 toast-crash
+// vector).
 import { POST } from "@/app/api/v1/video-lectures/upload/route";
 import { getSessionUser } from "@/lib/auth/auth-server";
 import { tenantResolver } from "@/services/tenant.resolver";
 import { uploadVideoViaServer } from "@/lib/storage/serverUpload";
 import { logger } from "@/lib/logger/logger";
-import { serverEnv } from "@/lib/env.server";
 
-// The route instantiates the services at call time, so the mock factories
-// have to exist before the route module loads: they stash the spies on
-// globalThis for the tests.
-jest.mock("@/services/upload.service", () => {
-  const uploadFile = jest.fn();
-  (globalThis as any).__mockUploadFile = uploadFile;
-  return { UploadService: jest.fn(() => ({ uploadFile })) };
+// The route calls put() at request time, so the mock factory has to exist
+// before the route module loads: it stashes the spy on globalThis for
+// the tests.
+jest.mock("@vercel/blob", () => {
+  const put = jest.fn();
+  (globalThis as any).__mockBlobPut = put;
+  return { put };
 });
 jest.mock("@/services/video-lecture.service", () => {
   const create = jest.fn();
@@ -32,16 +34,17 @@ jest.mock("@/services/video-lecture.service", () => {
 jest.mock("@/lib/auth/auth-server");
 jest.mock("@/services/tenant.resolver");
 
-const mockUploadFile: jest.Mock = (globalThis as any).__mockUploadFile;
+const mockPut: jest.Mock = (globalThis as any).__mockBlobPut;
 const mockCreate: jest.Mock = (globalThis as any).__mockVideoLectureCreate;
 
 const TENANT_ID = "tenant-1";
+const BLOB_URL = "https://edupilot-videos-public.public.blob.vercel-storage.com/videos/tenant-1/123_lecture.mp4";
 const CREATED_LECTURE = {
   id: "lec-1",
   title: "Test lecture",
   classGrade: "Class 1",
   subject: "English",
-  videoUrl: "https://firebasestorage.googleapis.com/v0/b/bucket/o/videos%2Ftenant-1%2F123_lecture.mp4?alt=media&token=abc",
+  videoUrl: BLOB_URL,
 };
 
 function makeVideoFile(bytes = 100 * 1024, name = "lecture.mp4", type = "video/mp4"): File {
@@ -87,93 +90,91 @@ describe("POST /api/v1/video-lectures/upload — server-side upload", () => {
       tenantId: TENANT_ID,
       source: "user",
     });
-    mockUploadFile.mockResolvedValue(CREATED_LECTURE.videoUrl);
+    mockPut.mockResolvedValue({ url: BLOB_URL, pathname: `videos/${TENANT_ID}/123_lecture.mp4`, contentType: "video/mp4" });
     mockCreate.mockResolvedValue(CREATED_LECTURE);
   });
 
-  test("happy path — 201, uploads with makePublic=true, creates the lecture", async () => {
+  test("happy path — 201, put() with public access, creates the lecture with the blob URL", async () => {
     const { res, body } = await postUpload(makeFormData());
 
     expect(res.status).toBe(201);
     expect(body.success).toBe(true);
     expect(body.data).toEqual(CREATED_LECTURE);
-    expect(mockUploadFile).toHaveBeenCalledTimes(1);
-    const [buffer, name, contentType, folder, makePublic] = mockUploadFile.mock.calls[0];
-    expect(Buffer.isBuffer(buffer)).toBe(true);
-    expect(name).toMatch(/^\d+_lecture\.mp4$/);
-    expect(contentType).toBe("video/mp4");
-    expect(folder).toBe(`videos/${TENANT_ID}`);
-    expect(makePublic).toBe(true);
+    expect(mockPut).toHaveBeenCalledTimes(1);
+    const [pathname, bodyArg, options] = mockPut.mock.calls[0];
+    expect(pathname).toMatch(/^videos\/tenant-1\/\d+_lecture\.mp4$/);
+    expect(Buffer.isBuffer(bodyArg)).toBe(true);
+    expect(options).toEqual({ access: "public", contentType: "video/mp4" });
     expect(mockCreate).toHaveBeenCalledWith(
       expect.objectContaining({
         title: "Test lecture",
         classGrade: "Class 1",
         subject: "English",
-        videoUrl: CREATED_LECTURE.videoUrl,
+        videoUrl: BLOB_URL,
       }),
       TENANT_ID,
       "admin-1"
     );
   });
 
-  test("missing title → 400, no storage call", async () => {
+  test("missing title → 400, no blob call", async () => {
     const { res, body } = await postUpload(makeFormData({ title: "" }));
 
     expect(res.status).toBe(400);
     expect(body.success).toBe(false);
     expect(body.message).toBe("Title, class and subject are required");
-    expect(mockUploadFile).not.toHaveBeenCalled();
+    expect(mockPut).not.toHaveBeenCalled();
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
-  test("missing classGrade → 400, no storage call", async () => {
+  test("missing classGrade → 400, no blob call", async () => {
     const { res } = await postUpload(makeFormData({ classGrade: "" }));
 
     expect(res.status).toBe(400);
-    expect(mockUploadFile).not.toHaveBeenCalled();
+    expect(mockPut).not.toHaveBeenCalled();
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
-  test("missing subject → 400, no storage call", async () => {
+  test("missing subject → 400, no blob call", async () => {
     const { res } = await postUpload(makeFormData({ subject: "" }));
 
     expect(res.status).toBe(400);
-    expect(mockUploadFile).not.toHaveBeenCalled();
+    expect(mockPut).not.toHaveBeenCalled();
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
-  test("no file → 400, no storage call", async () => {
+  test("no file → 400, no blob call", async () => {
     const { res, body } = await postUpload(makeFormData({ file: null }));
 
     expect(res.status).toBe(400);
     expect(body.message).toBe("A video file is required");
-    expect(mockUploadFile).not.toHaveBeenCalled();
+    expect(mockPut).not.toHaveBeenCalled();
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
-  test("file over 4 MB → 400 with the size message, no storage call", async () => {
+  test("file over 4 MB → 400 with the size message, no blob call", async () => {
     const { res, body } = await postUpload(makeFormData({ file: makeVideoFile(5 * 1024 * 1024, "big.mp4") }));
 
     expect(res.status).toBe(400);
     expect(body.message).toMatch(/too large.*max 4 MB/i);
-    expect(mockUploadFile).not.toHaveBeenCalled();
+    expect(mockPut).not.toHaveBeenCalled();
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
-  test("non-video type → 400, no storage call", async () => {
+  test("non-video type → 400, no blob call", async () => {
     const { res, body } = await postUpload(
       makeFormData({ file: new File([new Uint8Array(1024)], "pic.png", { type: "image/png" }) })
     );
 
     expect(res.status).toBe(400);
     expect(body.message).toMatch(/Invalid video type/);
-    expect(mockUploadFile).not.toHaveBeenCalled();
+    expect(mockPut).not.toHaveBeenCalled();
     expect(mockCreate).not.toHaveBeenCalled();
   });
 
-  test("storage failure → original error logged server-side, honest 500 error, no record created", async () => {
+  test("blob failure → original error logged server-side, honest 500 error, no record created", async () => {
     const errorSpy = jest.spyOn(logger, "error").mockImplementation(() => {});
-    mockUploadFile.mockRejectedValueOnce(Object.assign(new Error("storage boom"), { code: 404 }));
+    mockPut.mockRejectedValueOnce(Object.assign(new Error("blob boom"), { code: "BlobError" }));
 
     const { res, body } = await postUpload(makeFormData());
 
@@ -182,14 +183,14 @@ describe("POST /api/v1/video-lectures/upload — server-side upload", () => {
     expect(body.message).toBe("Video upload to storage failed. Please check your connection and try again.");
     expect(mockCreate).not.toHaveBeenCalled();
     // B12 diagnosability: the original error (not just the generic
-    // banner) must reach the server logs, with the bucket targeted.
+    // banner) must reach the server logs, with the blob pathname.
     expect(errorSpy).toHaveBeenCalledWith(
       "[VideoUpload] Storage upload failed",
       expect.objectContaining({
         metadata: expect.objectContaining({
-          bucket: serverEnv.storageBucket,
-          error: "storage boom",
-          code: 404,
+          pathname: expect.stringMatching(/^videos\/tenant-1\/\d+_lecture\.mp4$/),
+          error: "blob boom",
+          code: "BlobError",
         }),
       })
     );
