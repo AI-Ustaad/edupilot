@@ -2,6 +2,7 @@
 import { BaseRepository } from "./base.repository";
 import { adminDb, dbTimestamp } from "@/lib/firebase-admin";
 import type { ISyllabusRepository } from "@/interfaces/ISyllabusRepository";
+import { formatClassLabel } from "@/lib/utils/formatClassLabel";
 
 export interface Syllabus {
   tenantId: string;
@@ -28,21 +29,47 @@ export class SyllabusRepository extends BaseRepository<Syllabus> implements ISyl
     tenantId: string,
     filters?: { classGrade?: string; subject?: string }
   ): Promise<(Syllabus & { id: string })[]> {
-    let query: FirebaseFirestore.Query = this.db
+    // Live failure (5 Dec audit): filtering by class returned 0 rows even
+    // though the class's materials exist, while All Classes listed them.
+    // The old code added `.where("classGrade", "==", ...)` (and
+    // `.where("subject", "==", ...)`) to the Firestore query, which needs
+    // composite indexes (tenantId, classGrade, createdAt) and
+    // (tenantId, subject, createdAt) — firestore.indexes.json declares
+    // only (tenantId, createdAt) for syllabus, so Firestore threw
+    // FAILED_PRECONDITION, the route answered 500, and the page rendered
+    // an empty list after its retries. Query by tenant only (covered by
+    // the declared index) and filter in memory — the same pattern
+    // fees.repository.ts uses for its `paid` filter. The syllabus
+    // collection is tiny (a handful of materials per tenant), so this
+    // costs nothing and needs no console/index deploy step.
+    const snapshot = await this.db
       .collection(this.collectionName)
-      .where("tenantId", "==", tenantId);
+      .where("tenantId", "==", tenantId)
+      .orderBy("createdAt", "desc")
+      .get();
 
-    if (filters?.classGrade) {
-      query = query.where("classGrade", "==", filters.classGrade);
-    }
-    if (filters?.subject) {
-      query = query.where("subject", "==", filters.subject);
-    }
-
-    const snapshot = await query.orderBy("createdAt", "desc").get();
-    return snapshot.docs.map(
+    const all = snapshot.docs.map(
       (doc) => ({ id: doc.id, ...doc.data() } as Syllabus & { id: string })
     );
+
+    // Normalise class labels on both sides: the dropdown sends the
+    // formatted label ("Class 1") while stored values may be "1",
+    // "class 1" or "Grade 1" — all mean the same class.
+    const wantedClass = filters?.classGrade
+      ? formatClassLabel(filters.classGrade)
+      : "";
+    const wantedSubject = filters?.subject?.trim().toLowerCase() || "";
+
+    return all.filter((m) => {
+      if (wantedClass && formatClassLabel(m.classGrade) !== wantedClass)
+        return false;
+      if (
+        wantedSubject &&
+        (m.subject || "").trim().toLowerCase() !== wantedSubject
+      )
+        return false;
+      return true;
+    });
   }
 
   async softDelete(id: string, tenantId: string): Promise<void> {
