@@ -11,8 +11,22 @@ describe("formatFeeHistoryDate (Student 360 Fee History)", () => {
     ).toBe("22 Nov 2026");
   });
 
-  it("falls back to createdAt when no paidAt exists", () => {
-    expect(formatFeeHistoryDate({ createdAt: "2026-11-05T12:00:00.000Z" })).toBe("05 Nov 2026");
+  it("falls back to createdAt for a paid record when no paidAt exists", () => {
+    expect(
+      formatFeeHistoryDate({ status: "paid", createdAt: "2026-11-05T12:00:00.000Z" })
+    ).toBe("05 Nov 2026");
+  });
+
+  it("returns 'N/A' for a pending record even when createdAt exists", () => {
+    expect(
+      formatFeeHistoryDate({ status: "pending", createdAt: "2026-12-05T12:00:00.000Z" })
+    ).toBe("N/A");
+  });
+
+  it("returns 'N/A' for a pending record with zero collected and a createdAt", () => {
+    expect(
+      formatFeeHistoryDate({ status: "pending", amountPaid: 0, createdAt: "2026-12-05T12:00:00.000Z" })
+    ).toBe("N/A");
   });
 
   it("returns 'N/A' when no date fields exist", () => {
@@ -31,5 +45,11 @@ describe("formatFeeHistoryDate (Student 360 Fee History)", () => {
         createdAt: "2026-11-01T12:00:00.000Z",
       })
     ).toBe("22 Nov 2026");
+  });
+
+  it("falls back to createdAt for a paid record with only amountPaid and createdAt", () => {
+    expect(
+      formatFeeHistoryDate({ amountPaid: 5000, createdAt: "2026-11-05T12:00:00.000Z" })
+    ).toBe("05 Nov 2026");
   });
 });
