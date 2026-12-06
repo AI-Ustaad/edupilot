@@ -58,6 +58,30 @@ describe("OCRService", () => {
     );
   });
 
+  it("passes a single 45 s attempt budget to the gateway (OCR timeout fix)", async () => {
+    const service = new OCRService();
+    await service.processDocument(
+      Buffer.from("fake-image-bytes"),
+      "image/png",
+      "slip.png",
+      "tenant123",
+      "user123",
+      "staff"
+    );
+
+    // One long attempt, not the provider default of two 25 s attempts: the
+    // OCR client aborts at 55 s and the route caps at 60 s, so two aborted
+    // attempts burn the whole window under provider load.
+    expect(mockGatewayProcess).toHaveBeenCalledWith(
+      expect.any(Buffer),
+      "image/png",
+      "staff",
+      "tenant123",
+      "user123",
+      { timeoutMs: 45000, maxRetries: 1 }
+    );
+  });
+
   it("preserves a provider error message instead of collapsing it", async () => {
     mockGatewayProcess.mockRejectedValue(
       new ProviderException("GEMINI_API_KEY is not configured")

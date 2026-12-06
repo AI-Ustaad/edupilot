@@ -1,5 +1,5 @@
 // lib/ai/providers/GeminiProvider.ts
-import { AIProvider, AIProviderResponse } from "@/interfaces/IAIGateway";
+import { AIProvider, AIProviderResponse, GenerateContentOptions } from "@/interfaces/IAIGateway";
 import { AIProviderConfig } from "@/types/ocr";
 import { ProviderException } from "@/errors/AppError";
 import { logger } from "@/lib/logger/logger";
@@ -85,7 +85,7 @@ export class GeminiProvider implements AIProvider {
     prompt: string,
     systemInstruction?: string,
     file?: { data: string; mimeType: string },
-    options?: { responseMimeType?: string; temperature?: number; maxOutputTokens?: number }
+    options?: GenerateContentOptions
   ): Promise<AIProviderResponse> {
     if (!this.isAvailable()) {
       throw new ProviderException("GEMINI_API_KEY is not configured");
@@ -137,9 +137,27 @@ export class GeminiProvider implements AIProvider {
 
     let lastError: any = null;
 
-    for (let attempt = 0; attempt < this.config.maxRetries; attempt++) {
+    // Per-call attempt budget. Callers may override the provider defaults
+    // (25 s x 2 attempts) — the OCR path passes one 45 s attempt, because
+    // two aborted 25 s attempts burn the whole 55 s client window under
+    // provider load. Invalid values fall back to the configured defaults;
+    // every other caller omits the options and is unaffected.
+    const timeoutMs =
+      typeof options?.timeoutMs === "number" &&
+      Number.isFinite(options.timeoutMs) &&
+      options.timeoutMs > 0
+        ? Math.floor(options.timeoutMs)
+        : this.config.timeout;
+    const maxRetries =
+      typeof options?.maxRetries === "number" &&
+      Number.isInteger(options.maxRetries) &&
+      options.maxRetries >= 1
+        ? options.maxRetries
+        : this.config.maxRetries;
+
+    for (let attempt = 0; attempt < maxRetries; attempt++) {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), this.config.timeout);
+      const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
       try {
         const res = await fetch(url, {
@@ -157,7 +175,7 @@ export class GeminiProvider implements AIProvider {
         if (!res.ok) {
           logger.warn(`[GeminiProvider] API error (attempt ${attempt + 1}):`, { metadata: { response: responseText } });
           const isRetryable = /429|500|502|503|504/.test(String(res.status));
-          if (isRetryable && attempt < this.config.maxRetries - 1) {
+          if (isRetryable && attempt < maxRetries - 1) {
             await this.delay(1000 * (attempt + 1));
             continue;
           }
@@ -204,13 +222,16 @@ export class GeminiProvider implements AIProvider {
         lastError = error;
         if (error instanceof ProviderException) throw error;
         if (error.name === "AbortError") {
-          if (attempt < this.config.maxRetries - 1) {
+          if (attempt < maxRetries - 1) {
             logger.warn(`[GeminiProvider] Timeout (attempt ${attempt + 1}), retrying...`);
             continue;
           }
-          throw new ProviderException("AI request timed out after retries");
+          // With a single attempt there were no retries — say so plainly.
+          throw new ProviderException(
+            maxRetries > 1 ? "AI request timed out after retries" : "AI request timed out"
+          );
         }
-        if (attempt < this.config.maxRetries - 1) {
+        if (attempt < maxRetries - 1) {
           logger.warn(`[GeminiProvider] Request failed (attempt ${attempt + 1}):`, { metadata: { error: error.message } });
           await this.delay(1000 * (attempt + 1));
           continue;

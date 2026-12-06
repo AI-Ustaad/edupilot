@@ -1,6 +1,6 @@
 // lib/ai/gateway/AIGateway.ts
 import { OCRResult, DocumentType } from "@/types/ocr";
-import { IAIGateway } from "@/interfaces/IAIGateway";
+import { IAIGateway, ProcessDocumentOptions } from "@/interfaces/IAIGateway";
 import { GeminiProvider } from "@/lib/ai/providers/GeminiProvider";
 import { StaffStrategy } from "@/lib/ai/strategies/StaffStrategy";
 import { StudentStrategy } from "@/lib/ai/strategies/StudentStrategy";
@@ -40,7 +40,8 @@ export class AIGateway implements IAIGateway {
     mimeType: string,
     documentType: DocumentType,
     tenantId: string,
-    userId: string
+    userId: string,
+    options?: ProcessDocumentOptions
   ): Promise<OCRResult> {
     const strategy = this.strategies.get(documentType);
     if (!strategy) {
@@ -53,12 +54,18 @@ export class AIGateway implements IAIGateway {
 
     const startTime = Date.now();
 
-    // Call the AI provider
+    // Call the AI provider — the OCR attempt budget (if given) is forwarded
+    // so a slow provider call gets one long attempt instead of two aborted
+    // ones; other callers omit it and keep the provider defaults.
     const providerResponse = await this.provider.generateContent(
       prompt,
       systemInstruction,
       { data: base64Data, mimeType },
-      { responseMimeType: "application/json" }
+      {
+        responseMimeType: "application/json",
+        timeoutMs: options?.timeoutMs,
+        maxRetries: options?.maxRetries,
+      }
     );
 
     // Parse the response using the strategy

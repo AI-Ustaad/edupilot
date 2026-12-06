@@ -33,6 +33,18 @@ export class OCRService implements IOCRService {
   private readonly MAX_PDF_PAGES = 10;
   private readonly MAX_FILE_SIZE = 4_000_000;
 
+  // OCR attempt budget: ONE long attempt instead of the provider default
+  // of two 25 s attempts. The OCR client aborts at 55 s and the Vercel
+  // route caps at 60 s, so under provider load ("high demand") two aborted
+  // 25 s attempts burn the whole window before any answer comes back
+  // (both OCRs failed this way on the evening of 6 Dec, after passing live
+  // the same morning on the same model). A single 45 s attempt lets a
+  // slow-but-successful call finish inside the 55 s client window; a fast
+  // call still returns in seconds. Nothing else changes: the model,
+  // thinking level, client abort and route cap stay as they are.
+  private readonly OCR_TIMEOUT_MS = 45000;
+  private readonly OCR_MAX_RETRIES = 1;
+
   validateFile(mimeType: string, fileName: string, size: number): string | null {
     const extension = getFileExtension(fileName);
 
@@ -104,13 +116,15 @@ export class OCRService implements IOCRService {
         );
       }
 
-      // Delegate to AI Gateway
+      // Delegate to AI Gateway — with the OCR attempt budget (one 45 s
+      // attempt; see OCR_TIMEOUT_MS above).
       const result = await this.gateway.processDocument(
         processedBuffer,
         mimeType,
         documentType,
         tenantId,
-        userId
+        userId,
+        { timeoutMs: this.OCR_TIMEOUT_MS, maxRetries: this.OCR_MAX_RETRIES }
       );
 
       const processingTimeMs = Date.now() - startTime;

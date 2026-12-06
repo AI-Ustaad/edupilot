@@ -7,16 +7,31 @@ export interface IAIGateway {
     mimeType: string,
     documentType: DocumentType,
     tenantId: string,
-    userId: string
+    userId: string,
+    options?: ProcessDocumentOptions
   ): Promise<OCRResult>;
 
   getProvider(): string;
+}
+
+// Per-call attempt budget for a document extraction. OCRService passes a
+// single long attempt (45 s, no retry) because the OCR client aborts at
+// 55 s and the Vercel route caps at 60 s — two 25 s provider attempts burn
+// the whole window under provider load before any answer comes back.
+export interface ProcessDocumentOptions {
+  timeoutMs?: number;
+  maxRetries?: number;
 }
 
 export interface GenerateContentOptions {
   responseMimeType?: string;
   temperature?: number;
   maxOutputTokens?: number;
+  // Per-call override of the provider defaults (config timeout / maxRetries).
+  // Only honoured when a positive number is given; otherwise the provider
+  // default applies. Used by the OCR path for one long attempt.
+  timeoutMs?: number;
+  maxRetries?: number;
 }
 
 export interface AIProvider {
