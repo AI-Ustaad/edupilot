@@ -18,6 +18,10 @@ export interface StudentDocument {
   classGrade?: string;
   section?: string;
   admissionDate?: string;
+
+  // Fees — per-student monthly fee (the fee structure is only the class
+  // default, not the source of truth for a student's fee).
+  monthlyFee?: number;
   
   // Contacts
   phone?: string;

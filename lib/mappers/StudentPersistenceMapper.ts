@@ -69,6 +69,10 @@ export class StudentPersistenceMapper {
       classGrade: formatClassLabel(entity.academic?.classId || (entity as any).classGrade),
       section: cleanSectionName(entity.academic?.sectionId || (entity as any).section || "A"),
       admissionDate: entity.academic?.admissionDate,
+
+      // Per-student monthly fee. Guarded: Firestore rejects undefined values,
+      // so the key is omitted entirely when the entity carries no fee.
+      ...((entity as any).monthlyFee !== undefined ? { monthlyFee: Number((entity as any).monthlyFee) } : {}),
       
       phone: entity.contacts?.phone || "",
       email: entity.contacts?.email || "",
@@ -191,6 +195,9 @@ export class StudentPersistenceMapper {
       address: doc.address || "",
       guardianName: doc.guardianName || "",
       guardianPhone: doc.guardianPhone || "",
+      // Per-student monthly fee (read path: previously never mapped, so the
+      // edit modal always fell back to the 5000 default on reload).
+      monthlyFee: (doc as any).monthlyFee !== undefined ? Number((doc as any).monthlyFee) : undefined,
       bloodGroup: doc.bloodGroup || "",
       medicalConditions: doc.medicalConditions || "",
       dob: doc.dob || "",

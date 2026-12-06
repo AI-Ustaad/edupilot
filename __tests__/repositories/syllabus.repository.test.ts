@@ -30,6 +30,9 @@ describe('SyllabusRepository.findWithFilters', () => {
     { id: 's1', data: () => ({ tenantId, classGrade: 'Class 1', subject: 'English', title: 'TEST — Syllabus audit 3 Dec' }) },
     { id: 's2', data: () => ({ tenantId, classGrade: '1', subject: 'English', title: 'TEST — Syllabus Material' }) },
     { id: 's3', data: () => ({ tenantId, classGrade: 'Class 2', subject: 'English', title: 'Class 2 — English reader' }) },
+    // Soft-deleted by the 6 Dec audit (delete button "did nothing"): the
+    // record must never surface again, whatever the filter.
+    { id: 's4', data: () => ({ tenantId, classGrade: 'Class 1', subject: 'English', title: 'TEST — Syllabus audit 6 Dec', deleted: true }) },
   ];
 
   beforeEach(() => {
@@ -62,6 +65,15 @@ describe('SyllabusRepository.findWithFilters', () => {
   test('no filter returns all materials', async () => {
     const rows = await repo.findWithFilters(tenantId, {});
     expect(rows.map((r) => r.id)).toEqual(['s1', 's2', 's3']);
+  });
+
+  test('soft-deleted records are never returned, with or without filters', async () => {
+    const all = await repo.findWithFilters(tenantId, {});
+    expect(all.map((r) => r.id)).not.toContain('s4');
+    const class1 = await repo.findWithFilters(tenantId, { classGrade: 'Class 1' });
+    expect(class1.map((r) => r.id)).toEqual(['s1', 's2']);
+    const english = await repo.findWithFilters(tenantId, { subject: 'English' });
+    expect(english.map((r) => r.id)).toEqual(['s1', 's2', 's3']);
   });
 
   test('no Firestore-level class/subject where is issued (no composite index needed)', async () => {

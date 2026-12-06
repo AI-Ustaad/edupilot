@@ -101,7 +101,19 @@ export default function AdminSyllabusPage() {
                   <div className="flex gap-2">
                     <a href={m.fileUrl || m.linkUrl} target="_blank" rel="noopener noreferrer" className="bg-blue-50 text-blue-600 p-2 rounded-lg"><Eye size={18} /></a>
                     <RequirePermission permissions={[PERMISSIONS.settings.manage]}>
-                      <button onClick={() => deleteMutation.mutate(m.id)} className="bg-red-50 text-red-500 p-2 rounded-lg"><Trash2 size={18} /></button>
+                      <button
+                        onClick={() =>
+                          deleteMutation.mutate(m.id, {
+                            onSuccess: () => showToast("Material deleted", "success"),
+                            onError: (err: any) =>
+                              showToast(extractErrorMessage(err, "Failed to delete material. Please try again."), "error"),
+                          })
+                        }
+                        disabled={deleteMutation.isPending}
+                        className="bg-red-50 text-red-500 p-2 rounded-lg disabled:opacity-50"
+                      >
+                        <Trash2 size={18} />
+                      </button>
                     </RequirePermission>
                   </div>
                 </div>

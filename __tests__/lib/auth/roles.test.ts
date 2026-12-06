@@ -14,6 +14,10 @@ describe('ROLE_PERMISSIONS', () => {
       expect(ROLE_PERMISSIONS[role]).toContain('syllabus.update');
       expect(ROLE_PERMISSIONS[role]).toContain('syllabus.delete');
       expect(hasAnyPermission(role, ['syllabus.create'])).toBe(true);
+      // 6 Dec audit: the syllabus delete button "did nothing" live. The
+      // DELETE route's syllabus.delete gate must pass for admin — a
+      // regression here would silently 403 every delete.
+      expect(hasAnyPermission(role, ['syllabus.delete'])).toBe(true);
     }
   );
   test.each(['schoolAdmin', 'superAdmin', 'super_admin'])('%s receives the canonical administrator permissions', (role) => {
