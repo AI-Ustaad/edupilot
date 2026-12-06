@@ -155,3 +155,51 @@ describe("GeminiProvider model selection (retired-model guard)", () => {
     expect(isGemini3OrLater("gemini-1.5-flash")).toBe(false);
   });
 });
+
+describe("GeminiProvider thinking level (Gemini 3+ latency, rows 20 + 59)", () => {
+  const originalFetch = global.fetch;
+  const originalGeminiModel = process.env.GEMINI_MODEL;
+
+  const mockOkFetch = () => {
+    let capturedBody: any = null;
+    global.fetch = jest.fn().mockImplementation(async (_url: string, init: any) => {
+      capturedBody = JSON.parse(init.body);
+      return {
+        ok: true,
+        text: async () =>
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: "ok" }] } }],
+            usageMetadata: { totalTokenCount: 10 },
+          }),
+      };
+    }) as any;
+    return () => capturedBody;
+  };
+
+  beforeEach(() => {
+    process.env.GEMINI_API_KEY = "test-key";
+    delete process.env.GEMINI_MODEL;
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    if (originalGeminiModel === undefined) delete process.env.GEMINI_MODEL;
+    else process.env.GEMINI_MODEL = originalGeminiModel;
+  });
+
+  it("sends thinkingLevel low for Gemini 3+ models so long generations stay inside the client timeout", async () => {
+    const getBody = mockOkFetch();
+    await new GeminiProvider().generateContent("Hello");
+    expect(getBody().generationConfig.thinkingConfig).toEqual({ thinkingLevel: "low" });
+    // Temperature must still be omitted for Gemini 3+ models.
+    expect(getBody().generationConfig.temperature).toBeUndefined();
+  });
+
+  it("sends no thinkingConfig for pre-3 models (temperature instead)", async () => {
+    const getBody = mockOkFetch();
+    process.env.GEMINI_MODEL = "gemini-2.0-pro";
+    await new GeminiProvider().generateContent("Hello");
+    expect(getBody().generationConfig.thinkingConfig).toBeUndefined();
+    expect(getBody().generationConfig.temperature).toBe(0.1);
+  });
+});

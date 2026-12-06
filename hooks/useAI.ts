@@ -27,7 +27,9 @@ export const useGenerateExamQuestions = () => {
 export const useGenerateTimetable = () => {
   return useMutation({
     mutationFn: async (data: { classes: string[]; days: string[]; periods: number; subjects: string[]; teachers: string[] }) => {
-      const res = await apiClient.post("/ai/timetable", data);
+      // AI generation is long-running: the global 15 s client timeout fired
+      // before the server answered (rows 20 + 59, 6 Dec). Give this call 60 s.
+      const res = await apiClient.post("/ai/timetable", data, { timeout: 60000 });
       return safeArray(res);
     },
   });

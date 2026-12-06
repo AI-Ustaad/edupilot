@@ -1,4 +1,8 @@
 export const dynamic = 'force-dynamic';
+// AI generation is long-running (Gemini 3.x thinks by default); give the
+// function the full Hobby budget so the client-side 60 s timeout — not the
+// platform — is the limiting factor (rows 20 + 59, 6 Dec).
+export const maxDuration = 60;
 import { withAuth, withTenant, withErrorHandler } from "@/route-helpers";
 import { createSuccessResponse, createErrorResponse } from "@/lib/api/response";
 import { TimetableService } from "@/services/ai/timetable.service";
