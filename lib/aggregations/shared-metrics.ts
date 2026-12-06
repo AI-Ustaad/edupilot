@@ -239,6 +239,108 @@ export function computeDailyCollected(fees: any[]): DailyCollectedPoint[] {
     .map(([fullDate, revenue]) => ({ date: fullDate.slice(5), fullDate, revenue }));
 }
 
+/**
+ * B28 follow-up — month-scoped Analytics figures.
+ *
+ * The Analytics headline used to be the Dashboard's latest-billing-month
+ * collected (December 2026 → Rs 0) while the trend spanned ALL payments
+ * (one bar, 11-22 = Rs 5,000) — so the bars never summed to the headline
+ * and the page showed no labelled Collected / Pending / Records figure
+ * at all. The Analytics figures now scope to ONE fee month, and the
+ * trend scopes to the same month's records, so bars sum to Collected
+ * by construction.
+ *
+ * Default month rule: the latest month with any collection (money
+ * actually moved), else the latest month with records. On live data
+ * that is November 2026 (Ahmed Shah paid Rs 5,000 on 22 Nov; December
+ * is all pending), so the page opens on the month with the payment —
+ * and flips to December the day a December payment lands.
+ */
+
+const FEE_MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+
+const FEE_MONTH_INDEX: Record<string, number> = {
+  january: 1, jan: 1,
+  february: 2, feb: 2,
+  march: 3, mar: 3,
+  april: 4, apr: 4,
+  may: 5,
+  june: 6, jun: 6,
+  july: 7, jul: 7,
+  august: 8, aug: 8,
+  september: 9, sep: 9, sept: 9,
+  october: 10, oct: 10,
+  november: 11, nov: 11,
+  december: 12, dec: 12,
+};
+
+function parseFeeMonthLabel(label: string): { monthIdx: number; year: string; order: number } | null {
+  const parts = (label || "").trim().split(/\s+/);
+  const monthIdx = FEE_MONTH_INDEX[(parts[0] || "").toLowerCase()];
+  if (!monthIdx) return null;
+  const yearPart = parts[1] || "";
+  const year = /^\d{4}$/.test(yearPart) ? yearPart : "2026";
+  return { monthIdx, year, order: Number(year) * 12 + monthIdx };
+}
+
+/** Canonical "Month YYYY" label for a feeMonth value, or null when it cannot be parsed. */
+export function canonicalFeeMonthLabel(value: unknown): string | null {
+  const parsed = parseFeeMonthLabel((value ?? "").toString().trim());
+  if (!parsed) return null;
+  return `${FEE_MONTH_NAMES[parsed.monthIdx - 1]} ${parsed.year}`;
+}
+
+/** Distinct feeMonth labels present in the records, newest first. Unparseable months are dropped. */
+export function listFeeMonths(records: any[]): string[] {
+  const byLabel = new Map<string, number>();
+  for (const r of records || []) {
+    const label = canonicalFeeMonthLabel(r?.feeMonth ?? r?.financial?.feeMonth ?? r?.month ?? "");
+    if (!label) continue;
+    const order = parseFeeMonthLabel(label)!.order;
+    if (!byLabel.has(label)) byLabel.set(label, order);
+  }
+  return [...byLabel.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .map(([label]) => label);
+}
+
+/**
+ * The Analytics default month: the latest month with any collection
+ * (a record whose resolved collected amount is > 0), else the latest
+ * month with records, else null.
+ */
+export function resolveAnalyticsFeeMonth(records: any[]): string | null {
+  const months = listFeeMonths(records || []);
+  if (months.length === 0) return null;
+  for (const label of months) {
+    const monthRecords = filterFeesByMonth(records, label);
+    if (monthRecords.some((r) => resolveFeeRecordAmounts(r).collected > 0)) return label;
+  }
+  return months[0];
+}
+
+/**
+ * Records belonging to the given "Month YYYY" label. Matches the
+ * Dashboard / Fees page convention: the record's feeMonth must carry
+ * the month's 3-letter prefix and (when the label has one) its year;
+ * a record with no feeMonth at all is counted in the selected month,
+ * exactly as the Dashboard does.
+ */
+export function filterFeesByMonth(records: any[], monthLabel: string): any[] {
+  const parsed = parseFeeMonthLabel(monthLabel);
+  if (!parsed) return [];
+  const prefix = FEE_MONTH_NAMES[parsed.monthIdx - 1].slice(0, 3).toLowerCase();
+  return (records || []).filter((r) => {
+    const raw = (r?.feeMonth ?? r?.financial?.feeMonth ?? r?.month ?? "").toString().trim();
+    if (!raw) return true;
+    const lower = raw.toLowerCase();
+    return lower.includes(prefix) && lower.includes(parsed.year);
+  });
+}
+
 export interface MarkedDayTrendPoint {
   date: string;
   day: string;

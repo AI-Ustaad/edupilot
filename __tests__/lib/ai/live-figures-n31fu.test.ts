@@ -185,6 +185,46 @@ describe("N31 follow-up: Copilot enrolment and fee figures come from live data",
       expect(figures.pendingCount).toBe(1);
     });
 
+    it("scopes two months of records to the labelled month — never both months summed", () => {
+      // Live defect (6 Dec 2026): the briefing said "For December 2026,
+      // Total fees assessed Rs 490,000 across 98 fee records" — November
+      // + December combined under a December label. The figures must
+      // describe the labelled month only.
+      const records: any[] = [
+        { status: "paid", amount: 5000, amountPaid: 5000, feeMonth: "November 2026" },
+      ];
+      for (let i = 0; i < 48; i++) {
+        records.push({ status: "pending", amount: 5000, amountPaid: 0, feeMonth: "November 2026" });
+      }
+      for (let i = 0; i < 49; i++) {
+        records.push({ status: "pending", amount: 5000, amountPaid: 0, feeMonth: "December 2026" });
+      }
+      const figures = summarizeFees(records);
+      expect(figures.monthLabel).toBe("November 2026");
+      expect(figures.totalRecords).toBe(49);
+      expect(figures.totalCollected).toBe(5000);
+      expect(figures.totalPending).toBe(240000);
+      expect(figures.grossTotal).toBe(245000);
+      expect(figures.pendingCount).toBe(48);
+    });
+
+    it("scopes to December when December is the most common month", () => {
+      const records: any[] = [];
+      for (let i = 0; i < 10; i++) {
+        records.push({ status: "pending", amount: 5000, amountPaid: 0, feeMonth: "November 2026" });
+      }
+      for (let i = 0; i < 49; i++) {
+        records.push({ status: "pending", amount: 5000, amountPaid: 0, feeMonth: "December 2026" });
+      }
+      const figures = summarizeFees(records);
+      expect(figures.monthLabel).toBe("December 2026");
+      expect(figures.totalRecords).toBe(49);
+      expect(figures.totalCollected).toBe(0);
+      expect(figures.totalPending).toBe(245000);
+      expect(figures.grossTotal).toBe(245000);
+      expect(figures.pendingCount).toBe(49);
+    });
+
     it("returns zero records for an empty list", () => {
       const figures = summarizeFees([]);
       expect(figures.totalRecords).toBe(0);
@@ -233,6 +273,24 @@ describe("N31 follow-up: Copilot enrolment and fee figures come from live data",
       expect(formatFeeShort(summarizeFees(fees50()))).toBe(
         "November 2026 fees: Rs. 5,000 collected, Rs. 245,000 pending."
       );
+    });
+
+    it("never prints two months of figures under one month's label", () => {
+      const records: any[] = [
+        { status: "paid", amount: 5000, amountPaid: 5000, feeMonth: "November 2026" },
+      ];
+      for (let i = 0; i < 48; i++) {
+        records.push({ status: "pending", amount: 5000, amountPaid: 0, feeMonth: "November 2026" });
+      }
+      for (let i = 0; i < 49; i++) {
+        records.push({ status: "pending", amount: 5000, amountPaid: 0, feeMonth: "December 2026" });
+      }
+      const line = formatFeeLine(summarizeFees(records));
+      expect(line).toContain("November 2026");
+      expect(line).toContain("Rs. 245,000");
+      expect(line).not.toContain("98 fee records");
+      expect(line).not.toContain("490,000");
+      expect(line).not.toContain("485,000");
     });
   });
 

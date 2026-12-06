@@ -4,7 +4,7 @@ import { StudentRepository } from "@/repositories/student.repository";
 import { StaffRepository } from "@/repositories/staff.repository";
 import { FeesRepository } from "@/repositories/fees.repository";
 import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
-import { computeFeeSummary } from "@/lib/aggregations/shared-metrics";
+import { computeFeeSummary, filterFeesByMonth } from "@/lib/aggregations/shared-metrics";
 import { normalizePersonName } from "@/lib/utils/normalization";
 
 /** One class's live enrolment, with its per-section breakdown. */
@@ -111,12 +111,19 @@ function emptyFeeFigures(): FeeFigures {
   };
 }
 
-/** Build the fee figures from the LIVE fee records via the shared computeFeeSummary. */
+/**
+ * Build the fee figures from the LIVE fee records via the shared computeFeeSummary.
+ *
+ * Month-scoped: the figures describe the most common feeMonth among the
+ * records (the monthLabel the briefing prints), NOT all months summed
+ * together. Before this fix the briefing said "For December 2026, Total
+ * fees assessed Rs 490,000 across 98 fee records" — November + December
+ * combined under a December label. Now the label and the figures agree
+ * by construction (December 2026: 49 records, Rs 245,000 assessed).
+ * Records with no feeMonth at all keep the old all-records behaviour,
+ * and the label is then null.
+ */
 export function summarizeFees(records: readonly any[]): FeeFigures {
-  const summary = computeFeeSummary(records as any[]);
-  const pendingCount = (records as any[]).filter(
-    (r) => (r.status || r.financial?.status || "").toString().toLowerCase().trim() !== "paid"
-  ).length;
   const monthCounts = new Map<string, number>();
   for (const r of records as any[]) {
     const m = (r.feeMonth || r.financial?.feeMonth || r.month || "").toString().trim();
@@ -130,6 +137,16 @@ export function summarizeFees(records: readonly any[]): FeeFigures {
       monthLabel = m;
     }
   }
+  // Scope the figures to the labelled month so "For {month}, ..." reports
+  // that month's figures, not every month summed together. The shared
+  // month matcher is the same one the Dashboard and Analytics use.
+  const monthRecords = monthLabel
+    ? filterFeesByMonth(records as any[], monthLabel)
+    : (records as any[]);
+  const summary = computeFeeSummary(monthRecords);
+  const pendingCount = monthRecords.filter(
+    (r) => (r.status || r.financial?.status || "").toString().toLowerCase().trim() !== "paid"
+  ).length;
   return {
     totalRecords: summary.totalRecords,
     totalCollected: summary.totalCollected,
