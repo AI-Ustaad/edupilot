@@ -156,6 +156,98 @@ describe("GeminiProvider model selection (retired-model guard)", () => {
   });
 });
 
+describe("GeminiProvider per-call attempt budget (OCR timeout, 6 Dec)", () => {
+  const originalFetch = global.fetch;
+
+  // A fetch that hangs until its AbortSignal fires, then rejects AbortError —
+  // the way a stalled provider call behaves under load.
+  const hangingFetch = () =>
+    jest.fn().mockImplementation((_url: string, init: any) => {
+      return new Promise((_resolve, reject) => {
+        init.signal.addEventListener("abort", () => {
+          const err: any = new Error("The operation was aborted");
+          err.name = "AbortError";
+          reject(err);
+        });
+      });
+    }) as any;
+
+  // A fetch that fails fast (network error, no HTTP status).
+  const failingFetch = () =>
+    jest.fn().mockRejectedValue(new Error("network down")) as any;
+
+  beforeEach(() => {
+    process.env.GEMINI_API_KEY = "test-key";
+    delete process.env.GEMINI_MODEL;
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    jest.clearAllMocks();
+  });
+
+  it("one 45 s-style attempt: a hanging call aborts once and is NOT retried", async () => {
+    global.fetch = hangingFetch();
+    const started = Date.now();
+    await expect(
+      new GeminiProvider().generateContent("Extract", undefined, undefined, {
+        timeoutMs: 50,
+        maxRetries: 1,
+      })
+    ).rejects.toThrow("AI request timed out");
+    // Single attempt only — no retry after the abort.
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+    // The 50 ms override (not the 25 s default) governed the attempt.
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
+
+  it("a slow-but-successful call inside a long window returns instead of timing out", async () => {
+    global.fetch = jest.fn().mockImplementation(async (_url: string, _init: any) => {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      return {
+        ok: true,
+        text: async () =>
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: "{\"ok\": true}" }] } }],
+            usageMetadata: { totalTokenCount: 10 },
+          }),
+      };
+    }) as any;
+    const res = await new GeminiProvider().generateContent("Extract", undefined, undefined, {
+      timeoutMs: 1000,
+      maxRetries: 1,
+    });
+    expect(res.text).toBe("{\"ok\": true}");
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("default behaviour still retries a fast failure twice", async () => {
+    global.fetch = failingFetch();
+    await expect(new GeminiProvider().generateContent("Hello")).rejects.toThrow("network down");
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("maxRetries: 1 override stops after one fast failure", async () => {
+    global.fetch = failingFetch();
+    await expect(
+      new GeminiProvider().generateContent("Hello", undefined, undefined, { maxRetries: 1 })
+    ).rejects.toThrow("network down");
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("invalid overrides fall back to the provider defaults", async () => {
+    global.fetch = failingFetch();
+    await expect(
+      new GeminiProvider().generateContent("Hello", undefined, undefined, {
+        timeoutMs: -5,
+        maxRetries: 0,
+      })
+    ).rejects.toThrow("network down");
+    // Default maxRetries (2) applied, not the invalid 0.
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("GeminiProvider thinking level (Gemini 3+ latency, rows 20 + 59)", () => {
   const originalFetch = global.fetch;
   const originalGeminiModel = process.env.GEMINI_MODEL;
