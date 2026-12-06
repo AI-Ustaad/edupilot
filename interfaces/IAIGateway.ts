@@ -21,6 +21,9 @@ export interface IAIGateway {
 export interface ProcessDocumentOptions {
   timeoutMs?: number;
   maxRetries?: number;
+  // Per-call model override. OCRService passes the lite model (see
+  // OCRService.OCR_MODEL); other callers omit it and keep the default.
+  model?: string;
 }
 
 export interface GenerateContentOptions {
@@ -32,6 +35,10 @@ export interface GenerateContentOptions {
   // default applies. Used by the OCR path for one long attempt.
   timeoutMs?: number;
   maxRetries?: number;
+  // Per-call model override, resolved through resolveGeminiModel (empty or
+  // retired names fall back to the configured default). Used by the OCR
+  // path for the lite model; every other caller omits it.
+  model?: string;
 }
 
 export interface AIProvider {
@@ -52,6 +59,10 @@ export interface AIProviderResponse {
   tokensUsed?: number;
   promptTokens?: number;
   candidates?: number;
+  // The model that actually served the call (per-call override or the
+  // configured default). Callers report this as modelUsed so the audit and
+  // telemetry name the real model.
+  modelUsed?: string;
 }
 
 export interface DocumentStrategy {

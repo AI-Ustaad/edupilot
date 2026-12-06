@@ -58,7 +58,7 @@ describe("OCRService", () => {
     );
   });
 
-  it("passes a single 45 s attempt budget to the gateway (OCR timeout fix)", async () => {
+  it("passes a single 45 s attempt budget and the lite model to the gateway (OCR timeout fix)", async () => {
     const service = new OCRService();
     await service.processDocument(
       Buffer.from("fake-image-bytes"),
@@ -71,14 +71,16 @@ describe("OCRService", () => {
 
     // One long attempt, not the provider default of two 25 s attempts: the
     // OCR client aborts at 55 s and the route caps at 60 s, so two aborted
-    // attempts burn the whole window under provider load.
+    // attempts burn the whole window under provider load. And the lite
+    // model, not the default — the 3.8-flash vision calls still took >45 s
+    // or came back "high demand" on the evening of 6 Dec.
     expect(mockGatewayProcess).toHaveBeenCalledWith(
       expect.any(Buffer),
       "image/png",
       "staff",
       "tenant123",
       "user123",
-      { timeoutMs: 45000, maxRetries: 1 }
+      { timeoutMs: 45000, maxRetries: 1, model: "gemini-3.5-flash-lite" }
     );
   });
 

@@ -91,7 +91,16 @@ export class GeminiProvider implements AIProvider {
       throw new ProviderException("GEMINI_API_KEY is not configured");
     }
 
-    const url = `${this.config.baseUrl}/models/${this.config.model}:generateContent`;
+    // Per-call model override (OCR passes the lite model). Empty or retired
+    // names fall back to the configured default via resolveGeminiModel, so
+    // a bad override can never point a call at a retired model; every other
+    // caller omits it and keeps the default.
+    const model =
+      typeof options?.model === "string" && options.model.trim()
+        ? resolveGeminiModel(options.model)
+        : this.config.model;
+
+    const url = `${this.config.baseUrl}/models/${model}:generateContent`;
 
     const parts: any[] = [];
 
@@ -108,8 +117,11 @@ export class GeminiProvider implements AIProvider {
 
     // Gemini 3+ models reject the sampling parameters — only send temperature
     // for older models. responseMimeType / maxOutputTokens stay supported.
+    // The check runs on the effective (possibly overridden) model: the lite
+    // model is a Gemini 3.x model too, so it gets thinkingLevel low and no
+    // temperature, exactly like the default.
     const generationConfig: Record<string, any> = {};
-    if (!isGemini3OrLater(this.config.model)) {
+    if (!isGemini3OrLater(model)) {
       generationConfig.temperature = typeof options?.temperature === "number" ? options.temperature : 0.1;
     } else {
       // Gemini 3.x thinks by default (medium level) — the extra reasoning
@@ -217,6 +229,7 @@ export class GeminiProvider implements AIProvider {
           tokensUsed: data.usageMetadata?.totalTokenCount,
           promptTokens: data.usageMetadata?.promptTokenCount,
           candidates: data.candidates?.length,
+          modelUsed: model,
         };
       } catch (error: any) {
         lastError = error;
