@@ -15,6 +15,7 @@ import { useClasses } from "@/hooks/useClasses";
 import { useStudents } from "@/hooks/useStudents";
 import { useFees, useSaveFee, useDeleteFee } from "@/hooks/useFees";
 import ConfirmDeleteModal from "@/components/ui/ConfirmDeleteModal";
+import CollectFeeModal, { type CollectFeeTarget } from "@/components/fees/CollectFeeModal";
 import { isArchivableFeeRecord } from "@/lib/fees/archive";
 import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
 import { computeFeeSummary } from "@/lib/aggregations/shared-metrics";
@@ -54,6 +55,7 @@ export default function FeesPage() {
   const [success, setSuccess] = useState("");
   const [receiptModalFee, setReceiptModalFee] = useState<any | null>(null);
   const [feeToDelete, setFeeToDelete] = useState<any | null>(null);
+  const [collectTarget, setCollectTarget] = useState<CollectFeeTarget | null>(null);
 
   // 1. Fetch Live Classes
   const { data: classesData = [] } = useClasses();
@@ -622,6 +624,26 @@ export default function FeesPage() {
                               <Printer size={14} /> Receipt
                             </button>
                           )}
+                          {/* Row 13 — Collect Fee: pending (and partial) rows
+                              had no way to record a payment except the Fee
+                              Entry form's status dropdown + Save. */}
+                          {!isPaid && (
+                            <RequirePermission permissions={[PERMISSIONS.fees.create]}>
+                              <button
+                                onClick={() => setCollectTarget({
+                                  fee,
+                                  studentName,
+                                  studentClass,
+                                  studentSection,
+                                  rollNumber,
+                                })}
+                                className="text-green-700 hover:text-green-800 bg-green-50 hover:bg-green-100 px-2.5 py-1.5 rounded-lg transition flex items-center gap-1 text-xs font-bold"
+                                title="Collect fee payment"
+                              >
+                                <DollarSign size={14} /> Collect Fee
+                              </button>
+                            </RequirePermission>
+                          )}
                           {/* Archive is only offered on pending rows: a paid
                               (or partial) row is proof of money collected
                               (N33) and must never be deletable here. */}
@@ -658,6 +680,13 @@ export default function FeesPage() {
         onConfirm={handleConfirmDelete}
         onCancel={() => setFeeToDelete(null)}
         confirmLabel="Archive"
+      />
+
+      {/* Row 13 — Collect Fee modal (shared with Student 360) */}
+      <CollectFeeModal
+        target={collectTarget}
+        isOpen={!!collectTarget}
+        onClose={() => setCollectTarget(null)}
       />
 
       {/* Official Printable Fee Receipt Modal */}

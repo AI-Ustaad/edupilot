@@ -2,10 +2,11 @@
 import { useState } from "react";
 import { useStudent360, useDeleteStudent } from "@/hooks/useStudents";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Loader2, ArrowLeft, UserCircle, GraduationCap, Wallet, Activity, ClipboardCheck, Pencil, Trash2 } from "lucide-react";
+import { AlertTriangle, Loader2, ArrowLeft, UserCircle, GraduationCap, Wallet, Activity, ClipboardCheck, Pencil, Trash2, DollarSign } from "lucide-react";
 import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import EditStudentModal from "@/components/students/EditStudentModal";
+import CollectFeeModal, { type CollectFeeTarget } from "@/components/fees/CollectFeeModal";
 import { useToast } from "@/components/ToastProvider";
 import { formatFeeHistoryDate } from "@/lib/date";
 
@@ -13,6 +14,7 @@ export default function StudentProfilePage({ params }: { params: { id: string } 
   const router = useRouter();
   const { showToast } = useToast();
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
+  const [collectTarget, setCollectTarget] = useState<CollectFeeTarget | null>(null);
   const deleteMutation = useDeleteStudent();
   
   // Fetch all student data (Profile, Attendance, Fees, Marks) in one single call
@@ -173,6 +175,7 @@ export default function StudentProfilePage({ params }: { params: { id: string } 
                   <th className="p-3">Amount</th>
                   <th className="p-3">Status</th>
                   <th className="p-3">Date</th>
+                  <th className="p-3">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -187,11 +190,33 @@ export default function StudentProfilePage({ params }: { params: { id: string } 
                         </span>
                       </td>
                       <td className="p-3 text-gray-500">{formatFeeHistoryDate(f)}</td>
+                      <td className="p-3">
+                        {/* Row 13 — Collect Fee: this table was read-only;
+                            pending rows now offer the same collect flow
+                            as the /fees ledger. */}
+                        {(f.status || "").toLowerCase() !== "paid" && (
+                          <RequirePermission permissions={[PERMISSIONS.fees.create]}>
+                            <button
+                              onClick={() => setCollectTarget({
+                                fee: { ...f, studentId: student.id, feeMonth: f.feeMonth },
+                                studentName: student.fullName || student.name,
+                                studentClass: student.classGrade,
+                                studentSection: student.section,
+                                rollNumber: student.rollNumber,
+                              })}
+                              className="text-green-700 hover:text-green-800 bg-green-50 hover:bg-green-100 px-2.5 py-1.5 rounded-lg transition flex items-center gap-1 text-xs font-bold"
+                              title="Collect fee payment"
+                            >
+                              <DollarSign size={14} /> Collect
+                            </button>
+                          </RequirePermission>
+                        )}
+                      </td>
                     </tr>
                   ))
                 ) : (
                   <tr>
-                    <td colSpan={4} className="p-4 text-center text-gray-400 font-medium">No fee records found.</td>
+                    <td colSpan={5} className="p-4 text-center text-gray-400 font-medium">No fee records found.</td>
                   </tr>
                 )}
               </tbody>
@@ -200,6 +225,13 @@ export default function StudentProfilePage({ params }: { params: { id: string } 
         </div>
 
       </div>
+
+      {/* Row 13 — Collect Fee modal (shared with the /fees ledger) */}
+      <CollectFeeModal
+        target={collectTarget}
+        isOpen={!!collectTarget}
+        onClose={() => setCollectTarget(null)}
+      />
     </div>
   );
 }
