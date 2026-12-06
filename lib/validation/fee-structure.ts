@@ -113,6 +113,26 @@ export function buildFeeStructurePayload(input: {
 }
 
 /**
+ * #56 follow-up (live-verified 6 Dec 2026): save-time validation worked
+ * (a typed "-100" was rejected at Save and never persisted), but the page
+ * showed NO inline error and Save stayed enabled while the field was
+ * invalid. This per-field validator is the inline half of the same rule —
+ * it reuses parseFeeAmountInput + isPositiveFeeAmount, so the inline and
+ * save-time messages can never drift apart. Returns the same message the
+ * save path shows, or null when the value is a positive number.
+ */
+export function validateFeeAmountInput(
+  raw: unknown,
+  kind: "class" | "category",
+  label: string
+): string | null {
+  if (isPositiveFeeAmount(parseFeeAmountInput(raw))) return null;
+  return kind === "class"
+    ? `${label} fee must be greater than Rs 0.`
+    : `${label} amount must be greater than Rs 0.`;
+}
+
+/**
  * Validate the fee amounts in a fee-structure payload. Returns a clear,
  * human-readable error naming the first offending class/category, or null
  * when every amount is a positive number.
