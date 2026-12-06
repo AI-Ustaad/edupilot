@@ -56,7 +56,8 @@ export class AIGateway implements IAIGateway {
 
     // Call the AI provider — the OCR attempt budget (if given) is forwarded
     // so a slow provider call gets one long attempt instead of two aborted
-    // ones; other callers omit it and keep the provider defaults.
+    // ones; other callers omit it and keep the provider defaults. The
+    // per-call model override (if given) is forwarded the same way.
     const providerResponse = await this.provider.generateContent(
       prompt,
       systemInstruction,
@@ -65,6 +66,7 @@ export class AIGateway implements IAIGateway {
         responseMimeType: "application/json",
         timeoutMs: options?.timeoutMs,
         maxRetries: options?.maxRetries,
+        model: options?.model,
       }
     );
 
@@ -99,7 +101,10 @@ export class AIGateway implements IAIGateway {
       documentType,
       processingTimeMs,
       providerUsed: this.provider.name,
-      modelUsed: this.provider.getConfig().model,
+      // The model that actually served the call (per-call override when one
+      // was passed, otherwise the configured default) — the audit and the
+      // staff OCR telemetry record this.
+      modelUsed: providerResponse.modelUsed ?? this.provider.getConfig().model,
     };
   }
 

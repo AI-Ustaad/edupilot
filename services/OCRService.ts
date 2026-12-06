@@ -40,10 +40,21 @@ export class OCRService implements IOCRService {
   // (both OCRs failed this way on the evening of 6 Dec, after passing live
   // the same morning on the same model). A single 45 s attempt lets a
   // slow-but-successful call finish inside the 55 s client window; a fast
-  // call still returns in seconds. Nothing else changes: the model,
-  // thinking level, client abort and route cap stay as they are.
+  // call still returns in seconds.
   private readonly OCR_TIMEOUT_MS = 45000;
   private readonly OCR_MAX_RETRIES = 1;
+
+  // OCR model: the lite tier instead of the default gemini-3.8-flash. The
+  // 45 s single attempt was not enough under load — the 3.8-flash vision
+  // calls still took >45 s or came back "high demand" on the evening of
+  // 6 Dec, while text calls (Copilot) answered in ≤30 s. gemini-3.5-flash-lite
+  // is Stable/GA (21 Jul 2026, retirement Jul 2027 or later), Google's
+  // throughput tier for latency-sensitive low-complexity tasks — exactly
+  // field extraction from a document — it takes text + image + PDF, supports
+  // structured output and thinking (default level minimal), and runs on the
+  // same Gemini API with the same key, so no new credentials. Only the OCR
+  // path switches; every other caller keeps the default model.
+  private readonly OCR_MODEL = "gemini-3.5-flash-lite";
 
   validateFile(mimeType: string, fileName: string, size: number): string | null {
     const extension = getFileExtension(fileName);
@@ -117,14 +128,14 @@ export class OCRService implements IOCRService {
       }
 
       // Delegate to AI Gateway — with the OCR attempt budget (one 45 s
-      // attempt; see OCR_TIMEOUT_MS above).
+      // attempt; see OCR_TIMEOUT_MS above) and the OCR lite model.
       const result = await this.gateway.processDocument(
         processedBuffer,
         mimeType,
         documentType,
         tenantId,
         userId,
-        { timeoutMs: this.OCR_TIMEOUT_MS, maxRetries: this.OCR_MAX_RETRIES }
+        { timeoutMs: this.OCR_TIMEOUT_MS, maxRetries: this.OCR_MAX_RETRIES, model: this.OCR_MODEL }
       );
 
       const processingTimeMs = Date.now() - startTime;

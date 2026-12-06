@@ -248,6 +248,75 @@ describe("GeminiProvider per-call attempt budget (OCR timeout, 6 Dec)", () => {
   });
 });
 
+describe("GeminiProvider per-call model override (OCR lite model, 6 Dec)", () => {
+  const originalFetch = global.fetch;
+
+  const mockOkFetch = () => {
+    let capturedUrl = "";
+    let capturedBody: any = null;
+    global.fetch = jest.fn().mockImplementation(async (url: string, init: any) => {
+      capturedUrl = url;
+      capturedBody = JSON.parse(init.body);
+      return {
+        ok: true,
+        text: async () =>
+          JSON.stringify({
+            candidates: [{ content: { parts: [{ text: "{\"ok\": true}" }] } }],
+            usageMetadata: { totalTokenCount: 10 },
+          }),
+      };
+    }) as any;
+    return { getUrl: () => capturedUrl, getBody: () => capturedBody };
+  };
+
+  beforeEach(() => {
+    process.env.GEMINI_API_KEY = "test-key";
+    delete process.env.GEMINI_MODEL;
+  });
+
+  afterEach(() => {
+    global.fetch = originalFetch;
+    jest.clearAllMocks();
+  });
+
+  it("a model override calls that model and reports it as modelUsed", async () => {
+    const { getUrl, getBody } = mockOkFetch();
+    const res = await new GeminiProvider().generateContent("Extract", undefined, undefined, {
+      model: "gemini-3.5-flash-lite",
+    });
+    expect(getUrl()).toContain("models/gemini-3.5-flash-lite:generateContent");
+    expect(res.modelUsed).toBe("gemini-3.5-flash-lite");
+    // The lite model is Gemini 3.x too: thinkingLevel low, no temperature.
+    expect(getBody().generationConfig.thinkingConfig).toEqual({ thinkingLevel: "low" });
+    expect(getBody().generationConfig.temperature).toBeUndefined();
+  });
+
+  it("no override keeps the configured default model", async () => {
+    const { getUrl } = mockOkFetch();
+    const res = await new GeminiProvider().generateContent("Hello");
+    expect(getUrl()).toContain("models/gemini-3.8-flash:generateContent");
+    expect(res.modelUsed).toBe("gemini-3.8-flash");
+  });
+
+  it("a retired model override falls back to the configured default", async () => {
+    const { getUrl } = mockOkFetch();
+    const res = await new GeminiProvider().generateContent("Hello", undefined, undefined, {
+      model: "gemini-2.5-flash",
+    });
+    expect(getUrl()).toContain("models/gemini-3.8-flash:generateContent");
+    expect(res.modelUsed).toBe("gemini-3.8-flash");
+  });
+
+  it("an empty model override keeps the configured default", async () => {
+    const { getUrl } = mockOkFetch();
+    const res = await new GeminiProvider().generateContent("Hello", undefined, undefined, {
+      model: "  ",
+    });
+    expect(getUrl()).toContain("models/gemini-3.8-flash:generateContent");
+    expect(res.modelUsed).toBe("gemini-3.8-flash");
+  });
+});
+
 describe("GeminiProvider thinking level (Gemini 3+ latency, rows 20 + 59)", () => {
   const originalFetch = global.fetch;
   const originalGeminiModel = process.env.GEMINI_MODEL;
