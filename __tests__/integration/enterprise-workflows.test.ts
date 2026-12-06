@@ -40,7 +40,7 @@ jest.mock("@/lib/ai/providers/GeminiProvider", () => {
         text: JSON.stringify({ fullName: "John Doe", fatherName: "James Doe" }),
         tokensUsed: 150,
       }),
-      getConfig: jest.fn().mockReturnValue({ model: "gemini-2.5-flash" }),
+      getConfig: jest.fn().mockReturnValue({ model: "gemini-3.8-flash" }),
       isAvailable: jest.fn().mockReturnValue(true),
     })),
   };

@@ -246,7 +246,7 @@ describe("OCR Admission API", () => {
       overallConfidence: 0.85,
       humanReviewRequired: false,
       providerUsed: "gemini",
-      modelUsed: "gemini-1.5-flash",
+      modelUsed: "gemini-3.8-flash",
       processingTimeMs: 120,
     };
 

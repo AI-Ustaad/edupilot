@@ -30,6 +30,6 @@ export const serverEnv = {
 export const appEnv = {
   baseUrl: process.env.NEXT_PUBLIC_BASE_URL || "http://localhost:3000",
   geminiApiKey: process.env.GEMINI_API_KEY,
-  geminiModel: process.env.GEMINI_MODEL || "gemini-2.5-flash-lite",
+  geminiModel: process.env.GEMINI_MODEL || "gemini-3.8-flash",
   geminiBase: process.env.GEMINI_BASE || "https://generativelanguage.googleapis.com/v1beta",
 };

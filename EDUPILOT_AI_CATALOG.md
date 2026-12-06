@@ -10,7 +10,7 @@
 
 | Provider | Class | File | Model |
 |----------|-------|------|-------|
-| Gemini | GeminiProvider | lib/ai/providers/GeminiProvider.ts | gemini-2.5-flash |
+| Gemini | GeminiProvider | lib/ai/providers/GeminiProvider.ts | gemini-3.8-flash |
 
 ## AI Strategies
 
@@ -59,7 +59,7 @@
 | Setting | Value | Evidence |
 |---------|-------|----------|
 | Provider | Gemini | lib/ai/providers/GeminiProvider.ts |
-| Default Model | gemini-2.5-flash | lib/ai/providers/GeminiProvider.ts |
+| Default Model | gemini-3.8-flash | lib/ai/providers/GeminiProvider.ts |
 | API Key | GEMINI_API_KEY | Environment variable |
 | Base URL | GEMINI_BASE | Environment variable |
 | Timeout | 55000ms | lib/ai/providers/GeminiProvider.ts |

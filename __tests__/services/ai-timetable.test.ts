@@ -7,7 +7,7 @@ describe("AI TimetableService Schema Alignment (DEF-016)", () => {
 
     const mockProvider = {
       name: "gemini",
-      getConfig: () => ({ model: "gemini-2.5-flash" }),
+      getConfig: () => ({ model: "gemini-3.8-flash" }),
       isAvailable: () => true,
       generateContent: jest.fn().mockImplementation(async (prompt: string) => {
         capturedPrompt = prompt;

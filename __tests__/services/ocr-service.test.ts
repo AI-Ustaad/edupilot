@@ -28,7 +28,7 @@ const GATEWAY_OK = {
   overallConfidence: 0.9,
   humanReviewRequired: false,
   providerUsed: "gemini",
-  modelUsed: "gemini-1.5-flash",
+  modelUsed: "gemini-3.8-flash",
 };
 
 describe("OCRService", () => {

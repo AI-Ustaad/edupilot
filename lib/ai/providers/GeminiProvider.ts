@@ -4,14 +4,62 @@ import { AIProviderConfig } from "@/types/ocr";
 import { ProviderException } from "@/errors/AppError";
 import { logger } from "@/lib/logger/logger";
 
+// Current default model (Dec 2026). gemini-1.5-flash, gemini-2.0-flash and
+// gemini-2.5-flash are all retired — the Gemini API answers
+// "models/<name> is not found for API version v1beta" for them, which broke
+// both OCR endpoints (5 Dec live check). gemini-3.8-flash is the current GA
+// Flash model on v1beta (Vertex lifecycle: retirement Sep 2027 or later).
+export const GEMINI_DEFAULT_MODEL = "gemini-3.8-flash";
+
+// Model names Google has retired (Vertex AI lifecycle + Gemini API). Any of
+// these configured via GEMINI_MODEL (or left over from an old default) falls
+// back to GEMINI_DEFAULT_MODEL instead of failing at request time.
+const RETIRED_GEMINI_MODELS = new Set([
+  "gemini-1.0-pro",
+  "gemini-1.0-pro-001",
+  "gemini-1.0-pro-002",
+  "gemini-1.0-pro-vision-001",
+  "gemini-1.5-flash",
+  "gemini-1.5-flash-001",
+  "gemini-1.5-flash-002",
+  "gemini-1.5-pro",
+  "gemini-1.5-pro-001",
+  "gemini-1.5-pro-002",
+  "gemini-2.0-flash",
+  "gemini-2.0-flash-001",
+  "gemini-2.0-flash-lite",
+  "gemini-2.0-flash-lite-001",
+  "gemini-2.5-flash",
+  "gemini-2.5-flash-lite",
+  "gemini-2.5-pro",
+]);
+
+// Gemini 3 and later drop the sampling parameters (temperature / top_p /
+// top_k) — the migration guide requires removing them, so they must not be
+// sent for these models.
+export function isGemini3OrLater(model: string): boolean {
+  const match = /^gemini-(\d+)\b/.exec(model.trim());
+  return match !== null && Number(match[1]) >= 3;
+}
+
+// Resolve the configured model: empty or retired names fall back to the
+// current default; any other (current) name is honoured as-is so
+// GEMINI_MODEL keeps working as an override.
+export function resolveGeminiModel(rawModel?: string): string {
+  const candidate = (rawModel ?? "").trim();
+  if (!candidate || RETIRED_GEMINI_MODELS.has(candidate)) {
+    return GEMINI_DEFAULT_MODEL;
+  }
+  return candidate;
+}
+
 export class GeminiProvider implements AIProvider {
   public readonly name = "gemini";
 
   private readonly config: AIProviderConfig;
 
   constructor() {
-    const rawModel = (process.env.GEMINI_MODEL ?? "gemini-1.5-flash").trim();
-    const model = (!rawModel || rawModel === "gemini-2.5-flash" || rawModel.includes("2.5")) ? "gemini-1.5-flash" : rawModel;
+    const model = resolveGeminiModel(process.env.GEMINI_MODEL);
     const baseUrl = (process.env.GEMINI_BASE ?? "https://generativelanguage.googleapis.com/v1beta").trim();
     const apiKey = process.env.GEMINI_API_KEY?.trim() ?? "";
 
@@ -58,9 +106,12 @@ export class GeminiProvider implements AIProvider {
 
     parts.push({ text: prompt });
 
-    const generationConfig: Record<string, any> = {
-      temperature: typeof options?.temperature === "number" ? options.temperature : 0.1,
-    };
+    // Gemini 3+ models reject the sampling parameters — only send temperature
+    // for older models. responseMimeType / maxOutputTokens stay supported.
+    const generationConfig: Record<string, any> = {};
+    if (!isGemini3OrLater(this.config.model)) {
+      generationConfig.temperature = typeof options?.temperature === "number" ? options.temperature : 0.1;
+    }
 
     if (options?.responseMimeType) {
       generationConfig.responseMimeType = options.responseMimeType;

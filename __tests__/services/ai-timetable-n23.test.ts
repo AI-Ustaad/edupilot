@@ -3,7 +3,7 @@ import { TimetableService } from "@/services/ai/timetable.service";
 function mockProviderWith(text: string) {
   return {
     name: "gemini",
-    getConfig: () => ({ model: "gemini-2.5-flash" }),
+    getConfig: () => ({ model: "gemini-3.8-flash" }),
     isAvailable: () => true,
     generateContent: jest.fn().mockResolvedValue({ text, tokensUsed: 10 }),
   } as any;
@@ -115,7 +115,7 @@ describe("AI Timetable N23 — subject selection respected, teachers matched to 
     let capturedPrompt = "";
     const provider = {
       name: "gemini",
-      getConfig: () => ({ model: "gemini-2.5-flash" }),
+      getConfig: () => ({ model: "gemini-3.8-flash" }),
       isAvailable: () => true,
       generateContent: jest.fn().mockImplementation(async (prompt: string) => {
         capturedPrompt = prompt;
