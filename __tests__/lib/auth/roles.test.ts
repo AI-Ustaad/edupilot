@@ -28,4 +28,22 @@ describe('ROLE_PERMISSIONS', () => {
     expect(ROLE_PERMISSIONS[role]).not.toContain('settings.update');
     expect(ROLE_PERMISSIONS[role]).not.toContain('settings.manage');
   });
+
+  // Fee-ledger archive button (Dec 2026): the ledger gates its Trash2 action
+  // on PERMISSIONS.fees.manage, but no role held fees.manage, so the button
+  // never rendered for anyone — not even Super Admin — and pending rows
+  // could not be archived (same bug class as B11/syllabus above). The
+  // permission must be held by the admin role (and its aliases).
+  test.each(['admin', 'schoolAdmin', 'superAdmin', 'super_admin'])(
+    '%s can archive fee records (fees.manage)',
+    (role) => {
+      expect(ROLE_PERMISSIONS[role]).toContain('fees.manage');
+      expect(ROLE_PERMISSIONS[role]).toContain('fees.delete');
+      expect(hasAnyPermission(role, ['fees.manage'])).toBe(true);
+    }
+  );
+
+  test.each(['teacher', 'student', 'parent', 'accountant'])('%s does NOT receive fee archive permission', (role) => {
+    expect(ROLE_PERMISSIONS[role]).not.toContain('fees.manage');
+  });
 });

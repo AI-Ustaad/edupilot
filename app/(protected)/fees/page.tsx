@@ -14,6 +14,8 @@ import { useToast } from "@/components/ToastProvider";
 import { useClasses } from "@/hooks/useClasses";
 import { useStudents } from "@/hooks/useStudents";
 import { useFees, useSaveFee, useDeleteFee } from "@/hooks/useFees";
+import ConfirmDeleteModal from "@/components/ui/ConfirmDeleteModal";
+import { isArchivableFeeRecord } from "@/lib/fees/archive";
 import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
 import { computeFeeSummary } from "@/lib/aggregations/shared-metrics";
 import { compareLedgerRecords } from "@/lib/students/rollNumbers";
@@ -51,6 +53,7 @@ export default function FeesPage() {
   const [saving, setSaving] = useState(false);
   const [success, setSuccess] = useState("");
   const [receiptModalFee, setReceiptModalFee] = useState<any | null>(null);
+  const [feeToDelete, setFeeToDelete] = useState<any | null>(null);
 
   // 1. Fetch Live Classes
   const { data: classesData = [] } = useClasses();
@@ -287,10 +290,19 @@ export default function FeesPage() {
     }
   };
 
-  const handleDelete = (id: string) => {
-    if (confirm("Are you sure you want to archive this fee record?")) {
-      deleteMutation.mutate(id);
-    }
+  // Archive flow (staff-page ConfirmDeleteModal pattern): the Trash2 button
+  // only opens the modal; the record is deleted on confirm. Native
+  // confirm() is not used — it is blocked in some embedded browsers and
+  // does not match the app's delete dialogs.
+  const handleDelete = (fee: any) => {
+    setFeeToDelete(fee);
+  };
+
+  const handleConfirmDelete = () => {
+    if (!feeToDelete) return;
+    deleteMutation.mutate(feeToDelete.id, {
+      onSettled: () => setFeeToDelete(null),
+    });
   };
 
   // 🛡️ Accounting-Invariant Aggregation Logic (Zero-Preserving & Null-Aware via Single-Source computeFeeSummary)
@@ -610,16 +622,21 @@ export default function FeesPage() {
                               <Printer size={14} /> Receipt
                             </button>
                           )}
-                          <RequirePermission permissions={[PERMISSIONS.fees.manage]}>
-                            <button
-                              onClick={() => handleDelete(fee.id)}
-                              disabled={deleteMutation.isPending}
-                              className="text-red-400 hover:text-red-600 bg-red-50 p-2 rounded-lg transition disabled:opacity-50"
-                              title="Archive fee record"
-                            >
-                              {deleteMutation.isPending ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
-                            </button>
-                          </RequirePermission>
+                          {/* Archive is only offered on pending rows: a paid
+                              (or partial) row is proof of money collected
+                              (N33) and must never be deletable here. */}
+                          {isArchivableFeeRecord(fee) && (
+                            <RequirePermission permissions={[PERMISSIONS.fees.manage]}>
+                              <button
+                                onClick={() => handleDelete(fee)}
+                                disabled={deleteMutation.isPending}
+                                className="text-red-400 hover:text-red-600 bg-red-50 p-2 rounded-lg transition disabled:opacity-50"
+                                title="Archive fee record"
+                              >
+                                {deleteMutation.isPending ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
+                              </button>
+                            </RequirePermission>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -630,6 +647,18 @@ export default function FeesPage() {
           </div>
         </div>
       )}
+
+      {/* Archive Fee Record confirmation (staff-page pattern) */}
+      <ConfirmDeleteModal
+        isOpen={!!feeToDelete}
+        title="Archive Fee Record"
+        description="Are you sure you want to archive this fee record? This pending record will be removed from the ledger. This action cannot be undone."
+        itemName={feeToDelete ? `${feeToDelete.studentName || "Fee record"} — ${feeToDelete.feeMonth || selectedMonth}` : undefined}
+        isDeleting={deleteMutation.isPending}
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setFeeToDelete(null)}
+        confirmLabel="Archive"
+      />
 
       {/* Official Printable Fee Receipt Modal */}
       {receiptModalFee && (

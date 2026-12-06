@@ -48,7 +48,10 @@ export const useDeleteFee = () => {
 
   return useMutation({
     mutationFn: async (id: string) => {
-      return apiClient.delete(`/fees?id=${id}`);
+      // DELETE lives on /api/v1/fees/[id] (path param) — the old
+      // `/fees?id=` query hit route.ts, which has no DELETE handler (405),
+      // so archiving from the ledger silently failed.
+      return apiClient.delete(`/fees/${id}`);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["fees"] });
