@@ -61,6 +61,10 @@ export class SyllabusRepository extends BaseRepository<Syllabus> implements ISyl
     const wantedSubject = filters?.subject?.trim().toLowerCase() || "";
 
     return all.filter((m) => {
+      // Soft-deleted records must never surface: softDelete only flips the
+      // flag, so without this the delete button looks dead (the material
+      // stays visible even after a successful DELETE + refetch).
+      if ((m as any).deleted === true) return false;
       if (wantedClass && formatClassLabel(m.classGrade) !== wantedClass)
         return false;
       if (
