@@ -4,6 +4,11 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
     "students.view", "students.create", "students.update", "students.delete",
     "staff.view", "staff.create", "staff.update", "staff.delete",
     "fees.view", "fees.create", "fees.update", "fees.delete",
+    // Fee-ledger archive button (Dec 2026): the ledger gates its Trash2
+    // action on PERMISSIONS.fees.manage, but no role held fees.manage, so
+    // the button never rendered for anyone — not even Super Admin — and
+    // pending rows could not be archived (same bug class as B11/syllabus).
+    "fees.manage",
     "attendance.view", "attendance.create", "attendance.update", "attendance.delete", "attendance.mark",
     "classes.view", "classes.create", "classes.update", "classes.delete", "classes.manage",
     "parents.view", "parents.create", "parents.manage",
