@@ -111,6 +111,11 @@ export class GeminiProvider implements AIProvider {
     const generationConfig: Record<string, any> = {};
     if (!isGemini3OrLater(this.config.model)) {
       generationConfig.temperature = typeof options?.temperature === "number" ? options.temperature : 0.1;
+    } else {
+      // Gemini 3.x thinks by default (medium level) — the extra reasoning
+      // pushed long generations past the 15 s client timeout (rows 20 + 59,
+      // 6 Dec live check). "low" keeps real AI generation while staying fast.
+      generationConfig.thinkingConfig = { thinkingLevel: "low" };
     }
 
     if (options?.responseMimeType) {
