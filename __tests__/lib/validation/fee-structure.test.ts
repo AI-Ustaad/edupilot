@@ -24,6 +24,7 @@ import {
   parseFeeAmountInput,
   buildFeeStructurePayload,
   validateFeeStructureAmounts,
+  validateFeeAmountInput,
 } from "@/lib/validation/fee-structure";
 
 const read = (rel: string) =>
@@ -244,5 +245,54 @@ describe("v2 REGRESSION (3 Dec 2026 audit): a typed -100 must be rejected, never
     // The v1 handler that mapped "" to 0 must be gone.
     expect(source).not.toContain('if (val.trim() === "") return 0;');
     expect(source).not.toContain("parseFeeAmountInput(val, cf.amount)");
+  });
+});
+
+describe("#56 follow-up (live-verified 6 Dec 2026): inline validation", () => {
+  // Save-time validation already rejected "-100" at Save (the value was
+  // never persisted), but the field showed NO inline error and Save
+  // stayed enabled. The inline validator is the same rule, per field,
+  // so the message the user sees while typing can never drift from the
+  // message the save path shows.
+  test("validateFeeAmountInput rejects a typed -100 with the save-path message", () => {
+    expect(validateFeeAmountInput("-100", "class", "Class 1")).toBe(
+      "Class 1 fee must be greater than Rs 0."
+    );
+    expect(validateFeeAmountInput("-100", "category", "Transport Fee")).toBe(
+      "Transport Fee amount must be greater than Rs 0."
+    );
+  });
+
+  test("validateFeeAmountInput rejects zero, empty and unparseable values", () => {
+    expect(validateFeeAmountInput("0", "class", "Class 1")).toBe(
+      "Class 1 fee must be greater than Rs 0."
+    );
+    expect(validateFeeAmountInput("", "class", "Class 1")).toBe(
+      "Class 1 fee must be greater than Rs 0."
+    );
+    expect(validateFeeAmountInput("abc", "class", "Class 1")).toBe(
+      "Class 1 fee must be greater than Rs 0."
+    );
+  });
+
+  test("validateFeeAmountInput passes a positive amount (string or number)", () => {
+    expect(validateFeeAmountInput("5000", "class", "Class 1")).toBeNull();
+    expect(validateFeeAmountInput(5000, "class", "Class 1")).toBeNull();
+    expect(validateFeeAmountInput("0.5", "category", "Transport Fee")).toBeNull();
+  });
+
+  it("the page shows the inline error and disables Save while a field is invalid", () => {
+    const source = read("app/(protected)/fees/structure/page.tsx");
+    expect(source).toContain("validateFeeAmountInput");
+    expect(source).toContain("fieldErrors");
+    // The error renders under the field and the input gets a red border.
+    expect(source).toContain("text-red-600");
+    expect(source).toContain("border-red-400");
+    expect(source).toContain("aria-invalid");
+    // Save is disabled while any field error exists — not only while
+    // saving/loading.
+    expect(source).toContain("disabled={saving || loading || hasFieldErrors}");
+    // The save-time backstop is still there.
+    expect(source).toContain("buildFeeStructurePayload");
   });
 });

@@ -1,10 +1,10 @@
 "use client";
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
 import apiClient from "@/lib/api/client";
 import { extractErrorMessage } from "@/lib/api/errorMessage";
-import { buildFeeStructurePayload } from "@/lib/validation/fee-structure";
+import { buildFeeStructurePayload, validateFeeAmountInput } from "@/lib/validation/fee-structure";
 import {
   Sliders, ArrowLeft, Save, Loader2, CheckCircle,
   DollarSign, Shield, Layers, Tag, Percent, RefreshCw,
@@ -68,6 +68,29 @@ export default function FeeStructurePage() {
     { name: "Need-Based Scholarship", percentage: 50, type: "percentage" },
     { name: "Staff Ward Discount", percentage: 100, type: "percentage" },
   ]);
+
+  // #56 follow-up (live-verified 6 Dec 2026): save-time validation
+  // already rejected a typed "-100" at Save, but the field showed NO
+  // inline error and Save stayed enabled. These errors are DERIVED from
+  // the typed strings (not stored state), so they appear on the keystroke
+  // that makes a field invalid, stay visible on blur, clear the moment
+  // the field is valid again, and also cover values loaded from the
+  // server. Save is disabled while any error exists (see the button
+  // below); handleSave's buildFeeStructurePayload check stays as the
+  // backstop.
+  const fieldErrors = useMemo(() => {
+    const errors: Record<string, string> = {};
+    for (const cf of classFees) {
+      const err = validateFeeAmountInput(cf.amount, "class", cf.classGrade);
+      if (err) errors[`class:${cf.classGrade}`] = err;
+    }
+    categories.forEach((cat, idx) => {
+      const err = validateFeeAmountInput(cat.amount, "category", cat.name);
+      if (err) errors[`cat:${idx}`] = err;
+    });
+    return errors;
+  }, [classFees, categories]);
+  const hasFieldErrors = Object.keys(fieldErrors).length > 0;
 
   useEffect(() => {
     async function loadStructure() {
@@ -210,7 +233,7 @@ export default function FeeStructurePage() {
           <RequirePermission permissions={[PERMISSIONS.fees.create]}>
             <button
               onClick={handleSave}
-              disabled={saving || loading}
+              disabled={saving || loading || hasFieldErrors}
               className="bg-green-600 hover:bg-green-700 text-white px-5 py-2.5 rounded-xl font-bold flex items-center gap-2 shadow-md disabled:opacity-50 transition"
             >
               {saving ? <Loader2 className="animate-spin" size={18} /> : <Save size={18} />}
@@ -272,9 +295,15 @@ export default function FeeStructurePage() {
                       inputMode="decimal"
                       value={cf.amount}
                       onChange={(e) => handleClassFeeChange(cf.classGrade, e.target.value)}
-                      className="w-full border border-gray-300 rounded-lg px-3 py-1.5 font-black text-gray-900 bg-white text-right focus:outline-blue-500"
+                      aria-invalid={Boolean(fieldErrors[`class:${cf.classGrade}`])}
+                      className={`w-full border rounded-lg px-3 py-1.5 font-black text-gray-900 bg-white text-right ${fieldErrors[`class:${cf.classGrade}`] ? "border-red-400 focus:outline-red-500" : "border-gray-300 focus:outline-blue-500"}`}
                     />
                   </div>
+                  {fieldErrors[`class:${cf.classGrade}`] && (
+                    <span className="text-[11px] text-red-600 font-bold mt-1 block text-right">
+                      {fieldErrors[`class:${cf.classGrade}`]}
+                    </span>
+                  )}
                   <span className="text-[10px] text-gray-400 mt-1 block text-right">/ student / month</span>
                 </div>
               ))}
@@ -308,9 +337,15 @@ export default function FeeStructurePage() {
                       inputMode="decimal"
                       value={cat.amount}
                       onChange={(e) => handleCategoryAmountChange(idx, e.target.value)}
-                      className="w-full border border-gray-300 rounded-lg px-3 py-1.5 font-black text-gray-900 bg-white text-right focus:outline-green-500"
+                      aria-invalid={Boolean(fieldErrors[`cat:${idx}`])}
+                      className={`w-full border rounded-lg px-3 py-1.5 font-black text-gray-900 bg-white text-right ${fieldErrors[`cat:${idx}`] ? "border-red-400 focus:outline-red-500" : "border-gray-300 focus:outline-green-500"}`}
                     />
                   </div>
+                  {fieldErrors[`cat:${idx}`] && (
+                    <span className="text-[11px] text-red-600 font-bold mt-1 block text-right">
+                      {fieldErrors[`cat:${idx}`]}
+                    </span>
+                  )}
                   <span className="text-[10px] text-gray-400 block text-right">Type: {cat.feeType}</span>
                 </div>
               ))}
