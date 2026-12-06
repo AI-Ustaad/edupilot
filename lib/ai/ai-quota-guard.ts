@@ -302,7 +302,9 @@ export async function recordAiTelemetry(entry: AiTelemetryEntry): Promise<void> 
       success,
       error = null,
       provider = "gemini",
-      model = "gemini-1.5-flash",
+      // Telemetry label only — keep in sync with GEMINI_DEFAULT_MODEL in
+      // lib/ai/providers/GeminiProvider.ts (retired 1.5-flash broke OCR, 5 Dec).
+      model = "gemini-3.8-flash",
     } = entry;
 
     const computedTotalTokens = typeof totalTokens === "number" ? totalTokens : promptTokens + completionTokens;

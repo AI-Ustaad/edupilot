@@ -14,7 +14,7 @@
 | Property | Value | Evidence |
 | --- | --- | --- |
 | Provider | Google Gemini | EDUPILOT_AI_CATALOG.md |
-| Model | gemini-2.5-flash | lib/ai/providers/GeminiProvider.ts |
+| Model | gemini-3.8-flash | lib/ai/providers/GeminiProvider.ts |
 | Fallback | None | Missing |
 
 

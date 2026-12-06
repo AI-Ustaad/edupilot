@@ -276,7 +276,7 @@ describe("Phase 8: AI Rate-Limiting & Tenant Quota Protection", () => {
         latencyMs: 340,
         success: true,
         provider: "gemini",
-        model: "gemini-1.5-flash",
+        model: "gemini-3.8-flash",
       });
 
       expect(mockAiUsageDocs.length).toBe(1);

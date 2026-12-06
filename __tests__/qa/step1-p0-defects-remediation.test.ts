@@ -184,7 +184,7 @@ describe("Phase 1 P0 Core CRUD & Remediation QA Suite (R1, W2, N2, N21)", () => 
       const { ExamService } = await import("@/services/ai/exam.service");
       const mockProvider: any = {
         name: "gemini",
-        getConfig: () => ({ model: "gemini-1.5-flash" }),
+        getConfig: () => ({ model: "gemini-3.8-flash" }),
         generateContent: jest.fn().mockRejectedValue(new Error("Timeout / Provider error")),
       };
       const examService = new ExamService(mockProvider);
@@ -203,11 +203,11 @@ describe("Phase 1 P0 Core CRUD & Remediation QA Suite (R1, W2, N2, N21)", () => 
       expect(result.longAnswer.question).toContain("Fractions");
     });
 
-    it("GeminiProvider should configure gemini-1.5-flash with 25s timeout", async () => {
+    it("GeminiProvider should configure gemini-3.8-flash with 25s timeout", async () => {
       const { GeminiProvider } = await import("@/lib/ai/providers/GeminiProvider");
       const provider = new GeminiProvider();
       const cfg = provider.getConfig();
-      expect(cfg.model).toBe("gemini-1.5-flash");
+      expect(cfg.model).toBe("gemini-3.8-flash");
       expect(cfg.timeout).toBe(25000);
     });
   });

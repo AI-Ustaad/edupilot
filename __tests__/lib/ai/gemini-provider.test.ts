@@ -1,22 +1,28 @@
-import { GeminiProvider } from "@/lib/ai/providers/GeminiProvider";
+import { GeminiProvider, GEMINI_DEFAULT_MODEL, isGemini3OrLater, resolveGeminiModel } from "@/lib/ai/providers/GeminiProvider";
 import { ExamService } from "@/services/ai/exam.service";
 import { TimetableService } from "@/services/ai/timetable.service";
 
 describe("GeminiProvider Response Mode and Temperature Config", () => {
   const originalFetch = global.fetch;
+  const originalGeminiModel = process.env.GEMINI_MODEL;
 
   beforeEach(() => {
     process.env.GEMINI_API_KEY = "test-api-key";
+    delete process.env.GEMINI_MODEL;
   });
 
   afterEach(() => {
     global.fetch = originalFetch;
+    if (originalGeminiModel === undefined) delete process.env.GEMINI_MODEL;
+    else process.env.GEMINI_MODEL = originalGeminiModel;
   });
 
   it("defaults to natural language mode without responseMimeType when no option is provided", async () => {
     let capturedBody: any = null;
+    let capturedUrl = "";
 
     global.fetch = jest.fn().mockImplementation(async (url: string, init: any) => {
+      capturedUrl = url;
       capturedBody = JSON.parse(init.body);
       return {
         ok: true,
@@ -33,9 +39,13 @@ describe("GeminiProvider Response Mode and Temperature Config", () => {
 
     expect(res.text).toBe("Natural language response");
     expect(capturedBody).toBeDefined();
+    // Default model is the current GA Flash model — the retired 1.5-flash
+    // broke both OCR endpoints (5 Dec live check: model not found on v1beta).
+    expect(capturedUrl).toContain("models/gemini-3.8-flash:generateContent");
     // CRITICAL: responseMimeType MUST NOT be application/json by default
     expect(capturedBody.generationConfig.responseMimeType).toBeUndefined();
-    expect(capturedBody.generationConfig.temperature).toBe(0.1);
+    // Gemini 3+ models reject the sampling parameters — temperature is omitted.
+    expect(capturedBody.generationConfig.temperature).toBeUndefined();
   });
 
   it("passes responseMimeType application/json when explicitly requested by structured callers", async () => {
@@ -64,13 +74,15 @@ describe("GeminiProvider Response Mode and Temperature Config", () => {
     expect(res.text).toBe("{\"result\": true}");
     expect(capturedBody).toBeDefined();
     expect(capturedBody.generationConfig.responseMimeType).toBe("application/json");
-    expect(capturedBody.generationConfig.temperature).toBe(0.2);
+    // An explicitly passed temperature is dropped for Gemini 3+ models
+    // (migration rule: sampling parameters are removed for Gemini 3+).
+    expect(capturedBody.generationConfig.temperature).toBeUndefined();
   });
 
   it("ExamService invokes provider with application/json mode", async () => {
     const mockProvider = {
       name: "gemini",
-      getConfig: () => ({ model: "gemini-2.5-flash" }),
+      getConfig: () => ({ model: "gemini-3.8-flash" }),
       isAvailable: () => true,
       generateContent: jest.fn().mockResolvedValue({
         text: JSON.stringify({
@@ -96,5 +108,50 @@ describe("GeminiProvider Response Mode and Temperature Config", () => {
       undefined,
       { responseMimeType: "application/json" }
     );
+  });
+});
+
+describe("GeminiProvider model selection (retired-model guard)", () => {
+  const originalGeminiModel = process.env.GEMINI_MODEL;
+
+  beforeEach(() => {
+    process.env.GEMINI_API_KEY = "test-api-key";
+    delete process.env.GEMINI_MODEL;
+  });
+
+  afterEach(() => {
+    if (originalGeminiModel === undefined) delete process.env.GEMINI_MODEL;
+    else process.env.GEMINI_MODEL = originalGeminiModel;
+  });
+
+  it("defaults to the current GA Flash model when GEMINI_MODEL is unset", () => {
+    delete process.env.GEMINI_MODEL;
+    expect(GEMINI_DEFAULT_MODEL).toBe("gemini-3.8-flash");
+    expect(new GeminiProvider().getConfig().model).toBe("gemini-3.8-flash");
+  });
+
+  it.each(["gemini-1.5-flash", "gemini-1.5-flash-001", "gemini-2.0-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"])(
+    "falls back to the default for retired model %s (never the retired name)",
+    (retired) => {
+      expect(resolveGeminiModel(retired)).toBe("gemini-3.8-flash");
+      process.env.GEMINI_MODEL = retired;
+      expect(new GeminiProvider().getConfig().model).toBe("gemini-3.8-flash");
+    }
+  );
+
+  it.each(["gemini-3.8-flash", "gemini-3.5-flash-lite"])(
+    "honours a current model %s from GEMINI_MODEL",
+    (current) => {
+      expect(resolveGeminiModel(current)).toBe(current);
+      process.env.GEMINI_MODEL = current;
+      expect(new GeminiProvider().getConfig().model).toBe(current);
+    }
+  );
+
+  it("isGemini3OrLater detects the Gemini 3+ boundary", () => {
+    expect(isGemini3OrLater("gemini-3.8-flash")).toBe(true);
+    expect(isGemini3OrLater("gemini-3.5-flash-lite")).toBe(true);
+    expect(isGemini3OrLater("gemini-2.5-flash")).toBe(false);
+    expect(isGemini3OrLater("gemini-1.5-flash")).toBe(false);
   });
 });
