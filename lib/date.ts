@@ -32,16 +32,24 @@ export function today(): string {
 /**
  * Fee History date (Student 360): FeeEntity has no `date` field — the
  * payment date lives in `paidAt` (flat or financial.paidAt), with
- * `createdAt` as the fallback (same resolution as the Fees ledger).
- * Returns "22 Nov 2026" (en-GB) or "N/A" when no parseable date exists.
+ * `createdAt` as the fallback for PAID rows only (same resolution as the
+ * Fees ledger). A pending/unpaid row has no payment date, so it shows
+ * "N/A" — never the record-creation date, which would read as a payment
+ * date. Returns "22 Nov 2026" (en-GB) or "N/A" when no date applies.
  */
 export function formatFeeHistoryDate(f: {
   paidAt?: string | Date | null;
-  financial?: { paidAt?: string | Date | null };
+  financial?: { paidAt?: string | Date | null; amountPaid?: number | null; status?: string | null };
   createdAt?: string | Date | null;
   metadata?: { createdAt?: string | Date | null };
+  status?: string | null;
+  amountPaid?: number | null;
 }): string {
-  const raw = f.paidAt || f.financial?.paidAt || f.createdAt || f.metadata?.createdAt || "";
+  const paymentDate = f.paidAt || f.financial?.paidAt || "";
+  const collected = Number(f.amountPaid ?? f.financial?.amountPaid ?? 0);
+  const status = (f.status || f.financial?.status || "").toLowerCase();
+  const isPaid = status === "paid" || collected > 0 || !!paymentDate;
+  const raw = paymentDate || (isPaid ? f.createdAt || f.metadata?.createdAt || "" : "");
   if (!raw) return "N/A";
   const d = new Date(raw);
   return Number.isNaN(d.getTime())
