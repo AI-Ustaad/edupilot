@@ -12,19 +12,27 @@ export default function SuperAdminAnalytics() {
   const [selectedTenant, setSelectedTenant] = useState("");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const [selectedMonth, setSelectedMonth] = useState("");
 
   // 1. Fetch Tenants List
   const { data: tenants = [], isLoading: tenantsLoading } = useTenants();
 
   // 2. Fetch Analytics Data based on selected Tenant & Dates
-  const { data: analyticsData = {}, isLoading: dataLoading } = useAnalytics(selectedTenant, startDate, endDate);
+  const { data: analyticsData = {}, isLoading: dataLoading } = useAnalytics(selectedTenant, startDate, endDate, selectedMonth);
   const exportMutation = useExportCSV();
   
   const trend = analyticsData.trend || [];
   const totalStudents = analyticsData.totalStudents || 0;
   const totalStaff = analyticsData.totalStaff || 0;
-  const totalRevenue = analyticsData.totalRevenue || 0;
   const activeUsers = analyticsData.activeUsers || 0;
+  // B28 follow-up — labelled, month-scoped fee figures (same as the
+  // admin page). No fabricated fallbacks: with no fee data the figures
+  // are honestly 0.
+  const feeMonth = analyticsData.feeMonth || "";
+  const feeMonths: string[] = Array.isArray(analyticsData.feeMonths) ? analyticsData.feeMonths : [];
+  const feesCollected = analyticsData.feesCollected ?? analyticsData.totalRevenue ?? 0;
+  const feesPending = analyticsData.feesPending ?? 0;
+  const feeRecords = analyticsData.feeRecords ?? 0;
 
   const handleExport = () => {
     exportMutation.mutate({ 
@@ -70,6 +78,14 @@ export default function SuperAdminAnalytics() {
           <button onClick={handleExport} disabled={exportMutation.isPending} className="w-full md:w-auto bg-green-600 hover:bg-green-700 text-white px-6 py-3 rounded-xl flex items-center justify-center gap-2 font-bold disabled:opacity-50 transition">
             <Download size={18} /> {exportMutation.isPending ? "Exporting..." : "Export CSV"}
           </button>
+          {selectedTenant && feeMonths.length > 0 && (
+            <div className="w-full md:w-auto">
+              <label className="block text-xs font-bold text-gray-500 uppercase tracking-wider mb-2">Fee Month</label>
+              <select value={selectedMonth || feeMonth} onChange={(e) => setSelectedMonth(e.target.value)} className="w-full border border-gray-300 bg-gray-50 rounded-xl p-3 outline-none focus:ring-2 focus:ring-blue-500">
+                {feeMonths.map((m: string) => <option key={m} value={m}>{m}</option>)}
+              </select>
+            </div>
+          )}
         </div>
 
         {/* Key Metrics */}
@@ -83,8 +99,16 @@ export default function SuperAdminAnalytics() {
             <p className="text-3xl font-black text-gray-900 mt-2">{totalStaff}</p>
           </div>
           <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
-            <p className="text-gray-500 font-bold text-xs uppercase tracking-wider">Total Revenue</p>
-            <p className="text-3xl font-black text-green-600 mt-2">Rs {totalRevenue.toLocaleString()}</p>
+            <p className="text-gray-500 font-bold text-xs uppercase tracking-wider">Fees Collected{feeMonth ? ` — ${feeMonth}` : ""}</p>
+            <p className="text-3xl font-black text-green-600 mt-2">Rs {feesCollected.toLocaleString()}</p>
+          </div>
+          <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+            <p className="text-gray-500 font-bold text-xs uppercase tracking-wider">Fees Pending{feeMonth ? ` — ${feeMonth}` : ""}</p>
+            <p className="text-3xl font-black text-amber-600 mt-2">Rs {feesPending.toLocaleString()}</p>
+          </div>
+          <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
+            <p className="text-gray-500 font-bold text-xs uppercase tracking-wider">Fee Records{feeMonth ? ` — ${feeMonth}` : ""}</p>
+            <p className="text-3xl font-black text-gray-900 mt-2">{feeRecords}</p>
           </div>
           <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
             <p className="text-gray-500 font-bold text-xs uppercase tracking-wider">Active Users (30d)</p>
@@ -95,7 +119,7 @@ export default function SuperAdminAnalytics() {
         {/* Charts */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
-            <h3 className="font-bold text-gray-900 mb-6">Revenue Trend</h3>
+            <h3 className="font-bold text-gray-900 mb-6">Revenue Trend{feeMonth && feeMonth !== "All schools" ? ` — ${feeMonth}` : ""}</h3>
             <ResponsiveContainer width="100%" height={300}>
               <LineChart data={trend}>
                 <XAxis dataKey="date" stroke="#94a3b8" fontSize={12} tickLine={false} axisLine={false} />

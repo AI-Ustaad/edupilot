@@ -11,7 +11,11 @@ export const GET = withErrorHandler(
     withTenant(
       withPermission(PERMISSIONS.analytics.view)(async (req: Request, { tenantId }: TenantContext) => {
         const service = new AnalyticsService();
-        const data = await service.getTenantAnalytics(tenantId);
+        // B28 follow-up: optional ?month= ("November 2026") scopes the
+        // fee figures and the trend to that fee month; without it the
+        // service defaults to the latest month with a collection.
+        const month = new URL(req.url).searchParams.get("month") || undefined;
+        const data = await service.getTenantAnalytics(tenantId, month);
         return createSuccessResponse(data);
       })
     )

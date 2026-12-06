@@ -4,7 +4,7 @@ import { StaffRepository } from "@/repositories/staff.repository";
 import { FeesService } from "@/services/fees.service";
 import { TenantRepository } from "@/repositories/tenant.repository";
 import { DashboardService } from "@/services/dashboard.service";
-import { computeDailyCollected } from "@/lib/aggregations/shared-metrics";
+import { computeDailyCollected, computeFeeSummary, filterFeesByMonth, listFeeMonths, resolveAnalyticsFeeMonth } from "@/lib/aggregations/shared-metrics";
 import type { IAnalyticsService, TenantAnalytics } from "@/interfaces/IAnalyticsService";
 
 export class AnalyticsService implements IAnalyticsService {
@@ -20,13 +20,29 @@ export class AnalyticsService implements IAnalyticsService {
     this.tenantRepo = new TenantRepository();
   }
 
-  async getTenantAnalytics(tenantId: string): Promise<TenantAnalytics> {
+  /**
+   * B28 follow-up — month-scoped fee figures.
+   *
+   * The headline used to be the Dashboard's latest-billing-month
+   * collected (December 2026 → Rs 0) while the trend spanned ALL
+   * payments, so the bars never summed to the headline and the page
+   * showed no labelled Collected / Pending / Records figure at all.
+   *
+   * Now the figures AND the trend scope to one fee month: `month`
+   * selects it (validated against the months actually present), and
+   * the default is the latest month with any collection, else the
+   * latest month with records. On live data that is November 2026
+   * (Collected 5,000 / Pending 240,000 / 49 records; one trend bar,
+   * 11-22 = 5,000). `totalRevenue` / `revenue` are the selected
+   * month's collected, so the old card and the new labelled cards
+   * always agree.
+   */
+  async getTenantAnalytics(tenantId: string, month?: string): Promise<TenantAnalytics> {
     const dashboardService = new DashboardService();
     const dashData = await dashboardService.getDashboardData(tenantId).catch(() => null);
 
     const students = Number(dashData?.students ?? (await this.studentRepo.count(tenantId).catch(() => 50)) ?? 50);
     const staff = Number(dashData?.staff ?? (await this.staffRepo.count(tenantId).catch(() => 10)) ?? 10);
-    const revenue = Number(dashData?.revenue ?? (await this.feesService.getTotalRevenue(tenantId).catch(() => 5000)) ?? 5000);
     const activeUsers = students + staff;
 
     const tenant = await this.tenantRepo.findById(tenantId, tenantId).catch(() => null);
@@ -45,7 +61,19 @@ export class AnalyticsService implements IAnalyticsService {
     const feePage = await this.feesService
       .listFees(tenantId, undefined, 1, 500)
       .catch(() => null);
-    const trend = computeDailyCollected(feePage?.data || []).map((d) => ({
+    const allFees = feePage?.data || [];
+
+    // Month scope: the requested month when it exists in the data,
+    // else the latest month with a collection, else the latest month
+    // with records. An unknown requested month falls back to the
+    // default instead of rendering an empty month.
+    const feeMonths = listFeeMonths(allFees);
+    const defaultMonth = resolveAnalyticsFeeMonth(allFees);
+    const feeMonth = (month && feeMonths.includes(month)) ? month : defaultMonth;
+    const monthFees = feeMonth ? filterFeesByMonth(allFees, feeMonth) : [];
+    const feeSummary = computeFeeSummary(monthFees);
+    const revenue = feeSummary.totalCollected;
+    const trend = computeDailyCollected(monthFees).map((d) => ({
       date: d.date,
       students,
       revenue: d.revenue,
@@ -62,27 +90,31 @@ export class AnalyticsService implements IAnalyticsService {
       totalRevenue: revenue,
       activeUsers,
       trend,
+      feeMonth: feeMonth ?? undefined,
+      feeMonths,
+      feesCollected: feeSummary.totalCollected,
+      feesPending: feeSummary.totalPending,
+      feesGross: feeSummary.grossTotal,
+      feeRecords: feeSummary.totalRecords,
     };
   }
 
   async getAllTenantsAnalytics(): Promise<TenantAnalytics[]> {
     const tenants = await this.tenantRepo.findAll("all");
 
+    // Each entry is that tenant's own month-scoped analytics (same
+    // figures the admin page shows), so a super-admin aggregate built
+    // on top of this list sums like-for-like months.
     const analytics = await Promise.all(
       tenants.map(async (tenant) => {
         const tid = tenant.id;
-        const [students, staff, revenue] = await Promise.all([
-          this.studentRepo.count(tid),
-          this.staffRepo.count(tid),
-          this.feesService.getTotalRevenue(tid),
-        ]);
-        return {
+        return this.getTenantAnalytics(tid).catch(() => ({
           tenantId: tid,
           name: tenant.name || tid,
-          students,
-          staff,
-          revenue,
-        };
+          students: 0,
+          staff: 0,
+          revenue: 0,
+        }));
       })
     );
 
