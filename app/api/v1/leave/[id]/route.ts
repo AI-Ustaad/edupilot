@@ -31,7 +31,7 @@ export const PUT = withErrorHandler(
 
           const normalizedStatus = String(status).toLowerCase().trim();
           const leaveService = new LeaveService();
-          await leaveService.updateStatus(
+          const adjustments = await leaveService.updateStatus(
             leaveId,
             {
               status: normalizedStatus,
@@ -42,7 +42,10 @@ export const PUT = withErrorHandler(
             context?.user?.uid
           );
 
-          return createSuccessResponse({ id: leaveId, status: normalizedStatus }, { message: "Leave status updated successfully" });
+          return createSuccessResponse(
+            { id: leaveId, status: normalizedStatus, adjustments },
+            { message: "Leave status updated successfully" }
+          );
         }
       )
     )

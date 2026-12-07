@@ -2,18 +2,28 @@
 import { LeaveRepository } from "@/repositories/leave.repository";
 import { StaffRepository } from "@/repositories/staff.repository";
 import { AuditService } from "./AuditService";
+import { AdjustmentService } from "./adjustment.service";
+import { logger } from "@/lib/logger/logger";
 import type { ILeaveRepository } from "@/interfaces/ILeaveRepository";
 import type { LeaveRequest } from "@/repositories/leave.repository";
+import type { IAdjustmentService } from "@/interfaces/IAdjustmentService";
 
 export class LeaveService {
   private leaveRepo: ILeaveRepository;
   private staffRepo: StaffRepository;
   private audit: AuditService;
+  private adjustments: IAdjustmentService;
 
-  constructor(leaveRepo?: ILeaveRepository, staffRepo?: StaffRepository, audit?: AuditService) {
+  constructor(
+    leaveRepo?: ILeaveRepository,
+    staffRepo?: StaffRepository,
+    audit?: AuditService,
+    adjustments?: IAdjustmentService
+  ) {
     this.leaveRepo = leaveRepo ?? new LeaveRepository();
     this.staffRepo = staffRepo ?? new StaffRepository();
     this.audit = audit ?? new AuditService();
+    this.adjustments = adjustments ?? new AdjustmentService();
   }
 
   async findAllByTenant(tenantId: string): Promise<(LeaveRequest & { id: string })[]> {
@@ -62,19 +72,64 @@ export class LeaveService {
     return id;
   }
 
-  async updateStatus(id: string, data: Partial<LeaveRequest>, tenantId: string, userId?: string): Promise<void> {
+  // Returns the auto-assignment summary when the new status is "approved"
+  // (null otherwise). The engine runs after the status write so an approval
+  // never fails outright when auto-assignment hits a snag — the failure is
+  // logged and reported in the summary, and the admin can re-run it from the
+  // Adjustments page (the engine is idempotent per slot).
+  async updateStatus(
+    id: string,
+    data: Partial<LeaveRequest>,
+    tenantId: string,
+    userId?: string
+  ): Promise<import("@/types/adjustment").AdjustmentRunSummary | null> {
     await this.leaveRepo.updateStatus(id, data, tenantId);
+    let adjustments: import("@/types/adjustment").AdjustmentRunSummary | null = null;
+    if (String(data.status || "").toLowerCase() === "approved") {
+      try {
+        adjustments = await this.adjustments.autoAssignForLeave(id, tenantId, userId);
+      } catch (err: any) {
+        logger.error("[LeaveService] Auto-assignment failed for leave " + id, {
+          metadata: { error: err?.message || String(err) },
+        });
+        adjustments = {
+          leaveId: id,
+          assigned: 0,
+          uncovered: [],
+          debtAccrued: 0,
+          debtRepaid: 0,
+          error: err?.message || "Auto-assignment failed",
+        };
+      }
+    }
     await this.audit.log({
       action: data.status === "approved" ? "leave.approved" : (data.status === "rejected" ? "leave.rejected" : "leave.updated"),
       userId: userId || "system",
       tenantId,
       entityId: id,
       entityType: "leave",
-      metadata: { status: data.status },
+      metadata: {
+        status: data.status,
+        ...(adjustments
+          ? { adjustmentsAssigned: adjustments.assigned, adjustmentsUncovered: adjustments.uncovered.length }
+          : {}),
+        ...(adjustments?.error ? { adjustmentsError: adjustments.error } : {}),
+      },
     });
+    return adjustments;
   }
 
   async deleteLeave(id: string, tenantId: string, userId?: string): Promise<void> {
+    // Cancel this leave's adjustment assignments first and reverse the debt
+    // they created, so a deleted leave leaves no phantom coverage or debt.
+    // A cancellation failure must never block the delete itself.
+    try {
+      await this.adjustments.cancelAssignmentsForLeave(id, tenantId, userId);
+    } catch (err: any) {
+      logger.error("[LeaveService] Adjustment cancellation failed for leave " + id, {
+        metadata: { error: err?.message || String(err) },
+      });
+    }
     await this.leaveRepo.delete(id, tenantId);
     await this.audit.log({
       action: "leave.deleted",

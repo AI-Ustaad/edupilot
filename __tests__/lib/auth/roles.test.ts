@@ -81,4 +81,22 @@ describe('ROLE_PERMISSIONS', () => {
   test.each(['student', 'parent', 'accountant'])('%s does NOT receive behavior delete permission', (role) => {
     expect(ROLE_PERMISSIONS[role]).not.toContain('behavior.delete');
   });
+
+  // Adjustment Periods (Dec 2026): the Adjustments page and its API routes
+  // gate on adjustments.view / adjustments.manage. Admin (and its aliases)
+  // must hold them, or the feature 403s for everyone (same bug class as
+  // B11/syllabus and parents.delete).
+  test.each(['admin', 'schoolAdmin', 'superAdmin', 'super_admin'])(
+    '%s can view and manage adjustment periods (adjustments.view / adjustments.manage)',
+    (role) => {
+      expect(ROLE_PERMISSIONS[role]).toContain('adjustments.view');
+      expect(ROLE_PERMISSIONS[role]).toContain('adjustments.manage');
+      expect(hasAnyPermission(role, ['adjustments.view'])).toBe(true);
+    }
+  );
+
+  test.each(['teacher', 'student', 'parent', 'accountant'])('%s does NOT receive adjustment permissions', (role) => {
+    expect(ROLE_PERMISSIONS[role]).not.toContain('adjustments.view');
+    expect(ROLE_PERMISSIONS[role]).not.toContain('adjustments.manage');
+  });
 });

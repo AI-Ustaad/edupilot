@@ -50,6 +50,7 @@ const BASE_PERMISSIONS = {
   classes: makeActions("classes"),
   timetable: makeActions("timetable"),
   leaves: makeActions("leaves"),
+  adjustments: makeActions("adjustments"),
   behavior: makeActions("behavior"),
   skills: makeActions("skills"),
 
