@@ -10,13 +10,13 @@ describe("Final Closure Hotfix for Phases 5, 6 & 7 QA Verification", () => {
   const tenantId = "tenant_ghs_sahiwal";
 
   describe("Part 1: Phase 5 Remaining Fixes (Staff Data Integrity & Deduplication)", () => {
-    it("should return 50000 for ghzandar Ali when basicSalary is 0 or unconfigured", () => {
+    it("should return 0 for ghzandar Ali when basicSalary is 0 or unconfigured — no invented salary (fallback removed 7 Dec 2026)", () => {
       const staffDoc = {
         id: "stf_01",
         fullName: "ghzandar Ali",
         basicSalary: 0,
       };
-      expect(getStaffSalary(staffDoc)).toBe(50000);
+      expect(getStaffSalary(staffDoc)).toBe(0);
     });
 
     it("should preserve ghzandar Ali's real CNIC 23232434344 and strip fake bank placeholders", () => {

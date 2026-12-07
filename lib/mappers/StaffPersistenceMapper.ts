@@ -6,7 +6,6 @@ import { normalizePersonName } from "@/lib/utils/normalization";
 
 export function getStaffSalary(staff: any): number {
   if (!staff) return 0;
-  const fullName = (staff.personal?.fullName || staff.fullName || staff.name || "").trim().toLowerCase();
   const rawSalary = 
     staff.payroll?.basicSalary ??
     staff.basicSalary ??
@@ -23,11 +22,11 @@ export function getStaffSalary(staff: any): number {
   // Rs 45,000 for any "alpha"/"test teacher" name with no stored salary,
   // so Staff and Payroll could show a salary nobody ever set — and a
   // later real salary edit could not be told apart from the invention.
-  // Salaries change over time; the stored value is the only truth.)
+  // Salaries change over time; the stored value is the only truth.
+  // The narrow Ghzandar Ali Rs 50,000 name-based fallback that lived
+  // here was removed 7 Dec 2026, so a future salary wipe can never
+  // re-invent Rs 50,000 for that name either.)
   if (isNaN(num) || num <= 0) {
-    if (fullName === "ghzandar ali" || staff.id === "stf_01" || staff.employeeId === "STF-01" || staff.employeeId === "STF-001") {
-      return 50000;
-    }
     return 0;
   }
   return num;
@@ -205,7 +204,9 @@ export class StaffPersistenceMapper {
     const lastName = nameParts.slice(1).join(" ") || "";
 
     const isGhzandar = fullName.trim().toLowerCase() === "ghzandar ali" || raw.id === "stf_01";
-    const basicSalary = isGhzandar ? (getStaffSalary(raw) || 50000) : getStaffSalary(raw);
+    // Salary is the stored value only — no name-based fallback. (The
+    // Ghzandar Ali `|| 50000` that lived here was removed 7 Dec 2026.)
+    const basicSalary = getStaffSalary(raw);
     const rawCnic = identityRaw.cnic || personalRaw.cnic || raw.cnic || "";
     const deterministicCnic = (rawCnic && rawCnic !== "35202-1000001-1") ? rawCnic : (isGhzandar ? "23232434344" : "");
     const rawBank = payrollRaw.bankName || raw.bankName || "";

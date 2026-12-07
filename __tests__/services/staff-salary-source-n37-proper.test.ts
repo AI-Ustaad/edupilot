@@ -13,8 +13,9 @@
 //
 // The fix: the STORED salary is the only truth. No invention anywhere.
 // A missing salary reads 0 on every page; a later edit propagates to both
-// pages unchanged. (One narrow default kept: Ghzandar Ali Rs 50,000 when
-// nothing is stored — the same value on both pages, so they still agree.)
+// pages unchanged. (The narrow Ghzandar Ali Rs 50,000 default when nothing
+// was stored was removed 7 Dec 2026, so a future salary wipe can never
+// re-invent it for that name either.)
 import { StaffService } from "@/services/StaffService";
 import { getStaffSalary } from "@/lib/mappers/StaffPersistenceMapper";
 
@@ -67,8 +68,8 @@ describe("getStaffSalary — stored value is the truth", () => {
     expect(getStaffSalary({ fullName: "Test Student Alpha", payroll: { basicSalary: 0 } })).toBe(0);
   });
 
-  it("keeps the narrow Ghzandar Ali Rs 50,000 default when nothing is stored", () => {
-    expect(getStaffSalary({ id: "stf_01", fullName: "Ghzandar Ali", payroll: { basicSalary: 0 } })).toBe(50000);
+  it("Ghzandar Ali with nothing stored reads 0 like every other name (fallback removed 7 Dec 2026)", () => {
+    expect(getStaffSalary({ id: "stf_01", fullName: "Ghzandar Ali", payroll: { basicSalary: 0 } })).toBe(0);
     expect(getStaffSalary({ fullName: "Ghzandar Ali", payroll: { basicSalary: 60000 } })).toBe(60000);
   });
 });
