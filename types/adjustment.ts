@@ -71,4 +71,11 @@ export interface AdjustmentRunSummary {
   /** Periods repaid by debtor substitutes in this run. */
   debtRepaid: number;
   error?: string;
+  /** The date the caller asked to refresh, YYYY-MM-DD (when provided). */
+  date?: string;
+  /** Fresh assignments for `date`, read after the run — so the caller can
+   *  show them immediately instead of waiting for a background refetch. */
+  assignments?: (AdjustmentAssignment & { id: string })[];
+  /** Fresh debt ledger, read after the run. */
+  debts?: (AdjustmentDebt & { id: string })[];
 }

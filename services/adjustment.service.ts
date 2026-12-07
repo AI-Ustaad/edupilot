@@ -180,6 +180,28 @@ export class AdjustmentService implements IAdjustmentService {
     return summary;
   }
 
+  /**
+   * Re-run the auto-assignment for one leave AND return the fresh data for
+   * the caller's date, so the Adjustments page can show the new assignments
+   * and the updated debt ledger in the same tick as the success toast
+   * (no reload, no waiting on a background refetch). Without a date it
+   * behaves exactly like autoAssignForLeave (the leave-approval path).
+   */
+  async runForLeave(
+    leaveId: string,
+    tenantId: string,
+    userId?: string,
+    date?: string
+  ): Promise<AdjustmentRunSummary> {
+    const summary = await this.autoAssignForLeave(leaveId, tenantId, userId);
+    if (summary.error || !date) return summary;
+    const [assignments, debts] = await Promise.all([
+      this.getAssignmentsForDate(date, tenantId),
+      this.getDebts(tenantId),
+    ]);
+    return { ...summary, date, assignments, debts };
+  }
+
   private async staffName(staffId: string, tenantId: string): Promise<string> {
     try {
       const teacher: any = await this.staffRepo.findById(staffId, tenantId);
