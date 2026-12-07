@@ -57,6 +57,10 @@ export default function AdjustmentsPage() {
         // the toast, so the tables are already updated when it appears.
         await queryClient.refetchQueries({ queryKey: ["adjustments", tenantId, date], exact: true });
       }
+      // The Re-run list itself is fetched only on page load, so a leave
+      // approved while this page is open never appears in it. Refresh it
+      // here too, so the whole page is current after a re-run.
+      await queryClient.refetchQueries({ queryKey: ["leaves", tenantId] });
       if (summary?.error) {
         showToast(`Auto-assignment failed: ${summary.error}`, "error");
       } else {
