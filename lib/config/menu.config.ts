@@ -39,6 +39,7 @@ import {
   ScanLine,
   Compass,
   Package,
+  ArrowLeftRight,
 } from "lucide-react";
 
 export interface MenuItemDef {
@@ -308,6 +309,13 @@ export const ALL_MENU_GROUPS: MenuGroupDef[] = [
         icon: CalendarDays,
         path: "/leave-requests",
         requiredPermission: "leave.manage",
+      },
+      {
+        id: "adjustments",
+        name: "Adjustment Periods",
+        icon: ArrowLeftRight,
+        path: "/adjustments",
+        requiredPermission: "adjustments.view",
       },
     ],
   },

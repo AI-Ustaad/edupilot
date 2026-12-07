@@ -15,7 +15,7 @@ import {
   UserCheck, UserPlus, Library,
   Bot, FileQuestion, BrainCircuit, School, Activity, Briefcase,
   ArrowUpDown, Shield, Globe, FileText, Film, MessageSquare,
-  ScanLine, Compass, Sliders
+  ScanLine, Compass, Sliders, ArrowLeftRight
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { ROLE_PERMISSIONS } from "@/lib/auth/roles";
@@ -57,6 +57,7 @@ const MENU_GROUPS = [
       { name: "Staff OCR", icon: ScanLine, path: "/staff/ocr", permission: "staff.create" },
       { name: "Departments", icon: Briefcase, path: "/staff/departments", permission: "staff.view" },
       { name: "Leave Requests", icon: Calendar, path: "/leave-requests", permission: "leave.manage" },
+      { name: "Adjustment Periods", icon: ArrowLeftRight, path: "/adjustments", permission: "adjustments.view" },
     ],
   },
   {

@@ -38,6 +38,10 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
     "admissions", "admissions.view", "admissions.create", "admissions.update", "admissions.delete", "admissions.manage",
     "leaveRequests", "leaveRequests.view", "leaveRequests.create", "leaveRequests.update", "leaveRequests.delete", "leaveRequests.manage",
     "leaves.view", "leaves.create", "leaves.update", "leaves.delete", "leaves.manage",
+    // Adjustment Periods (Dec 2026): auto-assignment on leave approval.
+    // Same bug class as B11/syllabus and parents.delete — the Adjustments
+    // page and its API routes gate on these, so the role must hold them.
+    "adjustments.view", "adjustments.manage",
     "aiExamGenerator", "aiTimetable",
     "academics.view", "academics.manage",
     "exams.view", "exams.create", "exams.update", "exams.delete",

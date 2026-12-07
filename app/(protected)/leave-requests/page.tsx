@@ -33,12 +33,27 @@ export default function LeaveRequestsPage() {
   });
 
   const updateStatusMutation = useMutation({
-    mutationFn: async ({ id, status }: { id: string; status: string }) => 
+    mutationFn: async ({ id, status }: { id: string; status: string }) =>
       apiClient.put(`/leave/${id}`, { status }),
-    onSuccess: (_data, variables) => {
+    onSuccess: (response: any, variables) => {
       queryClient.invalidateQueries({ queryKey: ["leaves", tenantId] });
       const statusTitle = variables.status.charAt(0).toUpperCase() + variables.status.slice(1);
-      showToast(`Leave request ${statusTitle} successfully!`, "success");
+      // The approve response carries the auto-assignment summary (see
+      // Adjustment Periods): surface how many periods got a substitute.
+      const adjustments = (response as any)?.data?.data?.adjustments || (response as any)?.data?.adjustments;
+      if (variables.status === "approved" && adjustments) {
+        if (adjustments.error) {
+          showToast(`Leave request Approved, but auto-assignment failed: ${adjustments.error}. Re-run it from Adjustments.`, "error");
+        } else {
+          const uncovered = adjustments.uncovered?.length || 0;
+          showToast(
+            `Leave request Approved! ${adjustments.assigned} period(s) auto-assigned to substitutes${uncovered > 0 ? `, ${uncovered} uncovered (no free teacher)` : ""}.`,
+            uncovered > 0 ? "info" : "success"
+          );
+        }
+      } else {
+        showToast(`Leave request ${statusTitle} successfully!`, "success");
+      }
     },
     onError: () => showToast("Failed to update leave request.", "error"),
   });
