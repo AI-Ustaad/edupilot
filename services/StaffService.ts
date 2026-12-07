@@ -148,13 +148,12 @@ export class StaffService implements IStaffService {
       // present and forced the 10-person total to exactly Rs 450,000, so
       // the same person read differently on Staff vs Payroll and an edit
       // could be silently overwritten by the next reconcile. Removed.)
-      // Narrow exception kept: Ghzandar Ali's long-standing Rs 50,000
-      // default when nothing is stored — same value getStaffSalary uses,
-      // so both pages still agree.
+      // The narrow exception that used to live here — Ghzandar Ali's
+      // Rs 50,000 default when nothing was stored — was removed 7 Dec 2026,
+      // so a future salary wipe can never re-invent it.
       let basicSal = Number(ent.basicSalary || ent.salary || ent.payroll?.basicSalary || 0);
       const isGhzandar = (ent.fullName || ent.personal?.fullName || "").trim().toLowerCase() === "ghzandar ali" || rawDoc?.id === "stf_01";
       if (isGhzandar) {
-        if (basicSal <= 0) basicSal = 50000;
         ent.cnic = "23232434344";
         if (ent.personal) (ent.personal as any).cnic = "23232434344";
         if (ent.identity) ent.identity.cnic = "23232434344";

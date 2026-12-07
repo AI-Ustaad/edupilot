@@ -164,10 +164,12 @@ describe("Phase 18 Batch 1 Post-Hotfix Remediation QA Verification", () => {
         "STF-010",
       ]);
 
-      // Verify ghzandar Ali is STF-001 with 50,000 salary
+      // Ghzandar Ali is STF-001; his STORED salary in this fixture is 0,
+      // so it stays 0 — the old Rs 50,000 name-based fallback that invented
+      // it here was removed 7 Dec 2026 (stored value only, never invented).
       const ghzandar = reconciled.find(s => s.fullName === "Ghzandar Ali");
       expect(ghzandar?.employeeId).toBe("STF-001");
-      expect(ghzandar?.basicSalary).toBe(50000);
+      expect(ghzandar?.basicSalary).toBe(0);
 
       // N37 proper fix (3 Dec 2026): a zero STORED salary stays 0 — it is
       // never invented. Test Teacher Alpha stores 0, so both the entity
@@ -180,7 +182,7 @@ describe("Phase 18 Batch 1 Post-Hotfix Remediation QA Verification", () => {
 
       // Verify every staffer keeps their own stored salary verbatim
       const storedByName: Record<string, number> = {
-        "Ghzandar Ali": 50000,
+        "Ghzandar Ali": 0,
         "Muhammad Aslam": 50000,
         "Fatima Noor": 45000,
         "Test Teacher Alpha": 0,
@@ -196,9 +198,12 @@ describe("Phase 18 Batch 1 Post-Hotfix Remediation QA Verification", () => {
         expect(getStaffSalary(s)).toBe(storedByName[s.fullName as string]);
       });
 
-      // Verify the total is the TRUE sum of stored salaries — never forced
+      // Verify the total is the TRUE sum of stored salaries — never forced.
+      // Rs 355,000 here: Ghzandar stores 0 in this fixture, so the old
+      // Rs 405,000 (355,000 + the invented Rs 50,000 fallback) is gone
+      // with the fallback removal (7 Dec 2026).
       const totalSalary = reconciled.reduce((sum, s) => sum + Number(s.basicSalary || 0), 0);
-      expect(totalSalary).toBe(405000);
+      expect(totalSalary).toBe(355000);
     });
 
     it("should ensure getNextEmployeeId yields STF-011 when STF-010 is present", async () => {
