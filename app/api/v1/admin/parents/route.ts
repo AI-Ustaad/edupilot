@@ -14,7 +14,7 @@ const authService = new AuthService();
 export const GET = withErrorHandler(
   withAuth(
     withTenant(
-      withPermission(PERMISSIONS.parents.view)(async (req: Request, { tenantId }: TenantContext) => {
+      withPermission(PERMISSIONS.parents.manage)(async (req: Request, { tenantId }: TenantContext) => {
         const service = new ParentsService();
         const studentRepo = new StudentRepository();
 
@@ -107,34 +107,36 @@ export const GET = withErrorHandler(
 export const POST = withErrorHandler(
   withAuth(
     withTenant(
-      async (req: Request, { tenantId, user }: TenantContext) => {
-        const body = await req.json();
+      withPermission(PERMISSIONS.parents.create)(
+        async (req: Request, { tenantId, user }: TenantContext) => {
+          const body = await req.json();
 
-        const parsed = RegisterParentSchema.safeParse(body);
-        if (!parsed.success) {
-          return createErrorResponse(400, "Validation failed", parsed.error.errors);
+          const parsed = RegisterParentSchema.safeParse(body);
+          if (!parsed.success) {
+            return createErrorResponse(400, "Validation failed", parsed.error.errors);
+          }
+
+          const { email, password, fullName, phone, studentIds } = parsed.data;
+
+          let newUser;
+          try {
+            const result = await authService.createUser(email, password, { role: "parent" });
+            newUser = { uid: result.uid };
+            await authService.setCustomUserClaims(newUser.uid, { role: "parent", tenantId });
+          } catch (err: any) {
+            return createErrorResponse(400, err.message || "Failed to create auth user");
+          }
+
+          const service = new ParentsService();
+          await service.createParent(
+            { email, fullName, phone, studentIds, userId: newUser.uid },
+            tenantId,
+            user.uid
+          );
+
+          return createSuccessResponse({ uid: newUser.uid }, { message: "Parent created successfully" });
         }
-
-        const { email, password, fullName, phone, studentIds } = parsed.data;
-
-        let newUser;
-        try {
-          const result = await authService.createUser(email, password, { role: "parent" });
-          newUser = { uid: result.uid };
-          await authService.setCustomUserClaims(newUser.uid, { role: "parent", tenantId });
-        } catch (err: any) {
-          return createErrorResponse(400, err.message || "Failed to create auth user");
-        }
-
-        const service = new ParentsService();
-        await service.createParent(
-          { email, fullName, phone, studentIds },
-          tenantId,
-          user.uid
-        );
-
-        return createSuccessResponse({ uid: newUser.uid }, { message: "Parent created successfully" });
-      }
+      )
     )
   )
 );

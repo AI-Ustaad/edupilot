@@ -1,0 +1,93 @@
+"use client";
+import { Suspense } from "react";
+import { Loader2, AlertCircle, Users, Award } from "lucide-react";
+import RequirePermission from "@/components/RequirePermission";
+import { PERMISSIONS } from "@/lib/auth/permissions";
+import { useParentResults } from "@/hooks/useParents";
+
+function ResultsContent() {
+  const { data: children = [], isLoading, error } = useParentResults();
+
+  if (isLoading) {
+    return (
+      <div className="flex h-96 items-center justify-center">
+        <Loader2 className="animate-spin text-blue-600" size={32} />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="p-6 text-center text-red-500 flex flex-col items-center gap-2">
+        <AlertCircle size={32} />
+        <p>Failed to load results.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="p-6 max-w-6xl mx-auto space-y-6">
+      <h1 className="text-2xl font-black text-gray-900">Results & Marks</h1>
+
+      {children.length === 0 ? (
+        <div className="bg-white border border-gray-200 rounded-2xl p-12 text-center text-gray-400 shadow-sm flex flex-col items-center gap-3">
+          <Users size={48} className="text-gray-300" />
+          <p className="font-medium">No children linked to your account yet. Please contact school administration.</p>
+        </div>
+      ) : (
+        (children as any[]).map((c) => {
+          const marks = c.results || [];
+          return (
+            <div key={c.student?.id} className="bg-white border rounded-2xl shadow-sm overflow-hidden">
+              <div className="p-4 border-b flex items-center gap-3">
+                <div className="w-10 h-10 bg-blue-100 rounded-full flex items-center justify-center">
+                  <Award className="text-blue-600" size={20} />
+                </div>
+                <div>
+                  <h2 className="font-black text-gray-900">{c.student?.fullName || "N/A"}</h2>
+                  <p className="text-xs text-gray-500 font-bold uppercase">Class: {c.student?.classGrade || "N/A"} | Roll: {c.student?.rollNumber || "N/A"}</p>
+                </div>
+              </div>
+              {marks.length === 0 ? (
+                <p className="p-6 text-gray-400 font-medium text-center">No marks recorded yet.</p>
+              ) : (
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="bg-gray-50 text-left text-gray-500 uppercase text-xs">
+                      <th className="p-4">Term</th>
+                      <th className="p-4">Subject</th>
+                      <th className="p-4">Marks</th>
+                      <th className="p-4">Grade</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {marks.map((m: any, i: number) => (
+                      <tr key={m.id || i} className="border-t">
+                        <td className="p-4 font-medium">{m.term || "—"}</td>
+                        <td className="p-4">{m.subject || "—"}</td>
+                        <td className="p-4 font-bold">{m.marksObtained ?? "—"} / {m.totalMarks ?? "—"}</td>
+                        <td className="p-4">
+                          <span className="px-3 py-1 rounded-full text-xs font-bold bg-blue-100 text-blue-700">{m.grade || "—"}</span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          );
+        })
+      )}
+    </div>
+  );
+}
+
+export default function ParentResultsPage() {
+  return (
+    <RequirePermission permissions={[PERMISSIONS.parents.view]}>
+      <Suspense fallback={<div className="flex h-96 items-center justify-center"><Loader2 className="animate-spin text-blue-600" size={32} /></div>}>
+        <ResultsContent />
+      </Suspense>
+    </RequirePermission>
+  );
+}

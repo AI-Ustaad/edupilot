@@ -21,6 +21,85 @@ export const useParentDashboard = () => {
   });
 };
 
+// 🔄 Fetch Child Attendance History (Parent)
+export const useParentAttendance = (studentId?: string) => {
+  const { user } = useAuth();
+  const tenantId = user?.tenantId || "unknown";
+
+  return useQuery({
+    queryKey: ["parents", tenantId, "attendance", studentId || "all"],
+    queryFn: async () => {
+      const qs = studentId ? `?studentId=${studentId}` : "";
+      const res = await apiClient.get(`/parents/attendance${qs}`);
+      return safeArray(res);
+    },
+    enabled: !!tenantId && tenantId !== "unknown" && user?.role === 'parent',
+  });
+};
+
+// 🔄 Fetch Child Results / Marks (Parent)
+export const useParentResults = () => {
+  const { user } = useAuth();
+  const tenantId = user?.tenantId || "unknown";
+
+  return useQuery({
+    queryKey: ["parents", tenantId, "results"],
+    queryFn: async () => {
+      const res = await apiClient.get("/parents/results");
+      return safeArray(res);
+    },
+    enabled: !!tenantId && tenantId !== "unknown" && user?.role === 'parent',
+  });
+};
+
+// 🔄 Fetch Child Fee History + Receipts (Parent)
+export const useParentFees = (studentId?: string) => {
+  const { user } = useAuth();
+  const tenantId = user?.tenantId || "unknown";
+
+  return useQuery({
+    queryKey: ["parents", tenantId, "fees", studentId || "all"],
+    queryFn: async () => {
+      const qs = studentId ? `?studentId=${studentId}` : "";
+      const res = await apiClient.get(`/parents/fees${qs}`);
+      return safeArray(res);
+    },
+    enabled: !!tenantId && tenantId !== "unknown" && user?.role === 'parent',
+  });
+};
+
+// 🔄 Fetch Child Timetable (Parent — server-filtered to the child's class)
+export const useParentTimetable = (studentId?: string) => {
+  const { user } = useAuth();
+  const tenantId = user?.tenantId || "unknown";
+
+  return useQuery({
+    queryKey: ["parents", tenantId, "timetable", studentId || "all"],
+    queryFn: async () => {
+      const qs = studentId ? `?studentId=${studentId}` : "";
+      const res = await apiClient.get(`/parents/timetable${qs}`);
+      return safeArray(res);
+    },
+    enabled: !!tenantId && tenantId !== "unknown" && user?.role === 'parent',
+  });
+};
+
+// 🔄 Fetch Child Homework (Parent — server-filtered to the child's class)
+export const useParentHomework = (studentId?: string) => {
+  const { user } = useAuth();
+  const tenantId = user?.tenantId || "unknown";
+
+  return useQuery({
+    queryKey: ["parents", tenantId, "homework", studentId || "all"],
+    queryFn: async () => {
+      const qs = studentId ? `?studentId=${studentId}` : "";
+      const res = await apiClient.get(`/parents/homework${qs}`);
+      return safeArray(res);
+    },
+    enabled: !!tenantId && tenantId !== "unknown" && user?.role === 'parent',
+  });
+};
+
 // 🔄 Fetch All Parents (Admin)
 export const useParents = () => {
   const { user } = useAuth();

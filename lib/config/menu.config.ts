@@ -495,7 +495,7 @@ export const ALL_MENU_GROUPS: MenuGroupDef[] = [
         name: "Parents Directory",
         icon: Heart,
         path: "/admin/parents",
-        requiredPermission: "parents.view",
+        requiredPermission: "parents.manage",
       },
       {
         id: "parent-portal",

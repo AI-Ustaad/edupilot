@@ -136,7 +136,7 @@ export default function ManageParents() {
   const guardianRecordsCount = parentsList.length - portalAccountsCount;
 
   return (
-    <RequirePermission permissions={[PERMISSIONS.parents.view]}>
+    <RequirePermission permissions={[PERMISSIONS.parents.manage]}>
       <div className="p-6 max-w-7xl mx-auto space-y-6">
         
         {/* Header */}

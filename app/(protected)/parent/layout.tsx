@@ -1,14 +1,25 @@
 "use client";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
-import { LogOut, Home } from "lucide-react";
+import { LogOut, Home, CalendarCheck, Award, Wallet, Clock, BookOpen, MessageSquare } from "lucide-react";
 import { signOut } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 
+const NAV_LINKS = [
+  { href: "/parent/dashboard", label: "Dashboard", icon: Home },
+  { href: "/parent/attendance", label: "Attendance", icon: CalendarCheck },
+  { href: "/parent/results", label: "Results", icon: Award },
+  { href: "/parent/fees", label: "Fees", icon: Wallet },
+  { href: "/parent/timetable", label: "Timetable", icon: Clock },
+  { href: "/parent/homework", label: "Homework", icon: BookOpen },
+  { href: "/parent/chat", label: "Chat", icon: MessageSquare },
+];
+
 export default function ParentLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
+  const pathname = usePathname();
 
   const handleLogout = async () => {
     try {
@@ -28,6 +39,21 @@ export default function ParentLayout({ children }: { children: React.ReactNode }
           <Link href="/parent/dashboard" className="font-bold text-xl text-blue-600 flex items-center gap-2">
             <Home size={20} /> EduPilot Parent
           </Link>
+          <div className="hidden md:flex items-center gap-1">
+            {NAV_LINKS.map((link) => {
+              const Icon = link.icon;
+              const active = pathname === link.href;
+              return (
+                <Link
+                  key={link.href}
+                  href={link.href}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-bold transition-colors ${active ? "bg-blue-100 text-blue-700" : "text-gray-600 hover:bg-gray-100"}`}
+                >
+                  <Icon size={16} /> {link.label}
+                </Link>
+              );
+            })}
+          </div>
           <button
             onClick={handleLogout}
             className="flex items-center gap-2 text-red-500 hover:bg-red-50 px-3 py-1 rounded-lg transition-colors font-bold"
@@ -35,6 +61,22 @@ export default function ParentLayout({ children }: { children: React.ReactNode }
             <LogOut size={18} /> Logout
           </button>
         </nav>
+        {/* Mobile nav */}
+        <div className="md:hidden bg-white border-b px-4 py-2 flex gap-1 overflow-x-auto">
+          {NAV_LINKS.map((link) => {
+            const Icon = link.icon;
+            const active = pathname === link.href;
+            return (
+              <Link
+                key={link.href}
+                href={link.href}
+                className={`flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap ${active ? "bg-blue-100 text-blue-700" : "text-gray-600"}`}
+              >
+                <Icon size={14} /> {link.label}
+              </Link>
+            );
+          })}
+        </div>
         <main className="p-4 md:p-6">{children}</main>
       </div>
     </RequirePermission>

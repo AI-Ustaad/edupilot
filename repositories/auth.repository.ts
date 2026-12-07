@@ -34,4 +34,8 @@ export class AuthRepository implements IAuthRepository {
   async createUser(email: string, password: string) {
     return adminAuth.createUser({ email, password });
   }
+
+  async deleteUser(uid: string) {
+    return adminAuth.deleteUser(uid);
+  }
 }

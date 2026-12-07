@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { GraduationCap, Calendar, Clock, Loader2, AlertCircle, Users } from "lucide-react";
 import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
@@ -52,7 +53,7 @@ export default function ParentDashboard() {
                   </div>
                 </div>
                 
-                <div className="grid grid-cols-3 gap-4 text-center">
+                <div className={`grid gap-4 text-center ${child.nextExam ? "grid-cols-3" : "grid-cols-2"}`}>
                   <div>
                     <div className="bg-green-50 text-green-600 p-2 rounded-xl inline-block mb-1"><Clock size={16} /></div>
                     <p className="text-gray-500 font-bold text-[10px] uppercase">Today</p>
@@ -63,11 +64,22 @@ export default function ParentDashboard() {
                     <p className="text-gray-500 font-bold text-[10px] uppercase">Fees Due</p>
                     <p className="text-sm font-black text-gray-900">Rs. {child.recentFee?.status?.toLowerCase() === 'pending' ? (child.recentFee.amountDue || child.recentFee.amount || 5000) : 0}</p>
                   </div>
-                  <div>
-                    <div className="bg-blue-50 text-blue-600 p-2 rounded-xl inline-block mb-1"><Calendar size={16} /></div>
-                    <p className="text-gray-500 font-bold text-[10px] uppercase">Next Exam</p>
-                    <p className="text-sm font-black text-gray-900">Math</p>
-                  </div>
+                  {child.nextExam && (
+                    <div>
+                      <div className="bg-blue-50 text-blue-600 p-2 rounded-xl inline-block mb-1"><Calendar size={16} /></div>
+                      <p className="text-gray-500 font-bold text-[10px] uppercase">Next Quiz</p>
+                      <p className="text-sm font-black text-gray-900">{child.nextExam.subject || child.nextExam.title || "—"}</p>
+                      <p className="text-[11px] text-gray-500 font-bold">{child.nextExam.dueDate || ""}</p>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap gap-2 pt-2 border-t">
+                  <Link href={`/parent/attendance?studentId=${child.student?.id}`} className="text-xs font-bold text-blue-600 hover:underline">Attendance</Link>
+                  <Link href={`/parent/results?studentId=${child.student?.id}`} className="text-xs font-bold text-blue-600 hover:underline">Results</Link>
+                  <Link href={`/parent/fees?studentId=${child.student?.id}`} className="text-xs font-bold text-blue-600 hover:underline">Fees</Link>
+                  <Link href={`/parent/timetable?studentId=${child.student?.id}`} className="text-xs font-bold text-blue-600 hover:underline">Timetable</Link>
+                  <Link href={`/parent/homework?studentId=${child.student?.id}`} className="text-xs font-bold text-blue-600 hover:underline">Homework</Link>
                 </div>
               </div>
             ))}

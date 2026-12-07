@@ -5,8 +5,10 @@ import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useStudents } from "@/hooks/useStudents";
 import { useRealtimeChat, useSendMessage } from "@/hooks/useChat";
+import { useAuth } from "@/context/AuthContext";
 
 export default function TeacherChatPage() {
+  const { user } = useAuth();
   const { data: students = [] } = useStudents();
   const [selectedStudent, setSelectedStudent] = useState<any>(null);
   const [input, setInput] = useState("");
@@ -29,7 +31,11 @@ export default function TeacherChatPage() {
     setInput(""); // Input فوراً خالی کر دیں (Optimistic)
     
     try {
-      await sendMessage(selectedStudent.parentId, msgText);
+      // Stamp the thread fields so the parent's history load finds the reply.
+      await sendMessage(selectedStudent.parentId, msgText, {
+        teacherId: user?.uid,
+        parentId: selectedStudent.parentId,
+      });
     } catch (err) {
       alert("Failed to send message");
     }
