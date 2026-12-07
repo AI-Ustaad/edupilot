@@ -21,6 +21,10 @@ export class AuthService implements IAuthService {
     return { uid: newUser.uid };
   }
 
+  async deleteUser(uid: string): Promise<void> {
+    return this.authRepo.deleteUser(uid);
+  }
+
   async getUserByEmail(email: string) {
     return this.authRepo.getUserByEmail(email);
   }

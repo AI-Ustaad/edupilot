@@ -4,6 +4,8 @@ import { createSuccessResponse } from "@/lib/api/response";
 import { ParentsService } from "@/services/parents.service";
 import { AttendanceService } from "@/services/attendance.service";
 import { FeesService } from "@/services/fees.service";
+import { QuizService } from "@/services/quiz.service";
+import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
 import type { TenantContext } from "@/types/api";
 import { withPermission } from '@/lib/auth/rbac';
 import { PERMISSIONS } from '@/lib/auth/permissions';
@@ -38,11 +40,38 @@ export const GET = withErrorHandler(
         );
         const feesResults = await Promise.all(feesPromises);
 
-        const dashboardData = children.map((child, index) => ({
-          student: child,
-          todayAttendance: attendanceByStudent[child.id] || 'N/A',
-          recentFee: feesResults[index]?.data?.[0] || null,
-        }));
+        // Next assessment: the nearest upcoming quiz (dated) for the child's
+        // class+section. Quizzes are the only dated assessment source —
+        // Exam Center shows fixed terms only. No upcoming quiz => no tile.
+        const todayPk = new Intl.DateTimeFormat("en-CA", {
+          timeZone: "Asia/Karachi",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).format(new Date());
+        const quizService = new QuizService();
+        const allQuizzes = await quizService.listQuizzes(tenantId).catch(() => [] as any[]);
+
+        const dashboardData = children.map((child, index) => {
+          const upcoming = (allQuizzes as any[])
+            .filter((q) => {
+              if (!q.dueDate || String(q.dueDate) < todayPk) return false;
+              return (
+                formatClassLabel(q.classGrade) === formatClassLabel((child as any).classGrade) &&
+                cleanSectionName(q.section) === cleanSectionName((child as any).section)
+              );
+            })
+            .sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)));
+          const next = upcoming[0];
+          return {
+            student: child,
+            todayAttendance: attendanceByStudent[child.id] || 'N/A',
+            recentFee: feesResults[index]?.data?.[0] || null,
+            nextExam: next
+              ? { title: next.title, subject: next.subject, dueDate: next.dueDate }
+              : null,
+          };
+        });
 
         return createSuccessResponse(dashboardData);
       })

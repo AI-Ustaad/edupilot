@@ -8,4 +8,5 @@ export interface IAuthRepository {
   setCustomUserClaims(uid: string, claims: Record<string, any>): Promise<void>;
   createCustomToken(uid: string, claims: Record<string, any>): Promise<string>;
   createUser(email: string, password: string): Promise<any>;
+  deleteUser(uid: string): Promise<void>;
 }

@@ -48,7 +48,11 @@ export const useRealtimeChat = (otherUserId: string) => {
 export const useSendMessage = () => {
   const { user } = useAuth();
 
-  const sendMessage = async (receiverId: string, text: string) => {
+  const sendMessage = async (
+    receiverId: string,
+    text: string,
+    meta?: { teacherId?: string; parentId?: string }
+  ) => {
     if (!user?.uid || !text.trim()) return;
 
     const chatId = [user.uid, receiverId].sort().join("_");
@@ -57,7 +61,13 @@ export const useSendMessage = () => {
       chatId,
       senderId: user.uid,
       senderRole: user.role,
+      senderUid: user.uid,
       receiverId,
+      // Thread fields so the parent's API history load (filter parentId)
+      // finds school replies too — without them only parent-sent messages
+      // carry parentId and replies stay invisible to the parent.
+      teacherId: meta?.teacherId || user.uid,
+      parentId: meta?.parentId || receiverId,
       text: text.trim(),
       tenantId: user.tenantId,
       createdAt: serverTimestamp(),

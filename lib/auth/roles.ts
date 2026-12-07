@@ -80,7 +80,10 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
     "dashboard.view", "analytics.view",
   ],
   parent: [
-    "parents.view", "parents.manage",
+    // NOTE: parents.manage is intentionally NOT held — it gates the admin
+    // Parents Directory (page + API + menu). A parent holding it could open
+    // the full guardians directory and see other families' contact details.
+    "parents.view",
     "chat.send", "chat.view",
   ],
   student: [

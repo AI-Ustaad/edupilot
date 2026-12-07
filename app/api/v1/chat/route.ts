@@ -4,7 +4,19 @@ import { withPermission } from "@/lib/auth/rbac";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { createSuccessResponse, createErrorResponse, createApiResponse } from "@/lib/api/response";
 import { ChatService } from "@/services/chat.service";
+import { UserRepository } from "@/repositories/user.repository";
 import type { TenantContext } from "@/types/api";
+
+// When a parent writes to the school without naming a recipient, resolve the
+// tenant admin server-side. Never trust a client-supplied admin uid.
+export async function resolveParentChatAdmin(tenantId: string): Promise<string | null> {
+  const userRepo = new UserRepository();
+  const users = await userRepo.findAllByTenant(tenantId);
+  const admin = users.find((u: any) =>
+    ["admin", "schoolAdmin", "superAdmin", "super_admin"].includes(u.role)
+  );
+  return admin?.uid || null;
+}
 
 export const GET = withErrorHandler(
   withAuth(
@@ -49,6 +61,12 @@ export const POST = withErrorHandler(
         let receiverId = body.receiverId;
         if (!receiverId && body.teacherId && body.parentId) {
           receiverId = user.uid === body.teacherId ? body.parentId : body.teacherId;
+        }
+
+        // Parent senders writing to the school: resolve the tenant admin
+        // server-side so the message reaches school administration.
+        if (!receiverId && user.role === "parent") {
+          receiverId = (await resolveParentChatAdmin(tenantId)) || undefined;
         }
 
         if (!receiverId) {
