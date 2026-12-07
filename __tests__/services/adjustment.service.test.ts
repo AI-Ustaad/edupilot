@@ -245,3 +245,92 @@ describe("AdjustmentService.getDebts", () => {
     expect(debts.map((d) => d.teacherId)).toEqual(["b", "a"]);
   });
 });
+
+describe("AdjustmentService.runForLeave", () => {
+  let mockRepo: any;
+  let mockLeaveRepo: any;
+  let mockTimetableRepo: any;
+  let mockStaffRepo: any;
+  let service: AdjustmentService;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockRepo = {
+      createAssignment: jest.fn().mockResolvedValue("asg-1"),
+      updateAssignment: jest.fn().mockResolvedValue(undefined),
+      findAssignmentsByTenant: jest.fn().mockResolvedValue([]),
+      findDebtByTeacher: jest.fn(),
+      findAllDebts: jest.fn().mockResolvedValue([fahadDebt()]),
+      upsertDebt: jest.fn().mockResolvedValue(undefined),
+    };
+    mockLeaveRepo = {
+      findById: jest.fn().mockResolvedValue(approvedLeave()),
+      findAll: jest.fn().mockResolvedValue([approvedLeave()]),
+    };
+    mockTimetableRepo = { findAll: jest.fn().mockResolvedValue(mondayEntries()) };
+    mockStaffRepo = { findAll: jest.fn().mockResolvedValue(roster()), findById: jest.fn() };
+    service = new AdjustmentService(mockRepo, mockLeaveRepo, mockTimetableRepo, mockStaffRepo);
+  });
+
+  test("returns the fresh assignments and debt ledger for the requested date", async () => {
+    // The engine loads an empty assignment list; the post-run read sees
+    // the 5 assignments the engine just created.
+    let assignmentCalls = 0;
+    mockRepo.findAssignmentsByTenant.mockImplementation(() => {
+      assignmentCalls++;
+      if (assignmentCalls === 1) return Promise.resolve([]);
+      const createdDocs = mockRepo.createAssignment.mock.calls.map((c: any[], i: number) => ({
+        id: `asg-${i}`,
+        ...c[0],
+      }));
+      return Promise.resolve(createdDocs);
+    });
+    // The engine loads Fahad's old debt; the post-run read sees the
+    // updated ledger (Fahad repaid 3, Ghazandar owes 5).
+    let debtCalls = 0;
+    mockRepo.findAllDebts.mockImplementation(() => {
+      debtCalls++;
+      if (debtCalls === 1) return Promise.resolve([fahadDebt()]);
+      return Promise.resolve([
+        { ...fahadDebt(), repaid: 3, remaining: 0, firstOwedAt: null },
+        {
+          id: `${TENANT}_ghaz`, tenantId: TENANT, teacherId: "ghaz",
+          teacherName: "Ghazandar Ali", owed: 5, repaid: 0, remaining: 5,
+          firstOwedAt: "2026-12-07T00:00:00Z",
+        },
+      ]);
+    });
+
+    const result = await service.runForLeave("leave-1", TENANT, "admin-1", "2026-12-07");
+
+    expect(result.assigned).toBe(5);
+    expect(result.date).toBe("2026-12-07");
+    expect(result.assignments).toHaveLength(5);
+    expect(
+      result.assignments!.every((a) => a.date === "2026-12-07" && a.absentTeacherId === "ghaz")
+    ).toBe(true);
+    expect(result.debts!.map((d) => d.teacherId)).toEqual(["ghaz", "fahad"]);
+    expect(result.debts!.find((d) => d.teacherId === "ghaz")).toMatchObject({
+      owed: 5, repaid: 0, remaining: 5,
+    });
+    expect(result.debts!.find((d) => d.teacherId === "fahad")).toMatchObject({
+      owed: 3, repaid: 3, remaining: 0,
+    });
+  });
+
+  test("without a date it returns the plain summary (leave-approval path)", async () => {
+    const result = await service.runForLeave("leave-1", TENANT, "admin-1");
+    expect(result.assigned).toBe(5);
+    expect(result.date).toBeUndefined();
+    expect(result.assignments).toBeUndefined();
+    expect(result.debts).toBeUndefined();
+  });
+
+  test("a failed run returns the error and no fresh data", async () => {
+    mockLeaveRepo.findById.mockResolvedValue(approvedLeave({ status: "pending" }));
+    const result = await service.runForLeave("leave-1", TENANT, "admin-1", "2026-12-07");
+    expect(result.error).toMatch(/not approved/);
+    expect(result.assignments).toBeUndefined();
+    expect(result.debts).toBeUndefined();
+  });
+});

@@ -36,10 +36,27 @@ export default function AdjustmentsPage() {
   const approvedLeaves = (leaves as any[]).filter((l) => String(l.status || "").toLowerCase() === "approved");
 
   const rerunMutation = useMutation({
-    mutationFn: async (leaveId: string) => apiClient.post("/adjustments/run", { leaveId }),
-    onSuccess: (response: any) => {
-      queryClient.invalidateQueries({ queryKey: ["adjustments", tenantId] });
+    mutationFn: async (leaveId: string) => apiClient.post("/adjustments/run", { leaveId, date }),
+    onSuccess: async (response: any) => {
       const summary = (response as any)?.data?.data || (response as any)?.data;
+      // Show the fresh assignments + debt ledger immediately, in the same
+      // tick as the toast: the run response carries them for this date, so
+      // the tables do not wait for the background refetch (that was the
+      // stale-data bug — tables stayed empty until a manual reload).
+      if (summary && Array.isArray(summary.assignments) && Array.isArray(summary.debts)) {
+        queryClient.setQueryData(["adjustments", tenantId, date], {
+          date,
+          assignments: summary.assignments,
+          debts: summary.debts,
+        });
+        // Safety net: a background refetch of the same data, in case the
+        // response was ever stale.
+        queryClient.invalidateQueries({ queryKey: ["adjustments", tenantId, date] });
+      } else {
+        // Older response without fresh data: wait for the refetch before
+        // the toast, so the tables are already updated when it appears.
+        await queryClient.refetchQueries({ queryKey: ["adjustments", tenantId, date], exact: true });
+      }
       if (summary?.error) {
         showToast(`Auto-assignment failed: ${summary.error}`, "error");
       } else {
