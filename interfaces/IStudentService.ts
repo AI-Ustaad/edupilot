@@ -17,6 +17,7 @@ export interface IStudentService {
 
   student360(tenantId: string, studentId: string): Promise<Student360Aggregate | null>;
   addComment(tenantId: string, studentId: string, comment: string, userId: string): Promise<void>;
+  removeComment(tenantId: string, studentId: string, commentId: string, userId: string): Promise<void>;
   promote(tenantId: string, studentIds: string[], newClass: string, newSection: string, academicYear: string, userId: string): Promise<{ success: boolean; promoted: number; errors: string[] }>;
   archive(tenantId: string, studentId: string, userId: string): Promise<void>;
   restore(tenantId: string, studentId: string, userId: string): Promise<void>;

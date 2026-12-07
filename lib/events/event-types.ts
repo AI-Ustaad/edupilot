@@ -33,6 +33,7 @@ export const EVENTS = {
   BOOK_UPDATED: "book.updated",
   BOOK_DELETED: "book.deleted",
   BEHAVIOR_RECORDED: "behavior.recorded",
+  BEHAVIOR_DELETED: "behavior.deleted",
   MARKS_ENTERED: "marks.entered",
   MARKS_DELETED: "marks.deleted",
   RESULT_PUBLISHED: "result.published",

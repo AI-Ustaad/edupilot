@@ -1,10 +1,12 @@
 "use client";
 import { useState, useMemo } from "react";
-import { Loader2, UserCheck, Star, History } from "lucide-react";
+import { Loader2, UserCheck, Star, History, Trash2 } from "lucide-react";
 import RequirePermission from "@/components/RequirePermission";
+import ConfirmDeleteModal from "@/components/ui/ConfirmDeleteModal";
+import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useClasses } from "@/hooks/useClasses";
 import { useStudents } from "@/hooks/useStudents";
-import { useRecordBehavior, useBehaviorLogs } from "@/hooks/useTeacher";
+import { useRecordBehavior, useBehaviorLogs, useDeleteBehaviorLog } from "@/hooks/useTeacher";
 import { formatClassLabel, cleanSectionName, extractUniqueClasses } from "@/lib/utils/formatClassLabel";
 
 function formatLogDate(value: any): string {
@@ -32,6 +34,8 @@ export default function BehaviorPage() {
   );
   
   const recordMutation = useRecordBehavior();
+  const deleteMutation = useDeleteBehaviorLog();
+  const [logToDelete, setLogToDelete] = useState<any | null>(null);
   // B14 (N15) — visible history: what was actually recorded for this student.
   const { data: behaviorLogs = [], isLoading: logsLoading } = useBehaviorLogs(studentId || undefined);
 
@@ -133,15 +137,42 @@ export default function BehaviorPage() {
                       <p className="text-sm font-bold text-gray-800">{log.reason}</p>
                       <p className="text-xs text-gray-400">{formatLogDate(log.createdAt)}</p>
                     </div>
-                    <span className={`text-sm font-black px-3 py-1 rounded-full ${log.points > 0 ? "bg-green-50 text-green-700" : log.points < 0 ? "bg-red-50 text-red-700" : "bg-gray-100 text-gray-700"}`}>
-                      {log.points > 0 ? `+${log.points}` : log.points}
-                    </span>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className={`text-sm font-black px-3 py-1 rounded-full ${log.points > 0 ? "bg-green-50 text-green-700" : log.points < 0 ? "bg-red-50 text-red-700" : "bg-gray-100 text-gray-700"}`}>
+                        {log.points > 0 ? `+${log.points}` : log.points}
+                      </span>
+                      <RequirePermission permissions={[PERMISSIONS.behavior.delete]}>
+                        <button
+                          type="button"
+                          onClick={() => setLogToDelete(log)}
+                          title="Delete this entry"
+                          className="bg-red-50 text-red-500 p-1.5 rounded-lg hover:bg-red-100"
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </RequirePermission>
+                    </div>
                   </li>
                 ))}
               </ul>
             )}
           </div>
         )}
+
+        <ConfirmDeleteModal
+          isOpen={!!logToDelete}
+          title="Delete Behavior Entry"
+          description="Are you sure you want to delete this behavior entry? Its points will be removed from the student's total."
+          itemName={logToDelete ? logToDelete.reason : undefined}
+          isDeleting={deleteMutation.isPending}
+          onConfirm={() => {
+            if (!logToDelete) return;
+            deleteMutation.mutate(logToDelete.id, {
+              onSettled: () => setLogToDelete(null),
+            });
+          }}
+          onCancel={() => setLogToDelete(null)}
+        />
       </div>
     </RequirePermission>
   );

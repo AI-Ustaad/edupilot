@@ -1,8 +1,9 @@
 "use client";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { Loader2, FileText, Save, Search, MessageSquare, AlertTriangle } from "lucide-react";
+import { Loader2, FileText, Save, Search, MessageSquare, AlertTriangle, Trash2 } from "lucide-react";
 import RequirePermission from "@/components/RequirePermission";
+import ConfirmDeleteModal from "@/components/ui/ConfirmDeleteModal";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useStudents } from "@/hooks/useStudents";
 import { useToast } from "@/components/ToastProvider";
@@ -39,6 +40,8 @@ function StudentCommentCard({ student }: { student: any }) {
   const [draft, setDraft] = useState("");
   const [saving, setSaving] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [commentToDelete, setCommentToDelete] = useState<StudentComment | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const comments: StudentComment[] = sortCommentsNewestFirst(student.comments || []);
   const latest = latestComment(student.comments || []);
@@ -60,6 +63,21 @@ function StudentCommentCard({ student }: { student: any }) {
     }
   };
 
+  const deleteComment = async () => {
+    if (!commentToDelete || deleting) return;
+    setDeleting(true);
+    try {
+      await apiClient.delete(`/students/${student.id}/comment?commentId=${commentToDelete.id}`);
+      await queryClient.invalidateQueries({ queryKey: ["students"] });
+      showToast("Comment deleted.", "success");
+    } catch (err) {
+      showToast(extractErrorMessage(err, "Failed to delete comment."), "error");
+    } finally {
+      setDeleting(false);
+      setCommentToDelete(null);
+    }
+  };
+
   return (
     <div className="bg-white border border-gray-200 rounded-2xl p-5 shadow-sm space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -77,7 +95,19 @@ function StudentCommentCard({ student }: { student: any }) {
 
       {latest ? (
         <div className="bg-gray-50 border border-gray-100 rounded-xl p-3">
-          <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-1">Latest remark</p>
+          <div className="flex items-start justify-between gap-2">
+            <p className="text-xs font-bold text-gray-500 uppercase tracking-wide mb-1">Latest remark</p>
+            <RequirePermission permissions={[PERMISSIONS.students.update]}>
+              <button
+                type="button"
+                onClick={() => setCommentToDelete(latest)}
+                title="Delete this comment"
+                className="bg-red-50 text-red-500 p-1.5 rounded-lg hover:bg-red-100 shrink-0"
+              >
+                <Trash2 size={15} />
+              </button>
+            </RequirePermission>
+          </div>
           <p className="text-sm text-gray-800 leading-relaxed">{latest.comment}</p>
           <p className="text-[11px] text-gray-400 mt-1">{formatCommentDate(latest.commentedAt)}</p>
         </div>
@@ -85,7 +115,7 @@ function StudentCommentCard({ student }: { student: any }) {
         <p className="text-sm text-gray-400">No report comments for this student yet.</p>
       )}
 
-      {comments.length > 2 && (
+      {comments.length > 1 && (
         <button
           type="button"
           onClick={() => setExpanded(!expanded)}
@@ -95,12 +125,27 @@ function StudentCommentCard({ student }: { student: any }) {
         </button>
       )}
 
-      {expanded && comments.length > 2 && (
+      {expanded && comments.length > 1 && (
         <div className="space-y-2">
-          {shownComments.slice(2).map((c) => (
-            <div key={c.id} className="border-l-2 border-blue-200 pl-3 py-1">
-              <p className="text-sm text-gray-800 leading-relaxed">{c.comment}</p>
-              <p className="text-[11px] text-gray-400 mt-0.5">{formatCommentDate(c.commentedAt)}</p>
+          {/* slice(1): the latest remark is already shown above; the old
+              slice(2) also hid the 2nd-newest comment, which then had no
+              delete button anywhere. */}
+          {shownComments.slice(1).map((c) => (
+            <div key={c.id} className="border-l-2 border-blue-200 pl-3 py-1 flex items-start justify-between gap-2">
+              <div>
+                <p className="text-sm text-gray-800 leading-relaxed">{c.comment}</p>
+                <p className="text-[11px] text-gray-400 mt-0.5">{formatCommentDate(c.commentedAt)}</p>
+              </div>
+              <RequirePermission permissions={[PERMISSIONS.students.update]}>
+                <button
+                  type="button"
+                  onClick={() => setCommentToDelete(c)}
+                  title="Delete this comment"
+                  className="bg-red-50 text-red-500 p-1.5 rounded-lg hover:bg-red-100 shrink-0"
+                >
+                  <Trash2 size={15} />
+                </button>
+              </RequirePermission>
             </div>
           ))}
         </div>
@@ -126,6 +171,16 @@ function StudentCommentCard({ student }: { student: any }) {
           </button>
         </div>
       </RequirePermission>
+
+      <ConfirmDeleteModal
+        isOpen={!!commentToDelete}
+        title="Delete Report Comment"
+        description="Are you sure you want to delete this report comment? It will be removed from the student profile."
+        itemName={commentToDelete ? commentToDelete.comment.slice(0, 200) : undefined}
+        isDeleting={deleting}
+        onConfirm={deleteComment}
+        onCancel={() => setCommentToDelete(null)}
+      />
     </div>
   );
 }
