@@ -79,4 +79,43 @@ export class BehaviorService implements IBehaviorService {
   async getBehaviorLogs(studentId: string, tenantId: string): Promise<(BehaviorLog & { id: string })[]> {
     return this.repo.findByStudent(studentId, tenantId, 20);
   }
+
+  // Delete one behavior log and reverse the points it added to the
+  // student's total, so the total stays honest after the entry is gone
+  // (recordBehavior adds log.points to behaviorPoints; deleting must
+  // subtract the same amount — including for negative-point logs, where
+  // subtracting a negative restores the deducted point).
+  async deleteBehaviorLog(logId: string, tenantId: string, userId: string): Promise<void> {
+    const log = await this.repo.findById(logId, tenantId);
+    if (!log) {
+      throw new Error(`Behavior log ${logId} not found or unauthorized for tenant`);
+    }
+
+    await this.repo.delete(logId, tenantId);
+
+    const student = await this.studentRepo.findById(log.studentId, tenantId);
+    if (student) {
+      const currentPoints = (student as any).behaviorPoints || 0;
+      await this.studentRepo.update(log.studentId, { behaviorPoints: currentPoints - Number(log.points || 0) } as any, tenantId);
+    }
+
+    await invalidateCache(`behavior:${tenantId}:${log.studentId}`);
+
+    await this.audit.log({
+      action: "behavior.deleted",
+      userId,
+      tenantId,
+      entityId: logId,
+      entityType: "behavior_log",
+      metadata: { studentId: log.studentId, points: log.points, reason: log.reason },
+    });
+
+    await eventBus.publish(EVENTS.BEHAVIOR_DELETED, {
+      tenantId,
+      studentId: log.studentId,
+      logId,
+      points: log.points,
+      deletedBy: userId,
+    }, tenantId);
+  }
 }

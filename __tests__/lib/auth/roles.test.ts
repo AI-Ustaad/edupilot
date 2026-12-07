@@ -50,4 +50,35 @@ describe('ROLE_PERMISSIONS', () => {
   test.each(['teacher', 'student', 'parent', 'accountant'])('%s does NOT receive fee archive permission', (role) => {
     expect(ROLE_PERMISSIONS[role]).not.toContain('fees.manage');
   });
+
+  // Delete-buttons fix (Dec 2026): the Parents page's useDeleteParent hook
+  // called DELETE /api/v1/admin/parents/[id], but no route existed and no
+  // role held parents.delete, so portal accounts could never be removed.
+  // The permission must be held by the admin role (and its aliases).
+  test.each(['admin', 'schoolAdmin', 'superAdmin', 'super_admin'])(
+    '%s can delete parent portal accounts (parents.delete)',
+    (role) => {
+      expect(ROLE_PERMISSIONS[role]).toContain('parents.delete');
+      expect(hasAnyPermission(role, ['parents.delete'])).toBe(true);
+    }
+  );
+
+  test.each(['teacher', 'student', 'parent', 'accountant'])('%s does NOT receive parent delete permission', (role) => {
+    expect(ROLE_PERMISSIONS[role]).not.toContain('parents.delete');
+  });
+
+  // Delete-buttons fix (Dec 2026): behavior logs had no delete path at all
+  // — no service method, no route, no button — and no role held
+  // behavior.delete. Admin and teacher (who record behavior) must hold it.
+  test.each(['admin', 'schoolAdmin', 'superAdmin', 'super_admin', 'teacher'])(
+    '%s can delete behavior entries (behavior.delete)',
+    (role) => {
+      expect(ROLE_PERMISSIONS[role]).toContain('behavior.delete');
+      expect(hasAnyPermission(role, ['behavior.delete'])).toBe(true);
+    }
+  );
+
+  test.each(['student', 'parent', 'accountant'])('%s does NOT receive behavior delete permission', (role) => {
+    expect(ROLE_PERMISSIONS[role]).not.toContain('behavior.delete');
+  });
 });

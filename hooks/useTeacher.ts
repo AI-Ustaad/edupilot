@@ -185,6 +185,24 @@ export const useBehaviorLogs = (studentId?: string) => {
   });
 };
 
+// Delete one behavior log (DELETE /api/v1/behavior/[id]). The service
+// reverses the points the log added to the student's total.
+export const useDeleteBehaviorLog = () => {
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
+  return useMutation({
+    mutationFn: async (id: string) => apiClient.delete(`/behavior/${id}`),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["behaviorLogs"] });
+      await queryClient.invalidateQueries({ queryKey: ["student"] });
+      showToast("Behavior entry deleted.", "success");
+    },
+    onError: () => {
+      showToast("Failed to delete behavior entry.", "error");
+    },
+  });
+};
+
 // 5. Skills & Achievements (B13/N10) — records via the dedicated skills
 // endpoint (/marks/skills), NOT the behavior endpoint. The old wiring posted
 // skills to /behavior, so no skill was ever saved and the Audit Center

@@ -733,6 +733,32 @@ export class StudentService implements IStudentService {
     }, tenantId);
   }
 
+  // Delete one report comment from the student document. Mirrors
+  // addComment: the comments array is read via getById (fromFirestore maps
+  // doc.comments) and written back whole via repository.update, so the
+  // comment disappears from every list that reads student.comments
+  // (teacher report-comments page, report card preview).
+  async removeComment(tenantId: string, studentId: string, commentId: string, userId: string): Promise<void> {
+    const student = await this.getById(tenantId, studentId);
+
+    if (!student) {
+      throw new BusinessError(`Student with ID ${studentId} not found`);
+    }
+
+    const existingComments = student.comments || [];
+    const remaining = existingComments.filter((c) => c.id !== commentId);
+
+    if (remaining.length === existingComments.length) {
+      throw new BusinessError(`Comment with ID ${commentId} not found`);
+    }
+
+    await this.repository.update(studentId, {
+      comments: remaining,
+      updatedBy: userId,
+      updatedAt: new Date()
+    }, tenantId);
+  }
+
   async promote(tenantId: string, studentIds: string[], newClass: string, newSection: string, academicYear: string, userId: string) {
     if (!studentIds || studentIds.length === 0) {
       return { success: true, promoted: 0, errors: [] as string[] };

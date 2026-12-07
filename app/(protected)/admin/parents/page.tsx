@@ -17,11 +17,13 @@ import {
   Filter,
   UserCheck,
   Send,
+  Trash2,
 } from "lucide-react";
 import RequirePermission from "@/components/RequirePermission";
+import ConfirmDeleteModal from "@/components/ui/ConfirmDeleteModal";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useStudents } from "@/hooks/useStudents";
-import { useParents, useCreateParent } from "@/hooks/useParents";
+import { useParents, useCreateParent, useDeleteParent } from "@/hooks/useParents";
 import { TableSkeleton } from "@/components/ui/skeleton/TableSkeleton";
 import { useToast } from "@/components/ToastProvider";
 import {
@@ -35,6 +37,12 @@ export default function ManageParents() {
   const { data: students = [], isLoading: studentsLoading } = useStudents();
   const { data: parentsList = [], isLoading: parentsLoading } = useParents();
   const createParentMutation = useCreateParent();
+  const deleteParentMutation = useDeleteParent();
+  // Portal account pending deletion in the confirm modal. Guardian rows
+  // ("Student Guardian Record") are synthetic ids aggregated from student
+  // admission profiles, not parent documents — they never get a delete
+  // button, so this state only ever holds a Registered Portal User.
+  const [parentToDelete, setParentToDelete] = useState<any | null>(null);
   const { showToast } = useToast();
 
   const [search, setSearch] = useState("");
@@ -412,7 +420,18 @@ export default function ManageParents() {
                       </td>
                       <td className="p-4 text-right">
                         {parent.accountType === "Registered Portal User" ? (
-                          <span className="text-xs text-gray-400 font-medium italic">Active</span>
+                          <div className="flex items-center justify-end gap-2">
+                            <span className="text-xs text-gray-400 font-medium italic">Active</span>
+                            <RequirePermission permissions={[PERMISSIONS.parents.delete]}>
+                              <button
+                                onClick={() => setParentToDelete(parent)}
+                                title="Delete this portal account"
+                                className="bg-red-50 hover:bg-red-100 text-red-500 p-2 rounded-lg transition"
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            </RequirePermission>
+                          </div>
                         ) : (
                           <button
                             onClick={() => handleInviteGuardian(parent)}
@@ -430,6 +449,21 @@ export default function ManageParents() {
             </div>
           )}
         </div>
+
+        <ConfirmDeleteModal
+          isOpen={!!parentToDelete}
+          title="Delete Parent Account"
+          description="Are you sure you want to delete this parent portal account? It will be removed from the Parents directory and will no longer be able to view linked students."
+          itemName={parentToDelete ? parentToDelete.fullName : undefined}
+          isDeleting={deleteParentMutation.isPending}
+          onConfirm={() => {
+            if (!parentToDelete) return;
+            deleteParentMutation.mutate(parentToDelete.id, {
+              onSettled: () => setParentToDelete(null),
+            });
+          }}
+          onCancel={() => setParentToDelete(null)}
+        />
       </div>
     </RequirePermission>
   );
