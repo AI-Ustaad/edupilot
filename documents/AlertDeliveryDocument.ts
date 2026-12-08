@@ -4,7 +4,7 @@
 // and what had no address — so a failed send is never silently swallowed —
 // and it is the dedupe store (a `sent` row for a dedupeKey blocks re-sends).
 
-export type ParentAlertType = "absence" | "fee-due" | "results" | "test";
+export type ParentAlertType = "absence" | "fee-due" | "results" | "test" | "payment-receipt";
 
 export type AlertDeliveryStatus = "sent" | "failed" | "no-email";
 
