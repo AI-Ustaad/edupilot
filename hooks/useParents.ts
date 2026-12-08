@@ -21,6 +21,23 @@ export const useParentDashboard = () => {
   });
 };
 
+// 🔄 Fetch Own Children's Transport (Parent) — route / stop / driver per child.
+// Scoped server-side: the API only ever returns the caller's own children.
+export const useParentTransport = (studentId?: string) => {
+  const { user } = useAuth();
+  const tenantId = user?.tenantId || "unknown";
+
+  return useQuery({
+    queryKey: ["parents", tenantId, "transport", studentId || "all"],
+    queryFn: async () => {
+      const qs = studentId ? `?studentId=${studentId}` : "";
+      const res = await apiClient.get(`/parents/transport${qs}`);
+      return safeArray(res);
+    },
+    enabled: !!tenantId && tenantId !== "unknown" && user?.role === 'parent',
+  });
+};
+
 // 🔄 Fetch Child Attendance History (Parent)
 export const useParentAttendance = (studentId?: string) => {
   const { user } = useAuth();

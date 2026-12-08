@@ -67,6 +67,10 @@ export interface StudentDocument {
     type: string;
   }>;
 
+  // Transport (feature #8): route + stop assignment (see TransportService).
+  transportRouteId?: string | null;
+  transportStopId?: string | null;
+
   // 🚀 Added for backward compatibility
   [key: string]: any;
 }

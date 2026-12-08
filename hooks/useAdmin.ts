@@ -89,6 +89,136 @@ export const useDeleteBus = () => {
   });
 };
 
+// 4b. Transport (feature #8): routes with ordered stops, drivers, student
+// assignments and per-trip boarding attendance.
+export const useTransportRoutes = () => {
+  const { user } = useAuth();
+  const tenantId = user?.tenantId || "unknown";
+  return useQuery({
+    queryKey: ["transportRoutes", tenantId],
+    queryFn: async () => safeArray(await apiClient.get("/transport/routes")),
+    enabled: !!tenantId && tenantId !== "unknown",
+    staleTime: 30_000,
+  });
+};
+
+export const useSaveTransportRoute = () => {
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
+  return useMutation({
+    mutationFn: async (data: any) =>
+      data.id ? apiClient.put(`/transport/routes/${data.id}`, data) : apiClient.post("/transport/routes", data),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["transportRoutes"] });
+      showToast("Route saved successfully!", "success");
+    },
+    onError: () => showToast("Failed to save route.", "error"),
+  });
+};
+
+export const useDeleteTransportRoute = () => {
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
+  return useMutation({
+    mutationFn: async (id: string) => apiClient.delete(`/transport/routes/${id}`),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["transportRoutes"] });
+      showToast("Route deleted successfully!", "success");
+    },
+    onError: () => showToast("Failed to delete route.", "error"),
+  });
+};
+
+export const useTransportDrivers = () => {
+  const { user } = useAuth();
+  const tenantId = user?.tenantId || "unknown";
+  return useQuery({
+    queryKey: ["transportDrivers", tenantId],
+    queryFn: async () => safeArray(await apiClient.get("/transport/drivers")),
+    enabled: !!tenantId && tenantId !== "unknown",
+    staleTime: 30_000,
+  });
+};
+
+export const useSaveTransportDriver = () => {
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
+  return useMutation({
+    mutationFn: async (data: any) =>
+      data.id ? apiClient.put(`/transport/drivers/${data.id}`, data) : apiClient.post("/transport/drivers", data),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["transportDrivers"] });
+      await queryClient.invalidateQueries({ queryKey: ["transportRoutes"] });
+      showToast("Driver saved successfully!", "success");
+    },
+    onError: () => showToast("Failed to save driver.", "error"),
+  });
+};
+
+export const useDeleteTransportDriver = () => {
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
+  return useMutation({
+    mutationFn: async (id: string) => apiClient.delete(`/transport/drivers/${id}`),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["transportDrivers"] });
+      await queryClient.invalidateQueries({ queryKey: ["transportRoutes"] });
+      showToast("Driver deleted successfully!", "success");
+    },
+    onError: () => showToast("Failed to delete driver.", "error"),
+  });
+};
+
+export const useTransportAssignedStudents = (routeId?: string) => {
+  const { user } = useAuth();
+  const tenantId = user?.tenantId || "unknown";
+  return useQuery({
+    queryKey: ["transportAssigned", tenantId, routeId || "none"],
+    queryFn: async () => safeArray(await apiClient.get(`/transport/assignments?routeId=${routeId}`)),
+    enabled: !!tenantId && tenantId !== "unknown" && !!routeId,
+    staleTime: 30_000,
+  });
+};
+
+export const useAssignTransportStudent = () => {
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
+  return useMutation({
+    mutationFn: async (data: { studentId: string; routeId: string | null; stopId: string | null }) =>
+      apiClient.post("/transport/assignments", data),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["transportAssigned"] });
+      showToast("Student transport updated!", "success");
+    },
+    onError: () => showToast("Failed to update student transport.", "error"),
+  });
+};
+
+export const useTransportBoarding = (routeId?: string, tripDate?: string, direction?: string) => {
+  const { user } = useAuth();
+  const tenantId = user?.tenantId || "unknown";
+  return useQuery({
+    queryKey: ["transportBoarding", tenantId, routeId || "none", tripDate || "", direction || ""],
+    queryFn: async () =>
+      safeArray(await apiClient.get(`/transport/boarding?routeId=${routeId}&tripDate=${tripDate}&direction=${direction}`)),
+    enabled: !!tenantId && tenantId !== "unknown" && !!routeId && !!tripDate && !!direction,
+    staleTime: 10_000,
+  });
+};
+
+export const useMarkBoarding = () => {
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
+  return useMutation({
+    mutationFn: async (data: { routeId: string; tripDate: string; direction: string; studentId: string; stopId?: string | null; status: string }) =>
+      apiClient.post("/transport/boarding", data),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["transportBoarding"] });
+    },
+    onError: () => showToast("Failed to mark boarding.", "error"),
+  });
+};
+
 // 5. Users & Roles
 export const useUsers = () => {
   const { user } = useAuth();
