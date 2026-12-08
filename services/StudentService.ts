@@ -2,7 +2,8 @@
 import { CreateStudentSchema } from "@/dto/CreateStudentDTO";
 import type { CreateStudentDTO, UpdateStudentDTO } from "@/dto";
 import { StudentPersistenceMapper } from "@/lib/mappers/StudentPersistenceMapper";
-import { BusinessError } from "@/errors";
+import { BusinessError, ValidationError } from "@/errors";
+import { validateGuardianEmail } from "@/lib/validation/contact";
 import { SubscriptionLimitException } from "@/errors/AppError";
 import { StudentRepository } from "@/repositories/student.repository";
 import { AttendanceRepository } from "@/repositories/attendance.repository";
@@ -122,6 +123,23 @@ export class StudentService implements IStudentService {
 
   async create(data: CreateStudentDTO | any, tenantId: string, userId: string): Promise<StudentEntity> {
     const normalizedInput = normalizeCreateStudentInput(data);
+
+    // Guardian email is REQUIRED (feature #2 follow-up, 8 Dec 2026):
+    // parent alerts can only reach a parent when an email is on file.
+    // Validate BEFORE the Zod parse — a ZodError would surface as a 500,
+    // while a missing/invalid email must be a 400 with a clear message.
+    const emailCheck = validateGuardianEmail(
+      (data as any)?.guardianEmail || (data as any)?.email || normalizedInput.contacts?.email || ""
+    );
+    if (emailCheck.error) {
+      throw new ValidationError(emailCheck.error);
+    }
+    const guardianEmail = emailCheck.value;
+
+    // Store the trimmed, validated email — a value typed with surrounding
+    // spaces must not fail the schema's email check downstream.
+    normalizedInput.contacts = { ...normalizedInput.contacts, email: guardianEmail };
+
     const validatedDTO = CreateStudentSchema.parse(normalizedInput);
 
     // B23: roll numbers are never left blank — a new admission without an
@@ -140,6 +158,12 @@ export class StudentService implements IStudentService {
 
     const entity = StudentPersistenceMapper.fromDTO(validatedDTO);
     const document = StudentPersistenceMapper.toFirestore(entity, userId);
+
+    // Guardian email (feature #2): the flat field is set from the
+    // validated effective email (guardianEmail or email — the Add form
+    // sends `email`), so the Parents Directory and the parent-alert
+    // recipient resolution can read it directly.
+    (document as any).guardianEmail = guardianEmail;
 
     if (document.rollNumber && typeof this.repository.findByRollNumber === "function") {
       const rollNum = typeof document.rollNumber === "string" ? document.rollNumber : String(document.rollNumber);
@@ -299,6 +323,18 @@ export class StudentService implements IStudentService {
       metadata: { ...current.metadata, ...(data.metadata || {}) },
     };
 
+    // Guardian email is REQUIRED on every save (feature #2 follow-up,
+    // 8 Dec 2026): the effective email is the one supplied in this edit,
+    // else the one already stored on the record. Existing records are NOT
+    // migrated — the requirement bites only when a record is saved.
+    const updateEmailCheck = validateGuardianEmail(
+      flatGuardianEmail || flatEmail || merged.contacts?.email || (existing as any).guardianEmail || (existing as any).email || ""
+    );
+    if (updateEmailCheck.error) {
+      throw new ValidationError(updateEmailCheck.error);
+    }
+    const guardianEmail = updateEmailCheck.value;
+
     // B23: a live student without a roll number ("N/A" in the list) gets
     // the smallest unused roll number on their next edit, unless the edit
     // itself provides one. Never renumbers a student who already has one.
@@ -343,7 +379,13 @@ export class StudentService implements IStudentService {
     }
     if (flatGuardianName) document.guardianName = flatGuardianName;
     if (flatGuardianPhone) document.guardianPhone = flatGuardianPhone;
-    if (flatEmail) document.email = flatEmail;
+    // Guardian email (feature #2 follow-up): the validated effective
+    // email is always persisted — flat `guardianEmail` for the Parents
+    // Directory / alert recipient resolution, and `email` for the
+    // contacts mapping — so an edit can never leave the record without
+    // a reachable parent email.
+    (document as any).guardianEmail = guardianEmail;
+    document.email = guardianEmail;
     if (flatPhone) document.phone = flatPhone;
     if (flatAddress) document.address = flatAddress;
     if (flatDob) document.dob = flatDob;

@@ -42,6 +42,10 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
     // Same bug class as B11/syllabus and parents.delete — the Adjustments
     // page and its API routes gate on these, so the role must hold them.
     "adjustments.view", "adjustments.manage",
+    // Parent email alerts (Dec 2026, feature #2): the Email Alerts admin
+    // page and its API routes gate on these, so the role must hold them.
+    // Same bug class as B11/syllabus — a gate no role holds 403s everyone.
+    "alerts.view", "alerts.manage",
     "aiExamGenerator", "aiTimetable",
     "academics.view", "academics.manage",
     "exams.view", "exams.create", "exams.update", "exams.delete",

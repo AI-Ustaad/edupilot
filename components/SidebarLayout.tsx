@@ -15,7 +15,7 @@ import {
   UserCheck, UserPlus, Library,
   Bot, FileQuestion, BrainCircuit, School, Activity, Briefcase,
   ArrowUpDown, Shield, Globe, FileText, Film, MessageSquare,
-  ScanLine, Compass, Sliders, ArrowLeftRight
+  ScanLine, Compass, Sliders, ArrowLeftRight, Mail
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { ROLE_PERMISSIONS } from "@/lib/auth/roles";
@@ -160,6 +160,7 @@ const MENU_GROUPS = [
     key: "parents",
     items: [
       { name: "Parent Directory", icon: Heart, path: "/admin/parents", permission: "parents.view" },
+      { name: "Email Alerts", icon: Mail, path: "/admin/alerts", permission: "alerts.view" },
       { name: "Parent Dashboard", icon: Globe, path: "/parent/dashboard", permission: "parents.view" },
       { name: "Parent Chat", icon: MessageSquare, path: "/parent/chat", permission: "parents.view" },
     ],
