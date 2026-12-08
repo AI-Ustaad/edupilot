@@ -14,6 +14,7 @@ const NAV_LINKS = [
   { href: "/parent/fees", label: "Fees", icon: Wallet },
   { href: "/parent/timetable", label: "Timetable", icon: Clock },
   { href: "/parent/homework", label: "Homework", icon: BookOpen },
+  { href: "/parent/library", label: "Library", icon: BookOpen },
   { href: "/parent/chat", label: "Chat", icon: MessageSquare },
 ];
 

@@ -40,6 +40,11 @@ export const CreateBookSchema = z.object({
   isbn: z.string().optional(),
   publisher: z.string().optional(),
   description: z.string().optional(),
+  // Library (#7) physical-stock fields — optional so digital-only
+  // Smart Book Center books are unaffected.
+  category: z.string().optional(),
+  totalCopies: z.number().int().min(0, "Total copies cannot be negative").optional(),
+  availableCopies: z.number().int().min(0, "Available copies cannot be negative").optional(),
 });
 export type CreateBookInput = z.infer<typeof CreateBookSchema>;
 

@@ -43,6 +43,12 @@ export interface LessonPlan {
 }
 
 // ─── Book ────────────────────────────────────────────────────
+// Smart Book Center model (digital catalogue). The Library feature (#7)
+// reuses this model for the physical catalogue: `category` groups books
+// on the shelf, and `totalCopies` / `availableCopies` track physical
+// stock. All three are optional so existing digital-only books (no stock)
+// keep working untouched — a book with no totalCopies simply cannot be
+// issued.
 export interface Book {
   id: string;
   tenantId: string;
@@ -53,6 +59,9 @@ export interface Book {
   isbn?: string;
   publisher?: string;
   description?: string;
+  category?: string;
+  totalCopies?: number;
+  availableCopies?: number;
   createdAt: Date;
   updatedAt?: Date;
 }

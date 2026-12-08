@@ -174,6 +174,13 @@ export const ALL_MENU_GROUPS: MenuGroupDef[] = [
         requiredPermission: "academics.view",
       },
       {
+        id: "library",
+        name: "Library",
+        icon: BookOpen,
+        path: "/admin/library",
+        requiredPermission: "library.view",
+      },
+      {
         id: "exams-mgmt",
         name: "Exams",
         icon: Award,

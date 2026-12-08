@@ -32,6 +32,10 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
     // and the menu on academics.view, which admin does hold.
     "syllabus.view", "syllabus.create", "syllabus.update", "syllabus.delete",
     "bookCenter.view", "bookCenter.create", "bookCenter.update", "bookCenter.delete",
+    // Library (Dec 2026, feature #7): the Library admin page and its API
+    // routes gate on these, so the role must hold them. Same bug class as
+    // B11/syllabus — a gate no role holds 403s everyone.
+    "library.view", "library.create", "library.update", "library.delete", "library.manage",
     "behavior.view", "behavior.create", "behavior.delete",
     "skills.view", "skills.create",
     "ai.view", "chat.send", "chat.view",

@@ -24,6 +24,7 @@ export * from "./job.repository";
 export * from "./leave.repository";
 export * from "./ledger.repository";
 export * from "./lesson-plan.repository";
+export * from "./library-loan.repository";
 export * from "./marks.repository";
 export * from "./menu.repository";
 export * from "./parents.repository";
