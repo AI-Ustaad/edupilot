@@ -1,7 +1,7 @@
 "use client";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
-import { LogOut, Home, CalendarCheck, Award, Wallet, Clock, BookOpen, MessageSquare } from "lucide-react";
+import { LogOut, Home, CalendarCheck, Award, Wallet, Clock, BookOpen, MessageSquare, ClipboardList, Timer } from "lucide-react";
 import { signOut } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import RequirePermission from "@/components/RequirePermission";
@@ -14,6 +14,8 @@ const NAV_LINKS = [
   { href: "/parent/fees", label: "Fees", icon: Wallet },
   { href: "/parent/timetable", label: "Timetable", icon: Clock },
   { href: "/parent/homework", label: "Homework", icon: BookOpen },
+  { href: "/parent/assignments", label: "Assignments", icon: ClipboardList },
+  { href: "/parent/exams", label: "Exams", icon: Timer },
   { href: "/parent/chat", label: "Chat", icon: MessageSquare },
 ];
 

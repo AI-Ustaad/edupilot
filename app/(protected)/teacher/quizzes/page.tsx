@@ -15,7 +15,7 @@ import { TableSkeleton } from "@/components/Skeletons";
 import { formatClassLabel, cleanSectionName, extractUniqueClasses } from "@/lib/utils/formatClassLabel";
 import ConfirmDeleteModal from "@/components/ui/ConfirmDeleteModal";
 
-interface Question { question: string; options: string[]; correct: string; }
+interface Question { question: string; options: string[]; correct: string | string[]; type?: "single" | "multi"; marks?: number; }
 
 export default function TeacherQuizzesPage() {
   const { user } = useAuth();
@@ -44,7 +44,10 @@ export default function TeacherQuizzesPage() {
   const [classGrade, setClassGrade] = useState("");
   const [section, setSection] = useState("");
   const [subject, setSubject] = useState("");
-  const [questions, setQuestions] = useState<Question[]>([{ question: "", options: ["", "", "", ""], correct: "" }]);
+  const [mode, setMode] = useState<"quiz" | "exam">("quiz");
+  const [durationMinutes, setDurationMinutes] = useState(30);
+  const [term, setTerm] = useState("Final Exams");
+  const [questions, setQuestions] = useState<Question[]>([{ question: "", options: ["", "", "", ""], correct: "", type: "single", marks: 1 }]);
 
   const createMutation = useMutation({
     mutationFn: async (data: any) => apiClient.post("/quizzes", data),
@@ -53,7 +56,8 @@ export default function TeacherQuizzesPage() {
       await queryClient.refetchQueries({ queryKey: ["quizzes"] });
       showToast("Quiz published successfully!", "success");
       setTitle(""); setClassGrade(""); setSection(""); setSubject("");
-      setQuestions([{ question: "", options: ["", "", "", ""], correct: "" }]);
+      setMode("quiz"); setDurationMinutes(30); setTerm("Final Exams");
+      setQuestions([{ question: "", options: ["", "", "", ""], correct: "", type: "single", marks: 1 }]);
     },
     onError: () => showToast("Failed to create quiz.", "error"),
   });
@@ -83,7 +87,17 @@ export default function TeacherQuizzesPage() {
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title || !classGrade || !section || questions.length === 0) return;
-    createMutation.mutate({ title, classGrade, section, subject, questions });
+    if (mode === "exam" && (!durationMinutes || durationMinutes < 1 || durationMinutes > 180)) return;
+    createMutation.mutate({
+      title, classGrade, section, subject, mode,
+      ...(mode === "exam" ? { durationMinutes, term } : {}),
+      questions: questions.map((q) => ({
+        ...q,
+        correct: q.type === "multi"
+          ? (Array.isArray(q.correct) ? q.correct : (q.correct ? [q.correct] : []))
+          : (Array.isArray(q.correct) ? q.correct[0] ?? "" : q.correct),
+      })),
+    });
   };
 
   if (isLoading) return <div className="p-8"><TableSkeleton rows={5} cols={4} /></div>;
@@ -108,6 +122,20 @@ export default function TeacherQuizzesPage() {
               </select>
               <input type="text" placeholder="Subject" value={subject} onChange={e => setSubject(e.target.value)} list="subject-list" className="border bg-gray-50 rounded-xl p-3" required />
               <datalist id="subject-list">{subjects.map(s => <option key={s} value={s} />)}</datalist>
+              <select value={mode} onChange={e => setMode(e.target.value as "quiz" | "exam")} className="border bg-gray-50 rounded-xl p-3" title="Quiz = untimed practice; Exam = timed, one attempt, auto-graded into marks">
+                <option value="quiz">Quiz (untimed practice)</option>
+                <option value="exam">Exam (timed, one attempt)</option>
+              </select>
+              {mode === "exam" && (
+                <>
+                  <input type="number" min={1} max={180} placeholder="Duration (minutes)" value={durationMinutes} onChange={e => setDurationMinutes(Number(e.target.value))} className="border bg-gray-50 rounded-xl p-3" required />
+                  <select value={term} onChange={e => setTerm(e.target.value)} className="border bg-gray-50 rounded-xl p-3">
+                    <option value="Final Exams">Final Exams</option>
+                    <option value="1st Term">1st Term</option>
+                    <option value="2nd Term">2nd Term</option>
+                  </select>
+                </>
+              )}
             </div>
 
             <div className="space-y-4">
@@ -117,14 +145,31 @@ export default function TeacherQuizzesPage() {
                   <span className="absolute -top-3 -left-3 bg-blue-600 text-white w-7 h-7 rounded-full flex items-center justify-center font-bold text-sm">{qIndex + 1}</span>
                   <input placeholder={`Question ${qIndex + 1}`} value={q.question} onChange={e => { const arr = [...questions]; arr[qIndex].question = e.target.value; setQuestions(arr); }} className="w-full border rounded-lg p-3" required />
                   <div className="grid grid-cols-2 gap-3">
+                    <select value={q.type || "single"} onChange={e => { const arr = [...questions]; arr[qIndex].type = e.target.value as "single" | "multi"; setQuestions(arr); }} className="border rounded-lg p-3 bg-white">
+                      <option value="single">Single answer</option>
+                      <option value="multi">Multiple answers (partial credit)</option>
+                    </select>
+                    <input type="number" min={0.5} max={100} step={0.5} placeholder="Marks" value={q.marks ?? 1} onChange={e => { const arr = [...questions]; arr[qIndex].marks = Number(e.target.value) || 1; setQuestions(arr); }} className="border rounded-lg p-3" />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
                     {q.options.map((opt, optIndex) => (
                       <input key={optIndex} placeholder={`Option ${optIndex + 1}`} value={opt} onChange={e => { const arr = [...questions]; arr[qIndex].options[optIndex] = e.target.value; setQuestions(arr); }} className="border rounded-lg p-3" required />
                     ))}
                   </div>
-                  <input placeholder="Correct Answer (Must match exactly)" value={q.correct} onChange={e => { const arr = [...questions]; arr[qIndex].correct = e.target.value; setQuestions(arr); }} className="w-full border-2 border-green-400 bg-green-50 rounded-lg p-3" required />
+                  <input
+                    placeholder={q.type === "multi" ? "Correct Answers (comma-separated, must match options exactly)" : "Correct Answer (Must match exactly)"}
+                    value={Array.isArray(q.correct) ? q.correct.join(", ") : q.correct}
+                    onChange={e => {
+                      const arr = [...questions];
+                      arr[qIndex].correct = q.type === "multi"
+                        ? e.target.value.split(",").map((s) => s.trim()).filter(Boolean)
+                        : e.target.value;
+                      setQuestions(arr);
+                    }}
+                    className="w-full border-2 border-green-400 bg-green-50 rounded-lg p-3" required />
                 </div>
               ))}
-              <button type="button" onClick={() => setQuestions([...questions, { question: "", options: ["", "", "", ""], correct: "" }])} className="text-blue-600 font-bold flex items-center gap-1 bg-blue-50 px-4 py-2 rounded-lg">
+              <button type="button" onClick={() => setQuestions([...questions, { question: "", options: ["", "", "", ""], correct: "", type: "single", marks: 1 }])} className="text-blue-600 font-bold flex items-center gap-1 bg-blue-50 px-4 py-2 rounded-lg">
                 <Plus size={16} /> Add Question
               </button>
             </div>
@@ -142,17 +187,27 @@ export default function TeacherQuizzesPage() {
             <tr>
               <th className="p-4 font-bold">Title</th>
               <th className="p-4 font-bold">Class</th>
+              <th className="p-4 font-bold">Mode</th>
               <th className="p-4 font-bold text-right">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y">
             {quizzes.length === 0 ? (
-              <tr><td colSpan={3} className="p-8 text-center text-gray-400">No quizzes created yet.</td></tr>
+              <tr><td colSpan={4} className="p-8 text-center text-gray-400">No quizzes created yet.</td></tr>
             ) : (
               quizzes.map((q: any) => (
                 <tr key={q.id} className="hover:bg-gray-50">
                   <td className="p-4 font-bold text-gray-900">{q.title}</td>
                   <td className="p-4 text-gray-700 font-medium">{q.classGrade} {q.section}</td>
+                  <td className="p-4">
+                    {(q.mode ?? "quiz") === "exam" ? (
+                      <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
+                        Exam • {q.durationMinutes ?? "—"} min • {q.totalMarks ?? (q.questions?.length || 0)} marks
+                      </span>
+                    ) : (
+                      <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-gray-100 text-gray-600 border border-gray-200">Quiz</span>
+                    )}
+                  </td>
                   <td className="p-4 text-right">
                     <div className="flex justify-end items-center gap-2">
                       <Link href={`/teacher/quizzes/results?quizId=${q.id}`} className="text-blue-600 hover:bg-blue-50 px-3 py-2 rounded-lg inline-flex items-center gap-1 text-sm font-bold border border-blue-100">

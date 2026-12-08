@@ -1,11 +1,24 @@
 "use client";
 import React from "react";
 import Link from "next/link";
-import { FileText, Plus, UploadCloud, ArrowRight, Award, PenTool } from "lucide-react";
+import { FileText, Plus, UploadCloud, ArrowRight, Award, PenTool, Timer } from "lucide-react";
 import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
+import { useQuery } from "@tanstack/react-query";
+import apiClient from "@/lib/api/client";
+import { safeArray } from "@/lib/api/safeResponse";
 
 export default function ExamCenterPage() {
+  // Live online exams (LMS #6): exam-mode quizzes, auto-graded into marks.
+  const { data: quizzes = [] } = useQuery({
+    queryKey: ["quizzes", "exam-center"],
+    queryFn: async () => {
+      const res = await apiClient.get("/quizzes");
+      const data = res.data;
+      return safeArray(data?.data || data).filter((q: any) => (q.mode ?? "quiz") === "exam");
+    },
+    staleTime: 0,
+  });
   const activeExamTerms = [
     { term: "Final Exams", classGrade: "Class 10", section: "Section A", status: "Marks Entered", count: "3 Subjects • 1 Student Recorded (Imran Haider #103)" },
     { term: "2nd Term", classGrade: "Class 10", section: "Section A", status: "Scheduled", count: "Active Session" },
@@ -56,6 +69,35 @@ export default function ExamCenterPage() {
           </Link>
         </div>
       </RequirePermission>
+
+      <div className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm mt-8">
+        <div className="flex items-center justify-between mb-4">
+          <h2 className="font-bold text-gray-800 flex items-center gap-2"><Timer size={18} className="text-indigo-600" /> Online Exams (Timed, Auto-Graded)</h2>
+          <Link href="/teacher/quizzes" className="text-xs font-bold text-blue-600 hover:text-blue-700">Create Exam →</Link>
+        </div>
+        {quizzes.length === 0 ? (
+          <p className="text-sm text-gray-400 font-medium">No online exams yet. Create one from Teacher → Quizzes by choosing “Exam” mode with a duration.</p>
+        ) : (
+          <div className="divide-y divide-gray-100">
+            {quizzes.map((q: any) => (
+              <div key={q.id} className="py-4 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h3 className="font-bold text-gray-900 flex items-center gap-2">
+                    {q.title}
+                    <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">Exam</span>
+                  </h3>
+                  <p className="text-xs text-gray-400 mt-0.5">
+                    {q.classGrade} - {q.section} • {q.subject || "—"} • {q.durationMinutes ?? "—"} min • {q.totalMarks ?? (q.questions?.length || 0)} marks • {q.term || "Final Exams"}
+                  </p>
+                </div>
+                <Link href={`/teacher/quizzes/results?quizId=${q.id}`} className="inline-flex items-center gap-1 text-xs font-bold text-blue-600 hover:text-blue-700 transition">
+                  View Results <ArrowRight size={14} />
+                </Link>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       <div className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm mt-8">
         <div className="flex items-center justify-between mb-4">

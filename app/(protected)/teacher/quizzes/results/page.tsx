@@ -39,13 +39,13 @@ export default function QuizResultsPage() {
           <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200">
             <p className="text-gray-500 font-bold text-sm">Average Score</p>
             <p className="text-3xl font-black text-green-600 mt-1">
-              {results.length > 0 ? Math.round(results.reduce((sum: number, r: any) => sum + (r.score || 0), 0) / results.length) : 0}%
+              {results.length > 0 ? Math.round(results.reduce((sum: number, r: any) => sum + (r.percentage ?? r.score ?? 0), 0) / results.length) : 0}%
             </p>
           </div>
           <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-200">
             <p className="text-gray-500 font-bold text-sm">Highest Score</p>
             <p className="text-3xl font-black text-blue-600 mt-1">
-              {results.length > 0 ? Math.max(...results.map((r: any) => r.score || 0)) : 0}%
+              {results.length > 0 ? Math.max(...results.map((r: any) => r.percentage ?? r.score ?? 0)) : 0}%
             </p>
           </div>
         </div>
@@ -64,15 +64,41 @@ export default function QuizResultsPage() {
                   <tr>
                     <th className="p-4 font-bold text-gray-600">Student Name</th>
                     <th className="p-4 font-bold text-gray-600">Score</th>
+                    <th className="p-4 font-bold text-gray-600">Marks</th>
+                    <th className="p-4 font-bold text-gray-600">Grade</th>
+                    <th className="p-4 font-bold text-gray-600">Per-Question</th>
                     <th className="p-4 font-bold text-gray-600">Submitted At</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
                   {results.map((res: any) => (
-                    <tr key={res.id} className="hover:bg-gray-50 transition-colors">
+                    <tr key={res.id} className="hover:bg-gray-50 transition-colors align-top">
                       <td className="p-4 font-bold text-gray-900">{res.studentName}</td>
-                      <td className="p-4 font-bold text-blue-600">{res.score}%</td>
-                      <td className="p-4 text-gray-500">{res.createdAt?.toDate ? new Date(res.createdAt.toDate()).toLocaleString() : "N/A"}</td>
+                      <td className="p-4 font-bold text-blue-600">{res.percentage ?? res.score ?? 0}%</td>
+                      <td className="p-4 font-bold text-gray-900">
+                        {res.earned !== undefined && res.totalMarks !== undefined ? `${res.earned}/${res.totalMarks}` : `${res.correct ?? 0}/${res.total ?? 0}`}
+                      </td>
+                      <td className="p-4 font-bold text-gray-900">{res.grade ?? "—"}</td>
+                      <td className="p-4 text-gray-600">
+                        {Array.isArray(res.answers) && res.answers.length > 0 ? (
+                          <div className="flex flex-wrap gap-1">
+                            {res.answers.map((a: any, i: number) => (
+                              <span
+                                key={a.questionId || i}
+                                title={`Q${i + 1}: ${a.earned !== undefined ? `${a.earned}/${a.max}` : a.correct ? "correct" : "wrong"}`}
+                                className={`w-6 h-6 rounded-full inline-flex items-center justify-center text-[10px] font-black ${
+                                  a.correct === true ? "bg-emerald-100 text-emerald-700" :
+                                  a.correct === "partial" ? "bg-amber-100 text-amber-700" :
+                                  "bg-red-100 text-red-600"
+                                }`}
+                              >
+                                {i + 1}
+                              </span>
+                            ))}
+                          </div>
+                        ) : "—"}
+                      </td>
+                      <td className="p-4 text-gray-500">{res.submittedAt || res.createdAt ? new Date((res.submittedAt || res.createdAt)?.toDate ? (res.submittedAt || res.createdAt).toDate() : (res.submittedAt || res.createdAt)).toLocaleString() : "N/A"}</td>
                     </tr>
                   ))}
                 </tbody>
