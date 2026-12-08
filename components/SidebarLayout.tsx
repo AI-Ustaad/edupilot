@@ -30,6 +30,7 @@ const MENU_GROUPS = [
     items: [
       { name: "Overview", icon: LayoutDashboard, path: "/dashboard", permission: "analytics.view" },
       { name: "Analytics", icon: TrendingUp, path: "/admin/analytics", permission: "analytics.view" },
+      { name: "Reports", icon: FileText, path: "/admin/reports", permission: "reports.view" },
       { name: "Config Dashboard", icon: Activity, path: "/admin/configuration-dashboard", permission: "settings.manage" },
     ],
   },

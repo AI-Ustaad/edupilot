@@ -46,6 +46,11 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
     // page and its API routes gate on these, so the role must hold them.
     // Same bug class as B11/syllabus — a gate no role holds 403s everyone.
     "alerts.view", "alerts.manage",
+    // Report builder + scheduled reports + early-warning (Dec 2026,
+    // Top 10 #10): the Reports admin page and its API routes gate on
+    // reports.*, so the role must hold them (same bug class as above).
+    "reports.view", "reports.create", "reports.update", "reports.delete",
+    "reports.generate", "reports.export",
     "aiExamGenerator", "aiTimetable",
     "academics.view", "academics.manage",
     "exams.view", "exams.create", "exams.update", "exams.delete",
