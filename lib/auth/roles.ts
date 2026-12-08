@@ -46,6 +46,10 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
     // page and its API routes gate on these, so the role must hold them.
     // Same bug class as B11/syllabus — a gate no role holds 403s everyone.
     "alerts.view", "alerts.manage",
+    // Student health records (Dec 2026, feature #4): admin full access;
+    // teacher/parent reads are class-scoped / own-child-scoped in
+    // HealthService, on top of these permission gates.
+    "health.view", "health.manage",
     "aiExamGenerator", "aiTimetable",
     "academics.view", "academics.manage",
     "exams.view", "exams.create", "exams.update", "exams.delete",
@@ -76,6 +80,9 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
     "exams.view", "marks.view", "marks.create", "marks.update",
     "timetable.view",
     "communication.send",
+    // Student health records (feature #4): class-scoped read only — the
+    // service checks the student is in the teacher's assigned classes.
+    "health.view",
   ],
   accountant: [
     "fees.view", "fees.create", "fees.update",
@@ -89,6 +96,9 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
     // the full guardians directory and see other families' contact details.
     "parents.view",
     "chat.send", "chat.view",
+    // Student health records (feature #4): own-child read only — the
+    // service checks isParentOf for every student requested.
+    "health.view",
   ],
   student: [
     "students.view",

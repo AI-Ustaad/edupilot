@@ -15,7 +15,7 @@ import {
   UserCheck, UserPlus, Library,
   Bot, FileQuestion, BrainCircuit, School, Activity, Briefcase,
   ArrowUpDown, Shield, Globe, FileText, Film, MessageSquare,
-  ScanLine, Compass, Sliders, ArrowLeftRight, Mail
+  ScanLine, Compass, Sliders, ArrowLeftRight, Mail, HeartPulse
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { ROLE_PERMISSIONS } from "@/lib/auth/roles";
@@ -41,6 +41,7 @@ const MENU_GROUPS = [
       { name: "All Students", icon: Users, path: "/students", permission: "students.view" },
       { name: "Add Student", icon: UserPlus, path: "/students/add", permission: "students.create" },
       { name: "Student 360", icon: Activity, path: "/student-profile", permission: "students.view" },
+      { name: "Health Records", icon: HeartPulse, path: "/admin/health", permission: "health.view" },
       { name: "OCR Admission", icon: ScanLine, path: "/students/ocr-admission", permission: "students.create" },
       { name: "Promote Students", icon: ArrowUpDown, path: "/admin/promote", permission: "students.update" },
       { name: "Admissions", icon: FileText, path: "/admin/admissions", permission: "students.create" },
@@ -108,6 +109,7 @@ const MENU_GROUPS = [
       { name: "Lesson Plans", icon: Calendar, path: "/teacher/lesson-plans", permission: "lessonPlans.create" },
       { name: "Skills Assessment", icon: Activity, path: "/teacher/skills", permission: "skills.view" },
       { name: "Behavior Points", icon: PlusCircle, path: "/teacher/behavior", permission: "behavior.view" },
+      { name: "Class Health", icon: HeartPulse, path: "/teacher/health", permission: "health.view" },
       { name: "Report Comments", icon: MessageSquare, path: "/teacher/report-comments", permission: "students.view" },
       { name: "Teacher Chat", icon: MessageSquare, path: "/teacher/chat", permission: "chat.send" },
     ],
@@ -162,6 +164,7 @@ const MENU_GROUPS = [
       { name: "Parent Directory", icon: Heart, path: "/admin/parents", permission: "parents.view" },
       { name: "Email Alerts", icon: Mail, path: "/admin/alerts", permission: "alerts.view" },
       { name: "Parent Dashboard", icon: Globe, path: "/parent/dashboard", permission: "parents.view" },
+      { name: "Child Health", icon: HeartPulse, path: "/parent/health", permission: "health.view" },
       { name: "Parent Chat", icon: MessageSquare, path: "/parent/chat", permission: "parents.view" },
     ],
   },

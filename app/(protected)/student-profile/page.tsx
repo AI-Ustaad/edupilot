@@ -15,11 +15,17 @@ import {
   Eye,
   ClipboardCheck,
   Activity,
-  Wallet
+  Wallet,
+  HeartPulse,
+  Pencil,
+  Trash2
 } from "lucide-react";
 import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useStudent, useStudents } from "@/hooks/useStudents";
+import { useAdminHealth, useUpsertHealth, useDeleteHealth } from "@/hooks/useHealth";
+import HealthRecordCard from "@/components/health/HealthRecordCard";
+import HealthRecordForm from "@/components/health/HealthRecordForm";
 import { CardSkeleton } from "@/components/Skeletons";
 
 export default function StudentProfilePage() {
@@ -29,6 +35,12 @@ export default function StudentProfilePage() {
   
   // Single student query
   const { data: profile, isLoading, isError } = useStudent(id || "");
+
+  // Health record (Top 10 feature #4)
+  const { data: healthRecord, isLoading: healthLoading } = useAdminHealth(id || undefined);
+  const upsertHealth = useUpsertHealth(id || "");
+  const deleteHealth = useDeleteHealth(id || "");
+  const [editingHealth, setEditingHealth] = useState(false);
 
   // Student directory fallback when no id is provided
   const { data: studentsData, isLoading: listLoading } = useStudents();
@@ -159,6 +171,56 @@ export default function StudentProfilePage() {
               </div>
             </div>
           </div>
+        </div>
+
+        {/* Health Record (Top 10 feature #4) */}
+        <div className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm">
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-lg font-bold text-gray-800 flex items-center gap-2">
+              <HeartPulse className="text-red-500" /> Health Record
+            </h3>
+            <RequirePermission permissions={[PERMISSIONS.health.manage]}>
+              <div className="flex gap-2">
+                {!editingHealth && (
+                  <button
+                    onClick={() => setEditingHealth(true)}
+                    className="text-xs font-bold text-blue-600 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-lg flex items-center gap-1 transition"
+                  >
+                    <Pencil size={14} /> {healthRecord ? "Edit" : "Add record"}
+                  </button>
+                )}
+                {!editingHealth && healthRecord && !(healthRecord as any).seededFromStudent && (
+                  <button
+                    onClick={async () => {
+                      if (confirm("Delete this health record? The student's file values (blood group / conditions) will still show.")) {
+                        await deleteHealth.mutateAsync();
+                      }
+                    }}
+                    className="text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 px-3 py-1.5 rounded-lg flex items-center gap-1 transition"
+                  >
+                    <Trash2 size={14} /> Delete
+                  </button>
+                )}
+              </div>
+            </RequirePermission>
+          </div>
+          {healthLoading ? (
+            <p className="text-sm text-gray-400">Loading health record…</p>
+          ) : editingHealth ? (
+            <HealthRecordForm
+              studentId={id}
+              initial={healthRecord as any}
+              onSave={async (input) => {
+                await upsertHealth.mutateAsync(input);
+                setEditingHealth(false);
+              }}
+              onCancel={() => setEditingHealth(false)}
+            />
+          ) : healthRecord ? (
+            <HealthRecordCard record={healthRecord as any} />
+          ) : (
+            <p className="text-sm text-gray-400 font-medium">No health information on file.</p>
+          )}
         </div>
 
         {/* 360 Analytics & History Grid */}

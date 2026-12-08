@@ -24,4 +24,10 @@ export const QueryKeys = {
   assignments: (tenantId: string) => ["assignments", tenantId] as const,
   quizzes: (tenantId: string) => ["quizzes", tenantId] as const,
   lessonPlans: (tenantId: string) => ["lessonPlans", tenantId] as const,
+
+  // Student health records (Top 10 feature #4)
+  healthRecord: (tenantId: string, studentId: string) => ["health", tenantId, "record", studentId] as const,
+  healthDirectory: (tenantId: string) => ["health", tenantId, "directory"] as const,
+  teacherHealth: (tenantId: string, studentId: string) => ["health", tenantId, "teacher", studentId] as const,
+  parentHealth: (tenantId: string, studentId: string) => ["health", tenantId, "parent", studentId] as const,
 };
