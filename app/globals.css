@@ -76,3 +76,94 @@ body {
   border-right: none;
   border-left: 1px solid rgba(0, 0, 0, 0.05);
 }
+
+/* ========== DASHBOARD MOTION TOKENS (muse/dashboard-motion) ==========
+   EduPilot's OWN palette — NOT the reference reel's palettes.
+   Primary #3b82f6 / secondary #10b981 are the whitelabel defaults
+   (app/api/v1/settings/whitelabel/route.ts); ClientBranding overrides
+   --brand-primary / --brand-secondary at runtime from the school's saved
+   branding, and every --dash-* token below follows them, so a school
+   re-theme re-themes the dashboard with it (the live token-swap
+   beat, on EduPilot tokens). The remaining hues match the palette the
+   dashboard already uses. `.dark` overrides exist for Tailwind's
+   class-based dark mode (darkMode: 'class' in tailwind.config.ts). */
+:root {
+  --brand-primary: #3b82f6;
+  --brand-secondary: #10b981;
+  --dash-primary: var(--brand-primary, #3b82f6);
+  --dash-secondary: var(--brand-secondary, #10b981);
+  --dash-accent-amber: #f59e0b;
+  --dash-danger: #ef4444;
+  --dash-violet: #8b5cf6;
+  --dash-pink: #ec4899;
+  --dash-cyan: #06b6d4;
+  --dash-chart: #3b82f6, #10b981, #f59e0b, #ef4444, #8b5cf6, #ec4899;
+  --dash-surface: #ffffff;
+  --dash-surface-muted: #f8fafc;
+  --dash-border: #e5e7eb;
+  --dash-text: #111827;
+  --dash-text-muted: #6b7280;
+  /* Layered depth: a close soft shadow + a far diffuse one, so cards sit
+     above the page instead of flat on it (CSS depth, no 3D library). */
+  --dash-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.06), 0 8px 24px rgba(15, 23, 42, 0.08);
+  --dash-shadow-card-hover: 0 2px 4px rgba(15, 23, 42, 0.08), 0 16px 40px rgba(15, 23, 42, 0.14);
+  --dash-shadow-stat: 0 10px 24px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.12);
+  --dash-shadow-stat-hover: 0 18px 40px rgba(15, 23, 42, 0.24), 0 4px 10px rgba(15, 23, 42, 0.14);
+}
+
+.dark {
+  --dash-surface: #1f2937;
+  --dash-surface-muted: #111827;
+  --dash-border: #374151;
+  --dash-text: #f9fafb;
+  --dash-text-muted: #9ca3af;
+  --dash-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.5);
+  --dash-shadow-card-hover: 0 2px 4px rgba(0, 0, 0, 0.5), 0 16px 40px rgba(0, 0, 0, 0.6);
+}
+
+/* Colourful stat card (shared by Dashboard + Fee Management): layered
+   shadow for depth; the hover lift is in the component's Tailwind classes. */
+.dash-stat-card {
+  box-shadow: var(--dash-shadow-stat);
+}
+.dash-stat-card:hover {
+  box-shadow: var(--dash-shadow-stat-hover);
+}
+
+/* Chart card: subtle perspective tilt that straightens on hover — the
+   slow reference-reel zoom/pan feel, as a CSS transform on the card itself. */
+.dash-chart-card {
+  box-shadow: var(--dash-shadow-card);
+  transform: perspective(1400px) rotateX(1.2deg);
+  transform-origin: center top;
+  transition: transform 0.5s ease, box-shadow 0.5s ease;
+}
+.dash-chart-card:hover {
+  transform: perspective(1400px) rotateX(0deg);
+  box-shadow: var(--dash-shadow-card-hover);
+}
+
+/* 3D bar chart wrapper: soft floor shadow under the extruded bars. */
+.dash-chart-3d {
+  filter: drop-shadow(0 10px 14px rgba(15, 23, 42, 0.12));
+}
+
+/* Dashboard filter bar sits on the token surface so a re-theme follows. */
+.dash-filter-bar {
+  background: var(--dash-surface);
+  border-color: var(--dash-border);
+}
+
+/* Count-up figures use tabular numerals so ticking digits don't jitter. */
+.dash-count-up {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dash-chart-card,
+  .dash-stat-card {
+    transform: none;
+    transition: none;
+  }
+}
+
