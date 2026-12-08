@@ -11,7 +11,7 @@ import toast from "react-hot-toast";
 import { useClasses } from "@/hooks/useClasses";
 import { useCreateStudent } from "@/hooks/useStudents";
 import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
-import { validateContactField } from "@/lib/validation/contact";
+import { validateContactField, validateGuardianEmail } from "@/lib/validation/contact";
 
 export default function AddStudentPage() {
   const router = useRouter();
@@ -119,8 +119,12 @@ export default function AddStudentPage() {
   // (e.g. 10-digit "0300123456") shows its message + invalid marker
   // immediately, and a valid non-canonical phone ("3001234567",
   // "+92 300 1234567") is normalised in place to 03001234567.
+  // Guardian email is REQUIRED (feature #2 follow-up, 8 Dec 2026): an
+  // empty or invalid email shows its message on blur, like the phones.
   const handleContactBlur = (field: "phone" | "guardianPhone" | "email") => {
-    const next = validateContactField(field === "email" ? "email" : "phone", form[field]);
+    const next = field === "email"
+      ? validateGuardianEmail(form[field])
+      : validateContactField("phone", form[field]);
     if (next.value !== form[field]) {
       setForm((prev) => ({ ...prev, [field]: next.value }));
     }
@@ -134,7 +138,9 @@ export default function AddStudentPage() {
   const handleContactChange = (field: "phone" | "guardianPhone" | "email", value: string) => {
     handleChange(field, value);
     if (fieldErrors[field]) {
-      const next = validateContactField(field === "email" ? "email" : "phone", value);
+      const next = field === "email"
+        ? validateGuardianEmail(value)
+        : validateContactField("phone", value);
       setFieldErrors((prev) => ({ ...prev, [field]: next.error }));
     }
   };
@@ -158,12 +164,13 @@ export default function AddStudentPage() {
     // B21: new phones must normalise to canonical 11-digit form
     // (+92… / 300… accepted, stored as 03…); legacy 10-digit values are
     // rejected for NEW records, and placeholder emails are not accepted.
-    // Same validateContactField() as the blur handlers, so submit and
-    // inline feedback can never disagree — and the failing field gets its
+    // Guardian email is REQUIRED (feature #2 follow-up): the same
+    // validateGuardianEmail() as the blur handlers, so submit and inline
+    // feedback can never disagree — and the failing field gets its
     // inline marker too, not just the top banner.
     const phoneNext = validateContactField("phone", form.phone);
     const guardianNext = validateContactField("phone", form.guardianPhone);
-    const emailNext = validateContactField("email", form.email);
+    const emailNext = validateGuardianEmail(form.email);
     if (phoneNext.error || guardianNext.error || emailNext.error) {
       setFieldErrors({
         phone: phoneNext.error,
@@ -215,7 +222,7 @@ export default function AddStudentPage() {
         },
         contacts: {
           phone: studentPhone || undefined,
-          email: form.email || undefined,
+          email: emailNext.value || undefined,
           address: form.address || undefined,
         },
         guardian: {
@@ -240,6 +247,9 @@ export default function AddStudentPage() {
         classGrade: normalizedClass,
         section: normalizedSection,
         dob: form.dob || undefined,
+        // Guardian email (feature #2 follow-up): flat field so the
+        // server stores it directly as the parent-alert recipient.
+        guardianEmail: emailNext.value || undefined,
         metadata: {
           version: 1,
           source: "web",
@@ -326,7 +336,7 @@ export default function AddStudentPage() {
           <Input label="Religion" value={form.religion} onChange={e => handleChange("religion", e.target.value)} placeholder="Islam" />
           <Input label="Nationality" value={form.nationality} onChange={e => handleChange("nationality", e.target.value)} placeholder="Pakistani" />
           <Input label="Phone" value={form.phone} onChange={e => handleContactChange("phone", e.target.value)} onBlur={() => handleContactBlur("phone")} error={fieldErrors.phone} placeholder="0300-0000000" />
-          <Input label="Email" value={form.email} onChange={e => handleContactChange("email", e.target.value)} onBlur={() => handleContactBlur("email")} error={fieldErrors.email} placeholder="student@example.com" />
+          <Input label="Guardian Email *" value={form.email} onChange={e => handleContactChange("email", e.target.value)} onBlur={() => handleContactBlur("email")} error={fieldErrors.email} placeholder="parent@example.com" required />
           <Input label="Address" value={form.address} onChange={e => handleChange("address", e.target.value)} placeholder="123 Main Street" />
 
           {/* 🚀 DYNAMIC CLASSES DROPDOWN */}

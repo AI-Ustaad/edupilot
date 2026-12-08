@@ -7,8 +7,7 @@ import { useClasses } from "@/hooks/useClasses";
 import { useToast } from "@/components/ToastProvider";
 import {
   resolvePhoneForEdit,
-  isPlaceholderEmail,
-  PLACEHOLDER_EMAIL_MESSAGE,
+  validateGuardianEmail,
 } from "@/lib/validation/contact";
 
 interface EditStudentModalProps {
@@ -89,15 +88,20 @@ export default function EditStudentModal({ isOpen, onClose, student, onSuccess }
       return;
     }
 
-    if (form.guardianEmail && isPlaceholderEmail(form.guardianEmail)) {
-      showToast(PLACEHOLDER_EMAIL_MESSAGE, "error");
+    // Guardian email is REQUIRED (feature #2 follow-up, 8 Dec 2026):
+    // parent alerts can only reach a parent when an email is on file, so
+    // an edit that leaves the record without a valid guardian email is
+    // blocked — same message as the server returns (400).
+    const emailResult = validateGuardianEmail(form.guardianEmail);
+    if (emailResult.error) {
+      showToast(emailResult.error, "error");
       return;
     }
 
     try {
       await updateMutation.mutateAsync({
         id: student.id,
-        data: { ...form, guardianPhone: phoneResult.value },
+        data: { ...form, guardianEmail: emailResult.value, guardianPhone: phoneResult.value },
       });
       showToast("Student profile updated and synchronized across all modules!", "success");
       onSuccess?.();
@@ -266,9 +270,10 @@ export default function EditStudentModal({ isOpen, onClose, student, onSuccess }
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">Guardian Email</label>
+                <label className="block text-xs font-bold text-gray-700 mb-1">Guardian Email *</label>
                 <input
                   type="email"
+                  required
                   value={form.guardianEmail}
                   onChange={e => handleChange("guardianEmail", e.target.value)}
                   className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"

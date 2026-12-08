@@ -165,3 +165,46 @@ export function isPlaceholderEmail(email: unknown): boolean {
     (tld) => domain === tld.slice(1) || domain.endsWith(tld),
   );
 }
+
+// Guardian email is REQUIRED (feature #2 follow-up, 8 Dec 2026): parent
+// alerts (absence, fee due, results) can only reach a parent when an email
+// is on file, so every student save must carry a valid guardian email.
+// Shared by the Add/Edit student forms, the bulk-import route and
+// StudentService — one message everywhere, so client and server can never
+// disagree about what is wrong.
+export const GUARDIAN_EMAIL_REQUIRED_MESSAGE =
+  "Guardian email is required so absence, fee and result alerts can reach the parent.";
+
+export const GUARDIAN_EMAIL_INVALID_MESSAGE =
+  "Please enter a valid guardian email address (e.g. parent@example.com).";
+
+/** Format-only check (no placeholder test — that is separate). */
+export function isValidEmailAddress(value: unknown): boolean {
+  if (value === null || value === undefined) return false;
+  const clean = String(value).trim();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(clean);
+}
+
+/**
+ * Validate a guardian email for SAVE (create or update). Returns the
+ * trimmed value to store plus an inline error message, or null when the
+ * value is valid. Empty is an error here — unlike validateContactField,
+ * where email is optional.
+ */
+export function validateGuardianEmail(value: unknown): {
+  value: string;
+  error: string | null;
+} {
+  const raw = value === null || value === undefined ? "" : String(value);
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { value: trimmed, error: GUARDIAN_EMAIL_REQUIRED_MESSAGE };
+  }
+  if (isPlaceholderEmail(trimmed)) {
+    return { value: trimmed, error: PLACEHOLDER_EMAIL_MESSAGE };
+  }
+  if (!isValidEmailAddress(trimmed)) {
+    return { value: trimmed, error: GUARDIAN_EMAIL_INVALID_MESSAGE };
+  }
+  return { value: trimmed, error: null };
+}

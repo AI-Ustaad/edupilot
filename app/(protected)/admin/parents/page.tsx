@@ -30,6 +30,7 @@ import {
   resolvePhoneForCreate,
   resolvePhoneForEdit,
   isPlaceholderEmail,
+  isValidEmailAddress,
   PLACEHOLDER_EMAIL_MESSAGE,
 } from "@/lib/validation/contact";
 
@@ -68,7 +69,21 @@ export default function ManageParents() {
       showToast(phoneResult.error, "error");
       return;
     }
-    if (form.email && isPlaceholderEmail(form.email)) {
+    // Login email is REQUIRED (feature #2 follow-up, 8 Dec 2026): the
+    // portal account cannot be created without it, and parent alerts
+    // need it. The input is already marked required + type=email and the
+    // server schema (RegisterParentSchema) returns 400 without a valid
+    // email — these explicit toasts give the same message in plain
+    // words instead of a generic browser bubble.
+    if (!form.email.trim()) {
+      showToast("Login email is required to create the parent portal account.", "error");
+      return;
+    }
+    if (!isValidEmailAddress(form.email)) {
+      showToast("Please enter a valid login email address.", "error");
+      return;
+    }
+    if (isPlaceholderEmail(form.email)) {
       showToast(PLACEHOLDER_EMAIL_MESSAGE, "error");
       return;
     }

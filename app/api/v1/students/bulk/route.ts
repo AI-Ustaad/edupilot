@@ -7,7 +7,7 @@ import { withPermission } from "@/lib/auth/rbac";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { StudentService } from "@/services/StudentService";
 import { SubscriptionService } from "@/services/subscription.service";
-import { resolvePhoneForCreate } from "@/lib/validation/contact";
+import { resolvePhoneForCreate, validateGuardianEmail } from "@/lib/validation/contact";
 import type { TenantContext } from "@/types/api";
 import * as XLSX from 'xlsx';
 
@@ -62,6 +62,7 @@ export const POST = withErrorHandler(
           const dob = getRowValue(row, ["DOB", "dob", "Date of Birth", "Birth Date"]);
           const guardianRelation = getRowValue(row, ["Guardian Relation", "guardianRelation", "Relation"]);
           const guardianPhone = getRowValue(row, ["Guardian Phone", "guardianPhone", "Phone", "Mobile", "Contact"]);
+          const guardianEmail = getRowValue(row, ["Guardian Email", "guardianEmail", "Email"]);
           const monthlyFee = getRowValue(row, ["Monthly Fee", "monthlyFee", "Fee", "Tuition Fee"]);
 
           if (!fullName || fullName.length < 2) {
@@ -83,6 +84,16 @@ export const POST = withErrorHandler(
             return;
           }
 
+          // Guardian email is REQUIRED (feature #2 follow-up, 8 Dec 2026)
+          // — same per-row upfront error as the phone check above, so a
+          // sheet without an Email column fails loudly per row instead of
+          // silently creating students no alert can reach.
+          const guardianEmailResult = validateGuardianEmail(guardianEmail);
+          if (guardianEmailResult.error) {
+            errors.push(`Row ${index + 2} ("${fullName}"): ${guardianEmailResult.error}`);
+            return;
+          }
+
           studentsToAdd.push({
             fullName,
             fatherName: fatherName || guardianName || "N/A",
@@ -94,6 +105,7 @@ export const POST = withErrorHandler(
             dob: dob || undefined,
             guardianRelation: guardianRelation || "Guardian",
             guardianPhone: guardianPhoneResult.value || undefined,
+            guardianEmail: guardianEmailResult.value || undefined,
             monthlyFee: monthlyFee ? Number(monthlyFee) : 5000,
           });
         });

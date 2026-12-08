@@ -745,6 +745,17 @@ describe("RegisterParentSchema", () => {
     ).toThrow("Valid email is required");
   });
 
+  it("rejects missing email", () => {
+    expect(() =>
+      RegisterParentSchema.parse({
+        email: undefined as any,
+        password: "Password123!",
+        fullName: "Mr. Khan",
+        studentIds: ["s1"],
+      })
+    ).toThrow("Required");
+  });
+
   it("rejects short password", () => {
     expect(() =>
       RegisterParentSchema.parse({
