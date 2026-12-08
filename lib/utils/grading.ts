@@ -45,3 +45,44 @@ export function getGradeBadgeClasses(grade: string): string {
   }
 }
 
+/**
+ * Grade-point mapping for GPA (transcripts, Top 10 #5).
+ *
+ * International standard 4.0 GPA scale, confirmed by the school owner
+ * 8 Dec 2026 ("jo international standard hy"). The app's grades are
+ * A+ / A / B / C / D / F (BISE bands in calculateGrade above); their
+ * points follow the standard College Board 4.0 mapping (A = 4.0, not 3.5).
+ * +/- variants are included defensively (the standard defines them) in
+ * case a +/- grade ever arrives from an import; the app never produces
+ * them. Each subject counts equally (no credit-hour weighting in the app).
+ */
+export const GRADE_POINT_SCALE: Record<string, number> = {
+  "A+": 4.0,
+  A: 4.0,
+  "A-": 3.7,
+  "B+": 3.3,
+  B: 3.0,
+  "B-": 2.7,
+  "C+": 2.3,
+  C: 2.0,
+  "C-": 1.7,
+  "D+": 1.3,
+  D: 1.0,
+  F: 0.0,
+} as const;
+
+/** Grade point for a letter grade, or null when the grade has no mapping (e.g. "-"). */
+export function gradeToGradePoint(grade: string | undefined | null): number | null {
+  if (!grade) return null;
+  const point = GRADE_POINT_SCALE[grade.trim().toUpperCase()];
+  return typeof point === "number" ? point : null;
+}
+
+/** GPA = mean of grade points, rounded to 2 decimals. Returns null when no grade points. */
+export function calculateGpa(gradePoints: (number | null | undefined)[]): number | null {
+  const points = gradePoints.filter((p): p is number => typeof p === "number" && !Number.isNaN(p));
+  if (points.length === 0) return null;
+  const mean = points.reduce((sum, p) => sum + p, 0) / points.length;
+  return Math.round(mean * 100) / 100;
+}
+

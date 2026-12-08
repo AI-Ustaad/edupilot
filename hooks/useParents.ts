@@ -100,6 +100,25 @@ export const useParentHomework = (studentId?: string) => {
   });
 };
 
+// 🔄 Fetch Child Transcripts + GPA (Parent, Top 10 #5)
+export const useParentTranscripts = (studentId?: string, term?: string) => {
+  const { user } = useAuth();
+  const tenantId = user?.tenantId || "unknown";
+
+  return useQuery({
+    queryKey: ["parents", tenantId, "transcripts", studentId || "all", term || "all"],
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      if (studentId) params.set("studentId", studentId);
+      if (term) params.set("term", term);
+      const qs = params.toString();
+      const res = await apiClient.get(`/parents/transcripts${qs ? `?${qs}` : ""}`);
+      return safeArray(res);
+    },
+    enabled: !!tenantId && tenantId !== "unknown" && user?.role === 'parent',
+  });
+};
+
 // 🔄 Fetch All Parents (Admin)
 export const useParents = () => {
   const { user } = useAuth();

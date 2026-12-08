@@ -92,6 +92,7 @@ const MENU_GROUPS = [
       { name: "Teacher Exam Center", icon: Award, path: "/teacher/exam-center", permission: "exams.view" },
       { name: "Marks Entry", icon: FileText, path: "/marks", permission: "marks.create" },
       { name: "Exam Results", icon: TrendingUp, path: "/result", permission: "exams.view" },
+      { name: "Transcripts & ID Cards", icon: GraduationCap, path: "/transcripts", permission: "transcripts.view" },
     ],
   },
   {
