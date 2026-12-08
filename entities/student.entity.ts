@@ -90,6 +90,7 @@ export interface StudentEntity {
   address?: string;
   guardianName?: string;
   guardianPhone?: string;
+  guardianEmail?: string;
   // Per-student monthly fee (fee structure is only the class default).
   monthlyFee?: number;
   bloodGroup?: string;

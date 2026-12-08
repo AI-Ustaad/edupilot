@@ -37,6 +37,7 @@ export interface Student {
   guardianName?: string;
   guardianRelation?: string;
   guardianPhone?: string;
+  guardianEmail?: string;
   medicalConditions?: string;
   house?: string;
   transportRouteId?: string;

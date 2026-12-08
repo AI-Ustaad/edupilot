@@ -141,6 +141,11 @@ export class StudentService implements IStudentService {
     const entity = StudentPersistenceMapper.fromDTO(validatedDTO);
     const document = StudentPersistenceMapper.toFirestore(entity, userId);
 
+    // Guardian email (feature #2): same flat field as the update path, so
+    // an email entered at admission is visible in the Parents Directory
+    // and usable for parent alerts.
+    if ((data as any)?.guardianEmail) (document as any).guardianEmail = (data as any).guardianEmail;
+
     if (document.rollNumber && typeof this.repository.findByRollNumber === "function") {
       const rollNum = typeof document.rollNumber === "string" ? document.rollNumber : String(document.rollNumber);
       const existing = await this.repository.findByRollNumber(
@@ -343,6 +348,11 @@ export class StudentService implements IStudentService {
     }
     if (flatGuardianName) document.guardianName = flatGuardianName;
     if (flatGuardianPhone) document.guardianPhone = flatGuardianPhone;
+    // Guardian email (feature #2): the Edit Student modal already collects
+    // it, but it was only folded into contacts.email — persist the flat
+    // `guardianEmail` field too, so the Parents Directory shows it and the
+    // parent-alert recipient resolution can read it.
+    if (flatGuardianEmail) (document as any).guardianEmail = flatGuardianEmail;
     if (flatEmail) document.email = flatEmail;
     if (flatPhone) document.phone = flatPhone;
     if (flatAddress) document.address = flatAddress;

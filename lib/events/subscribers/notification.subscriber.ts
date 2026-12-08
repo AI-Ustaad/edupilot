@@ -4,6 +4,40 @@ import { eventBus } from "@/lib/events/event-bus";
 import { EVENTS } from "@/lib/events/event-types";
 import { adminDb } from "@/lib/firebase-admin";
 import { logger } from "@/lib/logger/logger";
+import { StudentRepository } from "@/repositories/student.repository";
+import { AttendanceRepository } from "@/repositories/attendance.repository";
+import { ParentAlertService, absenceEmailBody } from "@/services/parent-alert.service";
+
+// Parent email alerts (feature #2): absence alerts are fired from the
+// attendance events below. The shared ParentAlertService resolves the
+// parent's email, dedupes by (student, date) and writes every attempt to
+// the alert-deliveries log, so a re-mark or re-import never spams parents.
+const parentAlertService = new ParentAlertService();
+const parentAlertStudentRepo = new StudentRepository();
+const parentAlertAttendanceRepo = new AttendanceRepository();
+
+async function alertAbsentStudent(tenantId: string, studentId: string, date: string): Promise<void> {
+  try {
+    const student: any = await parentAlertStudentRepo.findById(studentId, tenantId);
+    if (!student) return;
+    const studentName = student.fullName || student.name || "Your child";
+    const classLabel = [student.classGrade, student.section].filter(Boolean).join("-");
+    const recipient = await parentAlertService.resolveRecipient(student, tenantId);
+    const { subject, html } = absenceEmailBody(studentName, date, classLabel);
+    await parentAlertService.sendAlert({
+      tenantId,
+      studentId,
+      studentName,
+      type: "absence",
+      subject,
+      html,
+      dedupeKey: `${tenantId}:absence:${studentId}:${date}`,
+      recipient,
+    });
+  } catch (error) {
+    logger.error("Notification: Failed to send absence alert:", { metadata: { error, studentId, date } });
+  }
+}
 
 export function registerNotificationSubscriber() {
   // 🎧 Listen for STUDENT_CREATED - notify admin of new admission
@@ -197,6 +231,46 @@ export function registerNotificationSubscriber() {
       }
     } catch (error) {
       logger.error("Notification: Failed to send assignment created notification:", { metadata: { error } });
+    }
+  });
+
+  // 🎧 Listen for ATTENDANCE_MARKED - email the parent when a student is absent
+  eventBus.subscribe(EVENTS.ATTENDANCE_MARKED, async (payload) => {
+    try {
+      const { tenantId, studentId, date, status } = payload;
+      if (status === "Absent" && studentId && date) {
+        await alertAbsentStudent(tenantId, studentId, date);
+      }
+    } catch (error) {
+      logger.error("Notification: Failed to send absence alert:", { metadata: { error } });
+    }
+  });
+
+  // 🎧 Listen for ATTENDANCE_UPDATED - a record corrected to Absent alerts too
+  eventBus.subscribe(EVENTS.ATTENDANCE_UPDATED, async (payload) => {
+    try {
+      const { tenantId, attendanceId, updates } = payload;
+      if (updates?.status !== "Absent" || !attendanceId) return;
+      const record: any = await parentAlertAttendanceRepo.findById(attendanceId, tenantId);
+      if (record?.studentId && record?.date) {
+        await alertAbsentStudent(tenantId, record.studentId, record.date);
+      }
+    } catch (error) {
+      logger.error("Notification: Failed to send absence alert:", { metadata: { error } });
+    }
+  });
+
+  // 🎧 Listen for ATTENDANCE_IMPORTED - daily bulk marking: alert for each absent student
+  eventBus.subscribe(EVENTS.ATTENDANCE_IMPORTED, async (payload) => {
+    try {
+      const { tenantId, dates } = payload;
+      for (const date of dates || []) {
+        const records = await parentAlertAttendanceRepo.findWithFilters(tenantId, { date });
+        const absent = records.filter((r: any) => r.status === "Absent");
+        await Promise.allSettled(absent.map((r: any) => alertAbsentStudent(tenantId, r.studentId, date)));
+      }
+    } catch (error) {
+      logger.error("Notification: Failed to send absence alerts:", { metadata: { error } });
     }
   });
 }

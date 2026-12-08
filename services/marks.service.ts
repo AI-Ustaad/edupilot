@@ -8,7 +8,7 @@ import { SaveMarkSchema, BulkPublishSchema, SkillsSchema } from "@/validators/ma
 import { invalidateCache } from "@/lib/cache";
 import { eventBus } from "@/lib/events";
 import { EVENTS } from "@/lib/events/event-types";
-import { sendEmail } from "@/lib/email";
+import { ParentAlertService, resultsEmailBody } from "@/services/parent-alert.service";
 import { logger } from "@/lib/logger/logger";
 import type { IMarksRepository } from "@/interfaces/IMarksRepository";
 import type { Mark } from "@/types/marks";
@@ -22,16 +22,22 @@ export class MarksService implements IMarksService {
   private validation: ValidationService;
   private studentRepo: StudentRepository;
   private parentsRepo: ParentsRepository;
+  private alertService: ParentAlertService;
 
   constructor(
     private repo: IMarksRepository = new MarksRepository(),
     studentRepo?: StudentRepository,
-    parentsRepo?: ParentsRepository
+    parentsRepo?: ParentsRepository,
+    alertService?: ParentAlertService
   ) {
     this.audit = new AuditService();
     this.validation = new ValidationService();
     this.studentRepo = studentRepo ?? new StudentRepository();
     this.parentsRepo = parentsRepo ?? new ParentsRepository();
+    // Share this service's repos with the alert service so recipient
+    // resolution reads the same student/parent records (and the same
+    // mocks in tests).
+    this.alertService = alertService ?? new ParentAlertService(undefined, this.parentsRepo, this.studentRepo);
   }
 
   async saveMark(data: unknown, tenantId: string, userId: string): Promise<{ id: string; message: string }> {
@@ -451,37 +457,31 @@ export class MarksService implements IMarksService {
 
     const allStudents = await this.studentRepo.batchFindByIds(tenantId, studentIds);
 
-    // Resolve parent emails: check primaryParentId in ParentsRepository, fallback to parentEmail, email
-    const parentIds = [...new Set(allStudents.map((s: any) => s.primaryParentId).filter(Boolean))] as string[];
-    const parentDocs = await Promise.all(
-      parentIds.map(pid => this.parentsRepo.findById(pid, tenantId).catch(() => null))
+    // Results alerts go through ParentAlertService: portal parent doc first
+    // (primaryParentId / parentId), then the student record's guardian /
+    // parent email. Every attempt is written to the alert-deliveries log
+    // (sent / failed / no-email) and a re-publish never re-mails a parent —
+    // dedupe is per student + term + class. Parents with a portal account
+    // also get the alert in-app.
+    let emailsSent = 0;
+    await Promise.allSettled(
+      (allStudents as any[]).map(async (s) => {
+        const studentName = s.fullName || s.firstName || s.name || "Your child";
+        const recipient = await this.alertService.resolveRecipient(s, tenantId);
+        const { subject, html } = resultsEmailBody(studentName, parsed.term);
+        const outcome = await this.alertService.sendAlert({
+          tenantId,
+          studentId: s.id,
+          studentName,
+          type: "results",
+          subject,
+          html,
+          dedupeKey: `${tenantId}:results:${s.id}:${parsed.term}:${parsed.classGrade}-${parsed.section}`,
+          recipient,
+        });
+        if (outcome.sent) emailsSent++;
+      })
     );
-    const parentMap = new Map<string, any>();
-    for (const p of parentDocs) {
-      if (p && p.id) {
-        parentMap.set(p.id, p);
-      }
-    }
-
-    const parentEmails: { email: string; studentName: string }[] = [];
-    for (const s of allStudents as any[]) {
-      const studentName = s.fullName || s.firstName || s.name || "Your child";
-      let email: string | undefined;
-
-      if (s.primaryParentId && parentMap.has(s.primaryParentId)) {
-        const parent = parentMap.get(s.primaryParentId);
-        email = parent.email;
-      }
-      if (!email) {
-        email = s.parentEmail || s.parent_email || s.guardianEmail || s.email;
-      }
-
-      if (email) {
-        parentEmails.push({ email, studentName });
-      }
-    }
-
-    await Promise.all(parentEmails.map(p => sendEmail(p.email, `Exam Results Published - ${parsed.term}`, `<p>Dear Parent,</p><p>Results for <strong>${p.studentName}</strong> in <strong>${parsed.term}</strong> are now available.</p>`).catch(err => logger.error("Failed to send results email:", { metadata: { error: err } }))));
 
     await invalidateCache(`results:${tenantId}`);
     await invalidateCache(`dashboard:${tenantId}`);
@@ -489,6 +489,6 @@ export class MarksService implements IMarksService {
     await eventBus.publish(EVENTS.RESULT_PUBLISHED, { tenantId, classGrade: parsed.classGrade, section: parsed.section, term: parsed.term, studentCount: studentIds.length, publishedBy: userId }, tenantId);
     await this.audit.log({ action: "result.published", userId, tenantId, entityType: "result", metadata: { classGrade: parsed.classGrade, section: parsed.section, term: parsed.term, studentCount: studentIds.length } });
 
-    return { students: studentIds.length, emailsSent: parentEmails.length };
+    return { students: studentIds.length, emailsSent };
   }
 }

@@ -195,6 +195,10 @@ export class StudentPersistenceMapper {
       address: doc.address || "",
       guardianName: doc.guardianName || "",
       guardianPhone: doc.guardianPhone || "",
+      // Guardian email (feature #2): stored flat by StudentService.update so
+      // the Parents Directory and the alert recipient resolution can read
+      // it; falls back to the student email field for older records.
+      guardianEmail: (doc as any).guardianEmail || doc.email || "",
       // Per-student monthly fee (read path: previously never mapped, so the
       // edit modal always fell back to the 5000 default on reload).
       monthlyFee: (doc as any).monthlyFee !== undefined ? Number((doc as any).monthlyFee) : undefined,
