@@ -53,6 +53,7 @@ const BASE_PERMISSIONS = {
   adjustments: makeActions("adjustments"),
   behavior: makeActions("behavior"),
   skills: makeActions("skills"),
+  health: makeActions("health"),
 
   // Legacy compatibility
   books: makeActions("books"),
