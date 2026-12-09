@@ -9,11 +9,34 @@ export const CreateAssignmentSchema = z.object({
   section: z.string().min(1, "Section is required"),
   subject: z.string().min(1, "Subject is required"),
   dueDate: z.string().nullable().optional(),
+  totalMarks: z.number().int().min(1).max(1000).optional().default(100),
 });
 export type CreateAssignmentInput = z.infer<typeof CreateAssignmentSchema>;
 
 export const UpdateAssignmentSchema = CreateAssignmentSchema.partial();
 export type UpdateAssignmentInput = z.infer<typeof UpdateAssignmentSchema>;
+
+// ─── Assignment Grading (LMS #6) ─────────────────────────────
+export const GradeSubmissionSchema = z.object({
+  submissionId: z.string().min(1, "Submission ID is required"),
+  marksObtained: z.number().min(0, "Marks obtained must be >= 0"),
+  feedback: z.string().max(2000).optional(),
+});
+export type GradeSubmissionInput = z.infer<typeof GradeSubmissionSchema>;
+
+export const SubmitAssignmentContentSchema = z.object({
+  assignmentId: z.string().min(1, "Assignment ID is required"),
+  studentId: z.string().min(1, "Student ID is required"),
+  studentName: z.string().optional(),
+  // Text submission; fileUrl/fileName when a file was uploaded instead (or as well).
+  textContent: z.string().max(20000).optional(),
+  fileUrl: z.string().optional(),
+  fileName: z.string().optional(),
+}).refine((d) => (d.textContent && d.textContent.trim().length > 0) || d.fileUrl, {
+  message: "Provide text content or an uploaded file",
+  path: ["textContent"],
+});
+export type SubmitAssignmentContentInput = z.infer<typeof SubmitAssignmentContentSchema>;
 
 // ─── Lesson Plan Validators ───────────────────────────────────
 export const CreateLessonPlanSchema = z.object({

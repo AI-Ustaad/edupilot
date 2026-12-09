@@ -17,7 +17,7 @@ export default function CreateAssignmentPage() {
   const uniqueClasses = useMemo(() => extractUniqueClasses(classes), [classes]);
   const createMutation = useCreateAssignment();
 
-  const [form, setForm] = useState({ title: "", description: "", classGrade: "", section: "", subject: "", dueDate: "" });
+  const [form, setForm] = useState({ title: "", description: "", classGrade: "", section: "", subject: "", dueDate: "", totalMarks: 100 });
   const [error, setError] = useState("");
 
   const availableSections = useMemo(() => {
@@ -82,6 +82,10 @@ export default function CreateAssignmentPage() {
                 <Calendar size={18} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
                 <input type="date" value={form.dueDate} onChange={(e) => setForm({ ...form, dueDate: e.target.value })} className="w-full border border-gray-300 rounded-xl p-3 pl-10 bg-gray-50 focus:ring-2 focus:ring-blue-500" />
               </div>
+            </div>
+            <div>
+              <label className="text-sm font-bold text-gray-700 block mb-1">Total Marks</label>
+              <input type="number" min={1} max={1000} value={form.totalMarks} onChange={(e) => setForm({ ...form, totalMarks: Number(e.target.value) || 100 })} className="w-full border border-gray-300 rounded-xl p-3 bg-gray-50 focus:ring-2 focus:ring-blue-500" required />
             </div>
           </div>
           <button type="submit" disabled={createMutation.isPending} className="w-full bg-blue-600 hover:bg-blue-700 text-white px-6 py-3 rounded-xl font-bold flex items-center justify-center gap-2 transition disabled:opacity-50">

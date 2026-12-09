@@ -4,6 +4,11 @@ export interface IQuizRepository {
   count(...args: any[]): Promise<any>;
   create(...args: any[]): Promise<any>;
   createSubmission(...args: any[]): Promise<any>;
+  findSubmissionsByStudent(...args: any[]): Promise<any>;
+  createAttempt(...args: any[]): Promise<any>;
+  findAttemptById(...args: any[]): Promise<any>;
+  findAttemptsByQuizStudent(...args: any[]): Promise<any>;
+  updateAttempt(...args: any[]): Promise<any>;
   delete(...args: any[]): Promise<any>;
   exists(...args: any[]): Promise<any>;
   findAll(...args: any[]): Promise<any>;
