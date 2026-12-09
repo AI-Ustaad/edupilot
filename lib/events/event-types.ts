@@ -33,6 +33,10 @@ export const EVENTS = {
   BOOK_CREATED: "book.created",
   BOOK_UPDATED: "book.updated",
   BOOK_DELETED: "book.deleted",
+  // Library (feature #7): physical lending on top of the Book catalogue.
+  LIBRARY_BOOK_CREATED: "library.book.created",
+  LIBRARY_BOOK_ISSUED: "library.book.issued",
+  LIBRARY_BOOK_RETURNED: "library.book.returned",
   BEHAVIOR_RECORDED: "behavior.recorded",
   BEHAVIOR_DELETED: "behavior.deleted",
   MARKS_ENTERED: "marks.entered",
