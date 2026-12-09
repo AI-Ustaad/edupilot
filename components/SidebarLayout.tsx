@@ -163,6 +163,7 @@ const MENU_GROUPS = [
     items: [
       { name: "Parent Directory", icon: Heart, path: "/admin/parents", permission: "parents.view" },
       { name: "Email Alerts", icon: Mail, path: "/admin/alerts", permission: "alerts.view" },
+      { name: "Online Payments", icon: CreditCard, path: "/admin/payments", permission: "payments.view" },
       { name: "Parent Dashboard", icon: Globe, path: "/parent/dashboard", permission: "parents.view" },
       { name: "Parent Chat", icon: MessageSquare, path: "/parent/chat", permission: "parents.view" },
     ],

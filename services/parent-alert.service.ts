@@ -88,6 +88,37 @@ export function testEmailBody(): { subject: string; html: string } {
   };
 }
 
+export function paymentReceiptEmailBody(
+  studentName: string,
+  amount: number,
+  feeMonth: string,
+  receiptNumber: string,
+  gateway: string
+): { subject: string; html: string } {
+  const gatewayLabel = gateway === "jazzcash" ? "JazzCash" : "Easypaisa";
+  return {
+    subject: `Payment Received — Rs. ${amount} (${feeMonth})`,
+    html: `<p>Dear Parent,</p><p>We received your online payment of <strong>Rs. ${amount}</strong> via <strong>${gatewayLabel}</strong> for <strong>${studentName}</strong> (${feeMonth}).</p><p>Receipt number: <strong>${receiptNumber}</strong></p><p><a href="${BASE_URL}/parent/fees">View receipt in Parent Portal</a></p>`,
+  };
+}
+
+export function instalmentDueEmailBody(
+  studentName: string,
+  instalmentNumber: number,
+  instalmentCount: number,
+  amount: number,
+  feeMonth: string,
+  dueDate: string,
+  overdue: boolean
+): { subject: string; html: string } {
+  return {
+    subject: overdue
+      ? `Instalment Overdue — Rs. ${amount} (${feeMonth})`
+      : `Instalment Due Soon — Rs. ${amount} (${feeMonth})`,
+    html: `<p>Dear Parent,</p><p>Instalment <strong>${instalmentNumber} of ${instalmentCount}</strong> of <strong>Rs. ${amount}</strong> for <strong>${studentName}</strong> (${feeMonth}) ${overdue ? `was due on <strong>${dueDate}</strong> and is now <strong>overdue</strong>` : `is due on <strong>${dueDate}</strong>`}.</p><p>Please log in to the portal to pay online (JazzCash / Easypaisa) or contact the school.</p><a href="${BASE_URL}/parent/fees">Pay Now</a>`,
+  };
+}
+
 function stringifyError(error: unknown): string {
   if (!error) return "Unknown error";
   if (typeof error === "string") return error;
@@ -311,6 +342,11 @@ export class ParentAlertService {
         title: "Results Published",
         message: `Results for ${studentName} are now available.`,
         link: "/parent/results",
+      },
+      "payment-receipt": {
+        title: "Payment Received",
+        message: `Your online fee payment for ${studentName} was received.`,
+        link: "/parent/fees",
       },
       test: { title: "Test Alert", message: "Test alert.", link: "/parent/dashboard" },
     };
