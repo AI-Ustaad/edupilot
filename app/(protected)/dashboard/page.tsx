@@ -1,5 +1,5 @@
 "use client";
-import React, { useState, Suspense } from "react";
+import React, { useState, useMemo, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
 import {
@@ -17,6 +17,20 @@ import { computeTodayAttendancePercent } from "@/lib/aggregations/shared-metrics
 import { useAuditLogs } from "@/hooks/useAdmin";
 import { formatAuditAction, formatActivityTime } from "@/lib/activity/recentActivity";
 
+// Dashboard motion (muse/dashboard-motion): reference-reel-style live filters,
+// count-up figures, 3D charts and the shared colourful stat card —
+// presentation only, on EduPilot's own tokens. No figure is recomputed
+// here; filters only re-slice the fetched payload.
+import StatCard from "@/components/dashboard/StatCard";
+import CountUp from "@/components/dashboard/CountUp";
+import DashboardFilters from "@/components/dashboard/DashboardFilters";
+import FeeBar3D from "@/components/dashboard/FeeBar3D";
+import {
+  applyDashboardFilter,
+  DASH_CHART_COLORS,
+  DEFAULT_DASHBOARD_FILTER,
+} from "@/lib/dashboard/dashboardMotion";
+
 const fadeInUp = {
   hidden: { opacity: 0, y: 20 },
   visible: { opacity: 1, y: 0, transition: { duration: 0.5 } },
@@ -25,7 +39,6 @@ const staggerContainer = {
   hidden: { opacity: 0 },
   visible: { opacity: 1, transition: { staggerChildren: 0.1 } },
 };
-const CHART_COLORS = ["#3b82f6","#10b981","#f59e0b","#ef4444","#8b5cf6","#ec4899"];
 
 function DashboardContent() {
   const searchParams = useSearchParams();
@@ -44,6 +57,47 @@ function DashboardContent() {
   // and the section is hidden rather than showing a misleading empty state.
   const { data: auditLogs = [], isError: auditError } = useAuditLogs();
   const recentActivity = (auditLogs as any[]).slice(0, 8);
+
+  // Dashboard motion — live filters (client-side only, no refetch).
+  // The KPI row stays school-wide; the filter scopes the Fee Collection
+  // card + Student Distribution pie and re-slices the attendance trend.
+  const [classFilter, setClassFilter] = useState(DEFAULT_DASHBOARD_FILTER.className);
+  const [trendDays, setTrendDays] = useState(DEFAULT_DASHBOARD_FILTER.trendDays);
+
+  // Option A (Honest Semantics): plot ONLY marked days. Unmarked days
+  // (totalMarked === 0) are "no data", NEVER 0% attendance. These memos
+  // live ABOVE the early returns: hooks must run on every render, and the
+  // view memo below cannot sit after `if (isLoading) return ...`.
+  const attendanceTrend = useMemo(() => {
+    if (!data) return [];
+    const rawTrend = data.markedTrendSeries || data.attendanceTrend || [];
+    return (rawTrend as any[]).filter((t: any) =>
+      (t.isMarked === true || t.marked === true || t.totalMarked > 0) && t.percent !== null && t.percentage !== null
+    );
+  }, [data]);
+  const attendanceStats = useMemo(() => {
+    if (!data) return { avg: 0, highest: 0, lowest: 0, markedDaysCount: 0 };
+    return data.attendanceStats || { avg: 0, highest: 0, lowest: 0, markedDaysCount: attendanceTrend.length };
+  }, [data, attendanceTrend]);
+
+  // Live filtered view — pure re-slice of the fetched payload (see
+  // lib/dashboard/dashboardMotion.ts). Default filter returns these exact
+  // figures; a class filter shows that class's own rows, which sum to the
+  // filtered headline by construction. Nothing is refetched or recomputed
+  // from raw records. While loading, the empty payload yields an all-zero
+  // view that is replaced the moment data arrives.
+  const view = useMemo(
+    () =>
+      applyDashboardFilter(
+        { ...data, attendanceTrend, attendanceStats },
+        { className: classFilter, trendDays }
+      ),
+    [data, attendanceTrend, attendanceStats, classFilter, trendDays]
+  );
+  const filterClasses = useMemo(
+    () => ((data as any)?.classFeeSummary || []).map((c: any) => c.class as string),
+    [data]
+  );
 
   if (isLoading) {
     return (
@@ -79,17 +133,6 @@ function DashboardContent() {
   const todayDisplayPercent = `${attendancePercent}%`;
   const todayMarkedLabel = totalStudents > 0 ? ` • ${totalMarked}/${totalStudents} marked` : "";
   
-  // Option A (Honest Semantics): Plot ONLY marked days.
-  // Unmarked days (totalMarked === 0) are "no data", NEVER 0% attendance.
-  const rawTrend = data.markedTrendSeries || data.attendanceTrend || [];
-  const attendanceTrend = (rawTrend as any[]).filter((t: any) => 
-    (t.isMarked === true || t.marked === true || t.totalMarked > 0) && t.percent !== null && t.percentage !== null
-  );
-  const attendanceStats = data.attendanceStats || { avg: 0, highest: 0, lowest: 0, markedDaysCount: attendanceTrend.length };
-  const feeMonth = data.feeMonth || { collected: 0, pending: 0, total: 0 };
-  const classFeeSummary = data.classFeeSummary || [];
-  const recentPayments = data.recentPayments || [];
-  const classDistribution = data.classDistribution || [];
   const studentStatus = data.studentStatusBreakdown || { active: 0, graduated: 0, transferred: 0, suspended: 0, archived: 0 };
   const staffAnalytics = data.staffAnalytics || { total: 0, active: 0, terminated: 0, resigned: 0, onLeave: 0, byDepartment: {}, byCategory: {} };
 
@@ -123,11 +166,21 @@ function DashboardContent() {
         </div>
       )}
 
+      <motion.div variants={fadeInUp}>
+        <DashboardFilters
+          classes={filterClasses}
+          className={classFilter}
+          onClassChange={setClassFilter}
+          trendDays={trendDays}
+          onTrendDaysChange={setTrendDays}
+        />
+      </motion.div>
+
       <motion.div variants={staggerContainer} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-        <KpiCard title="Total Students" value={data.students || 0} icon={<Users size={24} className="text-blue-600" />} color="blue" />
-        <KpiCard title="Total Staff" value={data.staff || 0} icon={<Briefcase size={24} className="text-purple-600" />} color="purple" />
-        <KpiCard title="Revenue (Month)" value={"Rs " + (data.revenue || 0).toLocaleString()} icon={<DollarSign size={24} className="text-green-600" />} color="green" />
-        <KpiCard title="Today Attendance" value={todayDisplayPercent} subtitle={`${data.todayAttendance?.date || new Date().toISOString().slice(0, 10)} • ${presentCount}P / ${absentCount}A / ${lateCount}L / ${unmarkedCount}U${todayMarkedLabel}`} icon={<Activity size={24} className="text-cyan-600" />} color="cyan" />
+        <StatCard title="Total Students" value={<CountUp value={data.students || 0} format="int" className="dash-count-up" />} icon={<Users size={24} />} tone="blue" />
+        <StatCard title="Total Staff" value={<CountUp value={data.staff || 0} format="int" className="dash-count-up" />} icon={<Briefcase size={24} />} tone="purple" />
+        <StatCard title="Revenue (Month)" value={<CountUp value={data.revenue || 0} format="currency" className="dash-count-up" />} icon={<DollarSign size={24} />} tone="green" />
+        <StatCard title="Today Attendance" value={<CountUp value={Number(attendancePercent)} format="percent" className="dash-count-up" />} subtitle={`${data.todayAttendance?.date || new Date().toISOString().slice(0, 10)} • ${presentCount}P / ${absentCount}A / ${lateCount}L / ${unmarkedCount}U${todayMarkedLabel}`} icon={<Activity size={24} />} tone="cyan" />
       </motion.div>
 
       {riskStudents.length > 0 && (
@@ -158,25 +211,26 @@ function DashboardContent() {
       )}
 
       <div className="grid lg:grid-cols-2 gap-6">
-        <motion.div variants={fadeInUp} className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm">
+        <motion.div variants={fadeInUp} className="dash-chart-card bg-white border border-gray-100 rounded-2xl p-6">
           <div className="flex items-center justify-between mb-4">
             <div>
               <h3 className="text-lg font-bold flex items-center gap-2 text-gray-900">
                 <TrendingUp size={20} className="text-blue-600" /> Weekly Attendance Trend
               </h3>
               <p className="text-xs text-gray-500 mt-0.5 font-medium">
-                Avg: {attendanceStats.avg}% • Today ({todayDateStr}): {todayDisplayPercent}
+                Avg: <CountUp value={view.attendanceStats.avg} format="percent" duration={600} className="dash-count-up" /> • Today ({todayDateStr}): {todayDisplayPercent}
+                {trendDays > 0 ? ` • Last ${trendDays} days` : ""}
               </p>
             </div>
           </div>
-          {attendanceTrend.length === 0 ? (
+          {view.attendanceTrend.length === 0 ? (
             <div className="h-[260px] flex flex-col items-center justify-center text-gray-400">
               <CalendarDays size={32} className="mb-2 opacity-50" />
               <p className="text-sm font-medium">No attendance recorded in the last 7 days</p>
             </div>
           ) : (
             <ResponsiveContainer width="100%" height={260}>
-              <AreaChart data={attendanceTrend}>
+              <AreaChart key={`trend-${trendDays}`} data={view.attendanceTrend}>
                 <defs>
                   <linearGradient id="colorPercent" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.8} />
@@ -198,39 +252,43 @@ function DashboardContent() {
                   fill="url(#colorPercent)" 
                   dot={{ r: 5, fill: "#3b82f6", strokeWidth: 2, stroke: "#ffffff" }}
                   activeDot={{ r: 7 }}
+                  animationDuration={700}
+                  animationEasing="ease-out"
                 />
               </AreaChart>
             </ResponsiveContainer>
           )}
           <div className="grid grid-cols-3 gap-4 mt-4 text-center">
-            <div><p className="text-gray-500 text-xs">Average</p><p className="text-xl font-black text-gray-900">{attendanceStats.avg}%</p></div>
-            <div><p className="text-gray-500 text-xs">Highest</p><p className="text-xl font-black text-green-600">{attendanceStats.highest}%</p></div>
-            <div><p className="text-gray-500 text-xs">Lowest</p><p className={`text-xl font-black ${attendanceStats.lowest >= 75 ? "text-green-600" : "text-amber-500"}`}>{attendanceStats.lowest}%</p></div>
+            <div><p className="text-gray-500 text-xs">Average</p><p className="text-xl font-black text-gray-900 dash-count-up"><CountUp value={view.attendanceStats.avg} format="percent" duration={600} /></p></div>
+            <div><p className="text-gray-500 text-xs">Highest</p><p className="text-xl font-black text-green-600 dash-count-up"><CountUp value={view.attendanceStats.highest} format="percent" duration={600} /></p></div>
+            <div><p className="text-gray-500 text-xs">Lowest</p><p className={`text-xl font-black dash-count-up ${view.attendanceStats.lowest >= 75 ? "text-green-600" : "text-amber-500"}`}><CountUp value={view.attendanceStats.lowest} format="percent" duration={600} /></p></div>
           </div>
         </motion.div>
 
-        <motion.div variants={fadeInUp} className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm">
+        <motion.div variants={fadeInUp} className="dash-chart-card bg-white border border-gray-100 rounded-2xl p-6">
           <div className="mb-4">
             <h3 className="text-lg font-bold flex items-center gap-2 text-gray-900">
-              <CreditCard size={20} className="text-green-600" /> Fee Collection ({feeMonth.periodLabel || "November 2026"})
+              <CreditCard size={20} className="text-green-600" /> Fee Collection ({view.feeMonth.periodLabel || "November 2026"})
             </h3>
             <p className="text-xs text-gray-500 mt-0.5">
-              {feeMonth.totalStudents || 50} students • Rs {feeMonth.total.toLocaleString()} total
+              {view.feeMonth.totalStudents || 50} students • <CountUp value={view.feeMonth.total} format="currency" duration={600} className="dash-count-up" /> total
+              {classFilter ? ` • Showing ${classFilter} only` : ""}
             </p>
           </div>
           <div className="mb-6">
             <div className="flex justify-between items-center text-sm mb-2">
-              <span className="text-gray-900 font-bold">Gross: <span className="text-blue-600">Rs {feeMonth.total.toLocaleString()}</span></span>
-              <span className="text-gray-600 font-medium">Collected: <span className="font-bold text-green-600">Rs {feeMonth.collected.toLocaleString()}</span></span>
-              <span className="text-gray-500 font-medium">Pending: <span className="font-bold text-orange-500">Rs {feeMonth.pending.toLocaleString()}</span></span>
+              <span className="text-gray-900 font-bold">Gross: <span className="text-blue-600"><CountUp value={view.feeMonth.total} format="currency" duration={600} className="dash-count-up" /></span></span>
+              <span className="text-gray-600 font-medium">Collected: <span className="font-bold text-green-600"><CountUp value={view.feeMonth.collected} format="currency" duration={600} className="dash-count-up" /></span></span>
+              <span className="text-gray-500 font-medium">Pending: <span className="font-bold text-orange-500"><CountUp value={view.feeMonth.pending} format="currency" duration={600} className="dash-count-up" /></span></span>
             </div>
             <div className="w-full bg-gray-100 rounded-full h-3">
-              <div className="bg-gradient-to-r from-green-400 to-green-600 h-3 rounded-full" style={{ width: ((feeMonth.collected / (feeMonth.total || 1)) * 100) + "%" }} />
+              <div className="bg-gradient-to-r from-green-400 to-green-600 h-3 rounded-full transition-all duration-700 ease-out" style={{ width: ((view.feeMonth.collected / (view.feeMonth.total || 1)) * 100) + "%" }} />
             </div>
           </div>
+          <FeeBar3D rows={view.classFeeSummary} chartKey={`fee-${classFilter || "all"}`} />
           <h4 className="font-bold mb-3 text-gray-800 text-sm">Class-wise Collection</h4>
           <div className="space-y-3">
-            {classFeeSummary.map((c: any) => (
+            {view.classFeeSummary.map((c: any) => (
               <div key={c.class}>
                 <div className="flex justify-between items-center text-sm mb-1">
                   <span className="text-gray-700 font-medium">{c.class}</span>
@@ -239,39 +297,40 @@ function DashboardContent() {
                   </span>
                 </div>
                 <div className="w-full bg-gray-100 rounded-full h-2">
-                  <div className="bg-blue-500 h-2 rounded-full" style={{ width: ((c.collected / (c.total || 1)) * 100) + "%" }} />
+                  <div className="bg-blue-500 h-2 rounded-full transition-all duration-700 ease-out" style={{ width: ((c.collected / (c.total || 1)) * 100) + "%" }} />
                 </div>
               </div>
             ))}
-            {classFeeSummary.length === 0 && <p className="text-gray-400 text-sm text-center py-4">No fee data for this month yet.</p>}
+            {view.classFeeSummary.length === 0 && <p className="text-gray-400 text-sm text-center py-4">No fee data for this month yet.</p>}
           </div>
         </motion.div>
       </div>
 
       <div className="grid lg:grid-cols-2 gap-6">
-        <motion.div variants={fadeInUp} className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm">
+        <motion.div variants={fadeInUp} className="dash-chart-card bg-white border border-gray-100 rounded-2xl p-6">
           <h3 className="text-lg font-bold mb-4 flex items-center gap-2 text-gray-900">
             <Users size={20} className="text-purple-600" /> Student Distribution
+            {classFilter ? <span className="text-xs font-medium text-gray-500">• {classFilter} only</span> : null}
           </h3>
-          {classDistribution.length === 0 ? (
+          {view.classDistribution.length === 0 ? (
             <div className="h-64 flex items-center justify-center text-gray-400">No data available</div>
           ) : (
             <div className="flex flex-col md:flex-row items-center gap-8">
               <ResponsiveContainer width="100%" height={250}>
-                <PieChart>
-                  <Pie data={classDistribution} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={90} innerRadius={50} paddingAngle={2}>
-                    {classDistribution.map((_, idx) => (
-                      <Cell key={idx} fill={CHART_COLORS[idx % CHART_COLORS.length]} />
+                <PieChart key={`dist-${classFilter || "all"}`}>
+                  <Pie data={view.classDistribution} dataKey="value" nameKey="name" cx="50%" cy="50%" outerRadius={90} innerRadius={50} paddingAngle={2} animationDuration={700} animationEasing="ease-out">
+                    {view.classDistribution.map((_, idx) => (
+                      <Cell key={idx} fill={DASH_CHART_COLORS[idx % DASH_CHART_COLORS.length]} />
                     ))}
                   </Pie>
                   <Tooltip />
                 </PieChart>
               </ResponsiveContainer>
               <div className="flex flex-col gap-2 w-full">
-                {classDistribution.map((item, idx) => (
+                {view.classDistribution.map((item, idx) => (
                   <div key={idx} className="flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <div className="w-3 h-3 rounded-full" style={{ backgroundColor: CHART_COLORS[idx % CHART_COLORS.length] }} />
+                      <div className="w-3 h-3 rounded-full" style={{ backgroundColor: DASH_CHART_COLORS[idx % DASH_CHART_COLORS.length] }} />
                       <span className="text-sm text-gray-700 font-medium">{item.name}</span>
                     </div>
                     <span className="text-sm font-bold text-gray-900">{item.value}</span>
@@ -368,29 +427,6 @@ function DashboardContent() {
           )}
         </motion.div>
       )}
-    </motion.div>
-  );
-}
-
-function KpiCard({ title, value, icon, subtitle, color }: any) {
-  const colorClasses: Record<string, string> = {
-    blue: "bg-blue-50 text-blue-600",
-    purple: "bg-purple-50 text-purple-600",
-    green: "bg-green-50 text-green-600",
-    cyan: "bg-cyan-50 text-cyan-600",
-  };
-  return (
-    <motion.div variants={fadeInUp} whileHover={{ y: -4, transition: { duration: 0.2 } }}>
-      <div className="bg-white border border-gray-100 rounded-2xl p-6 shadow-sm hover:shadow-md transition-all">
-        <div className="flex justify-between items-start">
-          <div>
-            <p className="text-xs font-bold text-gray-500 uppercase tracking-wider">{title}</p>
-            <p className="text-3xl font-black mt-2 text-gray-900">{value}</p>
-            {subtitle && <p className="text-xs text-gray-500 mt-1 font-medium">{subtitle}</p>}
-          </div>
-          <div className={"p-3 rounded-xl " + (colorClasses[color] || colorClasses.blue)}>{icon}</div>
-        </div>
-      </div>
     </motion.div>
   );
 }

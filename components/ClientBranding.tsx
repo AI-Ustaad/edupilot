@@ -14,6 +14,10 @@ export function ClientBranding({ children }: { children: React.ReactNode }) {
         if (data.success && data.data) {
           const branding = data.data;
           document.documentElement.style.setProperty("--brand-primary", branding.primaryColor || "#3b82f6");
+          // Dashboard tokens (--dash-secondary) follow the whitelabel
+          // secondary colour too, so a school re-theme re-themes the
+          // dashboard (see app/globals.css dashboard tokens).
+          document.documentElement.style.setProperty("--brand-secondary", branding.secondaryColor || "#10b981");
           if (branding.logo) {
             document.documentElement.style.setProperty("--brand-logo", `url(${branding.logo})`);
           }
