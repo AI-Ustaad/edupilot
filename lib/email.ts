@@ -15,10 +15,23 @@ function getResend(): Resend | null {
   return resend;
 }
 
+export interface EmailAttachment {
+  /** File name shown to the recipient, e.g. `attendance-report.csv`. */
+  filename: string;
+  /** Base64-encoded file content (what Resend accepts). */
+  content: string;
+  contentType?: string;
+}
+
+export interface SendEmailOptions {
+  attachments?: EmailAttachment[];
+}
+
 export async function sendEmail(
   to: string,
   subject: string,
-  html: string
+  html: string,
+  options?: SendEmailOptions
 ) {
   const client = getResend();
 
@@ -36,6 +49,15 @@ export async function sendEmail(
       to,
       subject,
       html,
+      ...(options?.attachments?.length
+        ? {
+            attachments: options.attachments.map((a) => ({
+              filename: a.filename,
+              content: a.content,
+              contentType: a.contentType,
+            })),
+          }
+        : {}),
     });
 
     if (error) {
