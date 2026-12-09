@@ -249,6 +249,19 @@ export class StudentRepository extends BaseRepository<StudentDocument> implement
     }
   }
 
+  // Transport (feature #8): students assigned to one route. Single-field
+  // query on transportRouteId; tenant check in memory (same discipline as
+  // AlertDeliveryRepository — no composite index required).
+  async findByTransportRoute(routeId: string, tenantId: string): Promise<StudentDocument[]> {
+    const snapshot = await this.db
+      .collection(this.collectionName)
+      .where("transportRouteId", "==", routeId)
+      .get();
+    return snapshot.docs
+      .map((doc) => ({ id: doc.id, ...doc.data() } as StudentDocument))
+      .filter((s) => !s.tenantId || s.tenantId === tenantId);
+  }
+
   async countByClassAndSection(
     tenantId: string
   ): Promise<Record<string, Record<string, number>>> {

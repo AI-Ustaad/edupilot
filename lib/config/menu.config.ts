@@ -275,6 +275,14 @@ export const ALL_MENU_GROUPS: MenuGroupDef[] = [
         requiredPermission: "buses.view",
         featureFlag: "transport",
       },
+      {
+        id: "transport",
+        name: "Transport",
+        icon: Bus,
+        path: "/admin/transport",
+        requiredPermission: "transport.view",
+        featureFlag: "transport",
+      },
     ],
   },
   // ── Staff ─────────────────────────────────

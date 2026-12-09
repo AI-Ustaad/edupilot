@@ -78,6 +78,7 @@ export default function ParentDashboard() {
                   <Link href={`/parent/attendance?studentId=${child.student?.id}`} className="text-xs font-bold text-blue-600 hover:underline">Attendance</Link>
                   <Link href={`/parent/results?studentId=${child.student?.id}`} className="text-xs font-bold text-blue-600 hover:underline">Results</Link>
                   <Link href={`/parent/fees?studentId=${child.student?.id}`} className="text-xs font-bold text-blue-600 hover:underline">Fees</Link>
+                  <Link href={`/parent/transport?studentId=${child.student?.id}`} className="text-xs font-bold text-blue-600 hover:underline">Transport</Link>
                   <Link href={`/parent/timetable?studentId=${child.student?.id}`} className="text-xs font-bold text-blue-600 hover:underline">Timetable</Link>
                   <Link href={`/parent/homework?studentId=${child.student?.id}`} className="text-xs font-bold text-blue-600 hover:underline">Homework</Link>
                   <Link href={`/parent/health?studentId=${child.student?.id}`} className="text-xs font-bold text-blue-600 hover:underline">Health</Link>

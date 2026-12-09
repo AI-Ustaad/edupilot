@@ -41,6 +41,7 @@ export interface Student {
   medicalConditions?: string;
   house?: string;
   transportRouteId?: string;
+  transportStopId?: string;
   hostelId?: string;
   status?: 'active' | 'graduated' | 'transferred' | 'suspended' | 'archived' | 'dropped';
   promotionHistory?: PromotionRecord[];

@@ -270,6 +270,20 @@ service cloud.firestore {
       allow write: if isAuthenticated() && isStaff() && request.resource.data.tenantId == getUserTenantId();
     }
 
+    // Transport (feature #8) - tenant-scoped
+    match /transport_routes/{docId} {
+      allow read: if isTenantMember(resource.data.tenantId);
+      allow write: if isAuthenticated() && isStaff() && request.resource.data.tenantId == getUserTenantId();
+    }
+    match /transport_drivers/{docId} {
+      allow read: if isTenantMember(resource.data.tenantId);
+      allow write: if isAuthenticated() && isStaff() && request.resource.data.tenantId == getUserTenantId();
+    }
+    match /transport_boarding/{docId} {
+      allow read: if isTenantMember(resource.data.tenantId);
+      allow write: if isAuthenticated() && isStaff() && request.resource.data.tenantId == getUserTenantId();
+    }
+
     // Behavior - tenant-scoped (supporting both behavior and behavior_logs)
     match /behavior/{docId} {
       allow read: if isTenantMember(resource.data.tenantId);
