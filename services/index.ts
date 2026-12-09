@@ -38,6 +38,7 @@ export * from "./job.service";
 export * from "./leave.service";
 export * from "./ledger.service";
 export * from "./lesson-plan.service";
+export * from "./library.service";
 export * from "./marks.service";
 export * from "./menu.service";
 export * from "./parents.service";
