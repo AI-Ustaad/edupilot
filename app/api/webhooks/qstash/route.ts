@@ -4,11 +4,13 @@ import { verifyQStashSignature } from "@/lib/qstash-verify";
 import { runReportWorker } from "@/lib/workers/report.worker";
 import { logger } from "@/lib/logger/logger";
 import { EventWorker } from "@/lib/workers/event.worker";
+import { withRateLimit } from "@/route-helpers";
+import { standardRateLimit } from "@/lib/ratelimit";
 
 // Vercel کو بتائیں کہ اس API کو ٹائم آؤٹ نہ کرے (Maximum allowed time for Hobby/Pro)
 export const maxDuration = 300; // 5 minutes
 
-export async function POST(req: Request) {
+async function qstashHandler(req: Request) {
   try {
     // 1. Security Check: صرف اور صرف Upstash (QStash) اس API کو ہٹ کر سکتا ہے!
     const rawBody = await verifyQStashSignature(req);
@@ -37,3 +39,8 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: error.message }, { status: 500 });
   }
 }
+
+// T9: per-IP limit (30/min) on the QStash webhook. No origin check: QStash
+// (not a browser) POSTs here; authenticity is proven by
+// verifyQStashSignature, not by the session cookie.
+export const POST = withRateLimit(standardRateLimit)(qstashHandler);

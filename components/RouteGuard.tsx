@@ -4,6 +4,7 @@ import { usePathname } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { hasAnyPermission } from "@/lib/auth/client-rbac";
+import { isSuperAdmin } from "@/lib/auth/rbac-guard";
 import AccessDenied from "./AccessDenied";
 import { ReactNode } from "react";
 
@@ -29,7 +30,7 @@ export default function RouteGuard({ children }: { children: ReactNode }) {
   }
 
   // 1. سپر ایڈمن (superAdmin) کو ہر پیج بائی ڈیفالٹ دیکھنے کی اجازت ہے
-  if (role === "superAdmin") {
+  if (isSuperAdmin(role)) {
     return <>{children}</>;
   }
 

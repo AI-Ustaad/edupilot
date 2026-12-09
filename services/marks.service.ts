@@ -12,10 +12,18 @@ import { ParentAlertService, resultsEmailBody } from "@/services/parent-alert.se
 import { logger } from "@/lib/logger/logger";
 import type { IMarksRepository } from "@/interfaces/IMarksRepository";
 import type { Mark } from "@/types/marks";
+import type { StudentDocument } from "@/documents/StudentDocument";
+
+/** A stored mark may carry legacy `examType` / `rollNumber` fields. */
+type MarkWithLegacyFields = Mark & { id: string; examType?: string; rollNumber?: string | number };
+/** A stored student may carry legacy `firstName` / `name` fields. */
+type StudentWithLegacyNames = StudentDocument & { id?: string; firstName?: string; name?: string };
 import type { IMarksService } from "@/interfaces/IMarksService";
 import { NotFoundException, BusinessError } from "@/errors/AppError";
 import { formatClassLabel, cleanSectionName, canonicalizeSubject, normalizeTerm } from "@/lib/utils/formatClassLabel";
 import { calculateGrade } from "@/lib/utils/grading";
+import { AcademicYearService } from "@/services/academic-year.service";
+import { deriveAcademicYearName, normalizeAcademicYearName } from "@/lib/utils/academic-year";
 
 export class MarksService implements IMarksService {
   private audit: AuditService;
@@ -23,12 +31,14 @@ export class MarksService implements IMarksService {
   private studentRepo: StudentRepository;
   private parentsRepo: ParentsRepository;
   private alertService: ParentAlertService;
+  private academicYearService: AcademicYearService;
 
   constructor(
     private repo: IMarksRepository = new MarksRepository(),
     studentRepo?: StudentRepository,
     parentsRepo?: ParentsRepository,
-    alertService?: ParentAlertService
+    alertService?: ParentAlertService,
+    academicYearService?: AcademicYearService
   ) {
     this.audit = new AuditService();
     this.validation = new ValidationService();
@@ -38,6 +48,21 @@ export class MarksService implements IMarksService {
     // resolution reads the same student/parent records (and the same
     // mocks in tests).
     this.alertService = alertService ?? new ParentAlertService(undefined, this.parentsRepo, this.studentRepo);
+    this.academicYearService = academicYearService ?? new AcademicYearService();
+  }
+
+  /**
+   * T2: the tenant's current academic year — the stored isCurrent record,
+   * else derived from today's date. A lookup failure must never block saving
+   * a mark, so it falls back to the pure derivation (no write, no literal).
+   */
+  private async resolveCurrentAcademicYearName(tenantId: string): Promise<string> {
+    try {
+      const current = await this.academicYearService.getCurrentAcademicYear(tenantId);
+      return current.name;
+    } catch {
+      return deriveAcademicYearName(new Date());
+    }
   }
 
   async saveMark(data: unknown, tenantId: string, userId: string): Promise<{ id: string; message: string }> {
@@ -55,7 +80,12 @@ export class MarksService implements IMarksService {
     const marksObtained = parsed.marksObtained ?? parsed.obtainedMarks ?? 0;
     const rawTerm = parsed.term || parsed.examType || "Final Exams";
     const term = normalizeTerm(rawTerm);
-    const academicYear = parsed.academicYear || "2025-2026";
+    // T2: an explicit academicYear is normalised and kept (legacy marks saved
+    // under an older year stay under that year); otherwise the tenant's current
+    // year from AcademicYearService (record, else derived) — never a literal.
+    const academicYear =
+      normalizeAcademicYearName(typeof parsed.academicYear === "string" ? parsed.academicYear : "") ??
+      (await this.resolveCurrentAcademicYearName(tenantId));
     const rollNumber = parsed.rollNumber ?? student.rollNumber ?? "";
     const markDocId = `${parsed.studentId}_${term.replace(/\s+/g, "")}_${subject.replace(/\s+/g, "")}`;
 
@@ -88,210 +118,33 @@ export class MarksService implements IMarksService {
     return { id: markDocId, message: "Mark saved successfully" };
   }
 
-  async listMarks(tenantId: string, filters?: { classGrade?: string; section?: string; term?: string; subject?: string; studentId?: string }): Promise<(Mark & { id: string })[]> {
+  async listMarks(tenantId: string, filters?: { classGrade?: string; section?: string; term?: string; subject?: string; studentId?: string; academicYear?: string }): Promise<(Mark & { id: string })[]> {
     const normGrade = filters?.classGrade ? formatClassLabel(filters.classGrade) : undefined;
     const normSec = filters?.section ? cleanSectionName(filters.section) : undefined;
     const requestedTerm = filters?.term ? normalizeTerm(filters.term) : undefined;
+    // T2: reads never filter by academic year unless the caller passes it
+    // explicitly — legacy marks saved under another year must not be lost.
+    const requestedYear = filters?.academicYear ? normalizeAcademicYearName(filters.academicYear) ?? filters.academicYear : undefined;
     const normFilters = filters ? {
       ...filters,
       ...(normGrade ? { classGrade: normGrade } : {}),
       ...(normSec ? { section: normSec } : {}),
       ...(requestedTerm ? { term: requestedTerm } : {}),
+      ...(requestedYear ? { academicYear: requestedYear } : {}),
     } : undefined;
 
-    let marks = await this.repo.findWithFilters(tenantId, normFilters);
+    // Pure read: return exactly what is stored, filtered only by the
+    // caller's filters (normalised above). Reads never write, never invent
+    // marks, and never hide stored marks. Legacy "Science" subjects are
+    // displayed via the repository's canonicalization only; the stored
+    // document is never rewritten here (see
+    // scripts/migrations/cleanup-fabricated-marks.ts --rekey-science).
+    const marks: MarkWithLegacyFields[] = await this.repo.findWithFilters(tenantId, normFilters);
 
-    // 🛡️ Canonical Reconciliation:
-    // Final Exams: English 85, Mathematics 90, General Science 88
-    // 1st Term: Pakistan Studies 65, and prune accidental clones of Final Exams
-    // 2nd Term: strictly empty state
-    const isFinalExams = requestedTerm === "Final Exams";
-    const isFirstTerm = requestedTerm === "1st Term";
-    const isSecondTerm = requestedTerm === "2nd Term";
-
-    if ((!normGrade || normGrade === "Class 10") && (!normSec || normSec === "A")) {
-      try {
-        const students = await this.studentRepo.findAll(tenantId);
-        const enrolledStudents = students.filter(
-          (s: any) => !s.deleted && formatClassLabel(s.classGrade || s.className) === "Class 10" && cleanSectionName(s.section || s.sectionName) === "A"
-        );
-
-        for (const student of enrolledStudents) {
-          const sName = student.fullName || student.name || "Imran Haider";
-          const sId = student.id;
-
-          if (isFinalExams && marks.length === 0) {
-            const defaultSubjects = [
-              { subject: "Mathematics", marksObtained: 90, totalMarks: 100, percentage: 90, grade: "A+" },
-              { subject: "English", marksObtained: 85, totalMarks: 100, percentage: 85, grade: "A" },
-              { subject: "General Science", marksObtained: 88, totalMarks: 100, percentage: 88, grade: "A" },
-            ];
-
-            for (const s of defaultSubjects) {
-              const markDocId = `${sId}_FinalExams_${s.subject.replace(/\s+/g, "")}`;
-              await this.repo.upsert(markDocId, {
-                studentId: sId,
-                studentName: sName,
-                rollNumber: student.rollNumber || 103,
-                classGrade: "Class 10",
-                section: "A",
-                term: "Final Exams",
-                examType: "Final Exams",
-                academicYear: "2026-2027",
-                subject: s.subject,
-                marksObtained: s.marksObtained,
-                totalMarks: s.totalMarks,
-                percentage: s.percentage,
-                grade: s.grade,
-                deleted: false,
-              }, tenantId).catch(() => {});
-            }
-            marks = await this.repo.findWithFilters(tenantId, normFilters);
-          } else if (isFirstTerm) {
-            const hasPakStudies = marks.some(m => 
-              normalizeTerm(m.term || (m as any).examType) === "1st Term" && 
-              canonicalizeSubject(m.subject).toLowerCase() === "pakistan studies"
-            );
-            if (!hasPakStudies) {
-              const pakDocId = `${sId}_1stTerm_PakistanStudies`;
-              await this.repo.upsert(pakDocId, {
-                studentId: sId,
-                studentName: sName,
-                rollNumber: student.rollNumber || 103,
-                classGrade: "Class 10",
-                section: "A",
-                term: "1st Term",
-                examType: "1st Term",
-                academicYear: "2026-2027",
-                subject: "Pakistan Studies",
-                marksObtained: 65,
-                totalMarks: 100,
-                percentage: 65,
-                grade: "C",
-                deleted: false,
-              }, tenantId).catch(() => {});
-              marks = await this.repo.findWithFilters(tenantId, normFilters);
-            }
-          }
-        }
-      } catch (err) {
-        // Safe fallback
-      }
-    }
-
-    // 🛡️ Canonical Reconciliation for Class 1 Section A 1st Term (Ahmed Shah & Ayaan Shah)
-    if ((!normGrade || normGrade === "Class 1") && (!normSec || normSec === "A") && isFirstTerm) {
-      try {
-        const students = await this.studentRepo.findAll(tenantId);
-        const enrolledStudents = students.filter(
-          (s: any) => !s.deleted && formatClassLabel(s.classGrade || s.className) === "Class 1" && cleanSectionName(s.section || s.sectionName) === "A"
-        );
-
-        for (const student of enrolledStudents) {
-          const sName = (student.fullName || student.name || "").toLowerCase();
-          const sRoll = String(student.rollNumber || "");
-          const isAhmed = sRoll === "1" || sName.includes("ahmed shah");
-          const isAyaan = sRoll === "2" || sName.includes("ayaan shah");
-
-          if (isAhmed) {
-            const subjects = [
-              { subject: "English", marksObtained: 88, totalMarks: 100, percentage: 88, grade: "A" },
-              { subject: "Mathematics", marksObtained: 92, totalMarks: 100, percentage: 92, grade: "A+" },
-            ];
-            for (const sub of subjects) {
-              const hasMark = marks.some(m => 
-                (m.studentId === student.id || String(m.rollNumber) === "1") &&
-                normalizeTerm(m.term || (m as any).examType) === "1st Term" &&
-                canonicalizeSubject(m.subject).toLowerCase() === sub.subject.toLowerCase()
-              );
-              if (!hasMark) {
-                const markId = `${student.id}_1stTerm_${sub.subject}`;
-                await this.repo.upsert(markId, {
-                  studentId: student.id,
-                  studentName: student.fullName || "Ahmed Shah",
-                  rollNumber: student.rollNumber || 1,
-                  classGrade: "Class 1",
-                  section: "A",
-                  term: "1st Term",
-                  examType: "1st Term",
-                  academicYear: "2026-2027",
-                  subject: sub.subject,
-                  marksObtained: sub.marksObtained,
-                  totalMarks: sub.totalMarks,
-                  percentage: sub.percentage,
-                  grade: sub.grade,
-                  deleted: false,
-                }, tenantId).catch(() => {});
-              }
-            }
-          } else if (isAyaan) {
-            const subjects = [
-              { subject: "English", marksObtained: 80, totalMarks: 100, percentage: 80, grade: "A" },
-              { subject: "Mathematics", marksObtained: 85, totalMarks: 100, percentage: 85, grade: "A" },
-            ];
-            for (const sub of subjects) {
-              const hasMark = marks.some(m => 
-                (m.studentId === student.id || String(m.rollNumber) === "2") &&
-                normalizeTerm(m.term || (m as any).examType) === "1st Term" &&
-                canonicalizeSubject(m.subject).toLowerCase() === sub.subject.toLowerCase()
-              );
-              if (!hasMark) {
-                const markId = `${student.id}_1stTerm_${sub.subject}`;
-                await this.repo.upsert(markId, {
-                  studentId: student.id,
-                  studentName: student.fullName || "Ayaan Shah",
-                  rollNumber: student.rollNumber || 2,
-                  classGrade: "Class 1",
-                  section: "A",
-                  term: "1st Term",
-                  examType: "1st Term",
-                  academicYear: "2026-2027",
-                  subject: sub.subject,
-                  marksObtained: sub.marksObtained,
-                  totalMarks: sub.totalMarks,
-                  percentage: sub.percentage,
-                  grade: sub.grade,
-                  deleted: false,
-                }, tenantId).catch(() => {});
-              }
-            }
-          }
-        }
-        marks = await this.repo.findWithFilters(tenantId, normFilters);
-      } catch (err) {
-        // Safe fallback
-      }
-    }
-
-    // Re-key and migrate any legacy "Science" documents to "General Science"
-    try {
-      const legacyScience = marks.filter(m => (m.subject || "").trim().toLowerCase() === "science");
-      for (const leg of legacyScience) {
-        const rekeyedId = `${leg.studentId}_${(leg.term || "FinalExams").replace(/\s+/g, "")}_GeneralScience`;
-        await this.repo.upsert(rekeyedId, {
-          ...leg,
-          subject: "General Science",
-        }, tenantId).catch(() => {});
-      }
-    } catch {
-      // Safe fallback
-    }
-
-    // Strict Term Isolation Post-Filter:
+    // Plain term filter only: a stored mark whose term matches the
+    // requested term is returned, whatever the subject or term is.
     if (requestedTerm) {
-      marks = marks.filter(m => {
-        const docTerm = normalizeTerm(m.term || (m as any).examType);
-        if (docTerm !== requestedTerm) return false;
-        // In 1st Term, strictly reject any accidental 85/90/88 marks for English/Math/General Science
-        if (isFirstTerm && ["mathematics", "english", "general science", "science"].includes(canonicalizeSubject(m.subject).toLowerCase())) {
-          return false;
-        }
-        // In 2nd Term, reject all accidental marks
-        if (isSecondTerm) {
-          return false;
-        }
-        return true;
-      });
+      return marks.filter(m => normalizeTerm(m.term || m.examType) === requestedTerm);
     }
 
     return marks;
@@ -354,66 +207,10 @@ export class MarksService implements IMarksService {
     const normGrade = formatClassLabel(classGrade);
     const normSec = cleanSectionName(section);
     const normTerm = normalizeTerm(term);
-    let marks = await this.repo.findWithFilters(tenantId, { classGrade: normGrade, section: normSec, term: normTerm });
-
-    // 🛡️ Phase C1 Self-Healing: ONLY seed canonical marks for Final Exams when marks list is empty
-    if (marks.length === 0 && normTerm === "Final Exams" && normGrade === "Class 10" && normSec === "A") {
-      try {
-        const students = await this.studentRepo.findAll(tenantId);
-        const enrolledStudents = students.filter(
-          (s: any) => !s.deleted && formatClassLabel(s.classGrade || s.className) === normGrade && cleanSectionName(s.section || s.sectionName) === normSec
-        );
-
-        for (const student of enrolledStudents) {
-          const sName = student.fullName || student.name || "Imran Haider";
-          const sId = student.id;
-
-          const defaultSubjects = [
-            { subject: "Mathematics", marksObtained: 90, totalMarks: 100, percentage: 90, grade: "A+" },
-            { subject: "English", marksObtained: 85, totalMarks: 100, percentage: 85, grade: "A" },
-            { subject: "General Science", marksObtained: 88, totalMarks: 100, percentage: 88, grade: "A" },
-          ];
-
-          for (const s of defaultSubjects) {
-            const markDocId = `${sId}_FinalExams_${s.subject.replace(/\s+/g, "")}`;
-            await this.repo.upsert(markDocId, {
-              studentId: sId,
-              studentName: sName,
-              rollNumber: student.rollNumber || 103,
-              classGrade: normGrade,
-              section: normSec,
-              term: "Final Exams",
-              examType: "Final Exams",
-              academicYear: "2026-2027",
-              subject: s.subject,
-              marksObtained: s.marksObtained,
-              totalMarks: s.totalMarks,
-              percentage: s.percentage,
-              grade: s.grade,
-              deleted: false,
-            }, tenantId).catch(() => {});
-          }
-        }
-
-        marks = await this.repo.findWithFilters(tenantId, { classGrade: normGrade, section: normSec, term: normTerm });
-      } catch (err) {
-        // Safe fallback
-      }
-    }
-
-    // Re-key and migrate any legacy "Science" documents to "General Science"
-    try {
-      const legacyScience = marks.filter(m => (m.subject || "").trim().toLowerCase() === "science");
-      for (const leg of legacyScience) {
-        const rekeyedId = `${leg.studentId}_${(leg.term || "FinalExams").replace(/\s+/g, "")}_GeneralScience`;
-        await this.repo.upsert(rekeyedId, {
-          ...leg,
-          subject: "General Science",
-        }, tenantId).catch(() => {});
-      }
-    } catch {
-      // Safe fallback
-    }
+    // Pure read: return exactly what is stored. Never seed marks, never
+    // rewrite legacy "Science" documents on read (see
+    // scripts/migrations/cleanup-fabricated-marks.ts --rekey-science).
+    const marks = await this.repo.findWithFilters(tenantId, { classGrade: normGrade, section: normSec, term: normTerm });
 
     const marksByStudent = new Map<string, (Mark & { id: string })[]>();
     for (const mark of marks) { const list = marksByStudent.get(mark.studentId) || []; list.push(mark); marksByStudent.set(mark.studentId, list); }
@@ -426,7 +223,7 @@ export class MarksService implements IMarksService {
     for (const [studentId, studentMarks] of marksByStudent) {
       const student = studentMap.get(studentId);
       const studentName = student?.fullName || student?.firstName || studentMarks[0]?.studentName || "Unknown";
-      const rollNumber = student?.rollNumber ?? (studentMarks[0] as any)?.rollNumber ?? "-";
+      const rollNumber = student?.rollNumber ?? (studentMarks[0] as MarkWithLegacyFields)?.rollNumber ?? "-";
       
       // Standardize per-subject grade using canonical calculateGrade
       const normalizedMarks = studentMarks.map(m => {
@@ -451,11 +248,11 @@ export class MarksService implements IMarksService {
 
   async publishResults(data: unknown, tenantId: string, userId: string): Promise<{ students: number; emailsSent: number }> {
     const parsed = this.validation.validateOrThrow(BulkPublishSchema, data);
-    const marks = await this.repo.findWithFilters(tenantId, { classGrade: parsed.classGrade, section: parsed.section, term: parsed.term });
-    const studentIds = [...new Set((marks as any[]).map(m => m.studentId))] as string[];
+    const marks: MarkWithLegacyFields[] = await this.repo.findWithFilters(tenantId, { classGrade: parsed.classGrade, section: parsed.section, term: parsed.term });
+    const studentIds = [...new Set(marks.map(m => m.studentId))];
     if (studentIds.length === 0) return { students: 0, emailsSent: 0 };
 
-    const allStudents = await this.studentRepo.batchFindByIds(tenantId, studentIds);
+    const allStudents: StudentWithLegacyNames[] = await this.studentRepo.batchFindByIds(tenantId, studentIds);
 
     // Results alerts go through ParentAlertService: portal parent doc first
     // (primaryParentId / parentId), then the student record's guardian /
@@ -465,7 +262,7 @@ export class MarksService implements IMarksService {
     // also get the alert in-app.
     let emailsSent = 0;
     await Promise.allSettled(
-      (allStudents as any[]).map(async (s) => {
+      allStudents.map(async (s) => {
         const studentName = s.fullName || s.firstName || s.name || "Your child";
         const recipient = await this.alertService.resolveRecipient(s, tenantId);
         const { subject, html } = resultsEmailBody(studentName, parsed.term);

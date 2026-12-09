@@ -55,7 +55,7 @@ describe("Batch B2 (Final Closure) Comprehensive QA Verification Suite", () => {
   });
 
   describe("3. D10 & D13: Settings General Address & Country Code Mapping", () => {
-    it("should return Main Jhang Road, Sahiwal, Punjab when querying general settings", async () => {
+    it("should return only stored general settings and invent no address, city or province", async () => {
       const mockSettingsRepo: any = {
         getGeneral: jest.fn().mockResolvedValue({
           schoolName: "Government High School Sahiwal",
@@ -69,9 +69,14 @@ describe("Batch B2 (Final Closure) Comprehensive QA Verification Suite", () => {
       const general = await service.getGeneral("tenant_ghs_sahiwal");
 
       expect(general).toBeDefined();
-      expect(general?.address).toBe("Main Jhang Road");
-      expect(general?.city).toBe("Sahiwal");
-      expect(general?.province).toBe("Punjab");
+      // T6: the stored school name is preserved (it is data), but the
+      // address/city/province the old code invented for every tenant
+      // ("Main Jhang Road" / "Sahiwal" / "Punjab") must not appear when
+      // no such values are stored.
+      expect(general?.schoolName).toBe("Government High School Sahiwal");
+      expect(general?.address).toBe("");
+      expect(general?.city).toBe("");
+      expect(general?.province).toBe("");
     });
 
     it("should map ISO country code 'PK' and 'pk' to 'Pakistan'", () => {

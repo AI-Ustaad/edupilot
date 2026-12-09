@@ -34,8 +34,8 @@ describe("Phase 4 (P0 Critical Finance, Fee Persistence, Ledger Integrity & Dash
   });
 
   describe("2. FeesService Deduplication & Paid Persistence", () => {
-    let mockDb: any;
     let mockRepo: any;
+    let mockStudentRepo: any;
     let mockLedger: any;
 
     beforeEach(() => {
@@ -114,71 +114,28 @@ describe("Phase 4 (P0 Critical Finance, Fee Persistence, Ledger Integrity & Dash
         docsStore.set(f.id, f);
       }
 
-      mockDb = {
-        collection: (colName: string) => {
-          if (colName === "students") {
-            return {
-              where: () => ({
-                get: async () => ({
-                  docs: students.map((s) => ({
-                    id: s.id,
-                    data: () => s,
-                  })),
-                }),
-              }),
-            };
-          }
-          if (colName === "fees") {
-            return {
-              where: () => ({
-                get: async () => ({
-                  docs: Array.from(docsStore.values()).map((f) => ({
-                    id: f.id,
-                    ref: {
-                      delete: async () => {
-                        docsStore.delete(f.id);
-                      },
-                      update: async (data: any) => {
-                        docsStore.set(f.id, { ...docsStore.get(f.id), ...data });
-                      },
-                    },
-                    data: () => docsStore.get(f.id),
-                  })),
-                }),
-                where: (field: string, op: string, val: any) => ({
-                  get: async () => ({
-                    empty: !Array.from(docsStore.values()).some((f) => f[field] === val),
-                    docs: Array.from(docsStore.values())
-                      .filter((f) => f[field] === val)
-                      .map((f) => ({
-                        id: f.id,
-                        ref: {
-                          delete: async () => docsStore.delete(f.id),
-                          update: async (data: any) => docsStore.set(f.id, { ...docsStore.get(f.id), ...data }),
-                        },
-                        data: () => docsStore.get(f.id),
-                      })),
-                  }),
-                }),
-              }),
-              doc: (docId: string) => ({
-                set: async (docData: any, opts?: any) => {
-                  const existing = docsStore.get(docId) || {};
-                  docsStore.set(docId, opts?.merge ? { ...existing, ...docData } : docData);
-                },
-                get: async () => ({
-                  exists: docsStore.has(docId),
-                  data: () => docsStore.get(docId),
-                }),
-              }),
-            };
-          }
-          return { where: () => ({ get: async () => ({ docs: [] }) }) };
-        },
-      };
-
+      // T11 remainder: the mock now speaks the repository interface —
+      // listRawByTenant / findByTenantAndStudent / applyBatch (+ delete)
+      // — instead of mimicking Firestore doc-ref semantics via a fake
+      // adminDb. Same store, same assertions, same invariant.
       mockRepo = {
-        db: mockDb,
+        listRawByTenant: async () => Array.from(docsStore.values()),
+        findByTenantAndStudent: async (_tenantId: string, studentId: string) =>
+          Array.from(docsStore.values()).filter((f: any) => f.studentId === studentId),
+        applyBatch: async (_tenantId: string, ops: any[]) => {
+          for (const op of ops) {
+            if (op.op === "delete") {
+              docsStore.delete(op.id);
+            } else if (op.op === "update") {
+              docsStore.set(op.id, { ...docsStore.get(op.id), ...op.data });
+            } else if (op.op === "set") {
+              docsStore.set(op.id, { ...op.data });
+            }
+          }
+        },
+        delete: async (id: string) => {
+          docsStore.delete(id);
+        },
         findAll: async () => Array.from(docsStore.values()),
         findByStudent: async (_: string, studentId: string) =>
           Array.from(docsStore.values()).filter((f: any) => f.studentId === studentId),
@@ -192,36 +149,50 @@ describe("Phase 4 (P0 Critical Finance, Fee Persistence, Ledger Integrity & Dash
         },
       };
 
+      mockStudentRepo = {
+        listRawByTenant: async () => students,
+      };
+
       mockLedger = {
         createEntry: jest.fn().mockResolvedValue("ledger-123"),
       };
     });
 
     it("reconciles tenant fees: prunes duplicate pending record and preserves paid record", async () => {
-      const service = new FeesService(mockRepo, mockLedger);
+      // T5 (9 Dec 2026): date-dependent — FeesService auto-seeds missing
+      // records only for the CURRENT billing month (N39), and this test
+      // asks for November 2026 with 50 records. Freeze the clock in
+      // November 2026 (the fixtures' month; paidAt 2026-11-18) so the
+      // seed lands in the requested month instead of December.
+      jest.useFakeTimers().setSystemTime(new Date(2026, 10, 19));
+      try {
+        const service = new FeesService(mockRepo, mockLedger, mockStudentRepo);
 
-      const result = await service.listFees("tenant_sahiwal", { month: "November 2026" }, 1, 100);
+        const result = await service.listFees("tenant_sahiwal", { month: "November 2026" }, 1, 100);
 
-      // Exactly 50 active students should each have exactly 1 record
-      expect(result.total).toBe(50);
-      expect(result.data.length).toBe(50);
+        // Exactly 50 active students should each have exactly 1 record
+        expect(result.total).toBe(50);
+        expect(result.data.length).toBe(50);
 
-      // Ahmed Shah (stu_c1_1) should remain PAID with Rs 5,000 and receipt number
-      const ahmedFee = result.data.find((f) => f.studentId === "stu_c1_1");
-      expect(ahmedFee).toBeDefined();
-      expect(ahmedFee?.status).toBe("paid");
-      expect(ahmedFee?.amountPaid).toBe(5000);
-      expect(ahmedFee?.receiptNumber).toBe("RCP-202611-100001");
+        // Ahmed Shah (stu_c1_1) should remain PAID with Rs 5,000 and receipt number
+        const ahmedFee = result.data.find((f) => f.studentId === "stu_c1_1");
+        expect(ahmedFee).toBeDefined();
+        expect(ahmedFee?.status).toBe("paid");
+        expect(ahmedFee?.amountPaid).toBe(5000);
+        expect(ahmedFee?.receiptNumber).toBe("RCP-202611-100001");
 
-      // Check Imran Haider (#103, Class 10) auto-seeded as Pending Rs 5,000
-      const imranFee = result.data.find((f) => f.studentId === "stu_c10_103");
-      expect(imranFee).toBeDefined();
-      expect(imranFee?.status?.toLowerCase()).toBe("pending");
-      expect(imranFee?.amount).toBe(5000);
+        // Check Imran Haider (#103, Class 10) auto-seeded as Pending Rs 5,000
+        const imranFee = result.data.find((f) => f.studentId === "stu_c10_103");
+        expect(imranFee).toBeDefined();
+        expect(imranFee?.status?.toLowerCase()).toBe("pending");
+        expect(imranFee?.amount).toBe(5000);
+      } finally {
+        jest.useRealTimers();
+      }
     });
 
     it("creates/updates fee with deterministic ID, receipt number and paidAt", async () => {
-      const service = new FeesService(mockRepo, mockLedger);
+      const service = new FeesService(mockRepo, mockLedger, mockStudentRepo);
 
       const fee = await service.createFee(
         {

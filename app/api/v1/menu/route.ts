@@ -4,28 +4,16 @@ import { withPermission } from "@/lib/auth/rbac";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { createSuccessResponse } from "@/lib/api/response";
 import { MenuService } from "@/services/menu.service";
+import { flattenMenuGroups } from "@/lib/config/menu.config";
 import type { TenantContext } from "@/types/api";
 
 const menuService = new MenuService();
 
-export const DEFAULT_CANONICAL_MENU = [
-  { id: "dashboard", label: "Dashboard", path: "/dashboard" },
-  { id: "students", label: "All Students", path: "/students" },
-  { id: "staff", label: "All Staff", path: "/staff" },
-  { id: "payroll", label: "Payroll", path: "/payroll" },
-  { id: "classes", label: "Classes & Academics", path: "/classes" },
-  { id: "attendance", label: "Attendance", path: "/attendance" },
-  { id: "exams", label: "Exam Management", path: "/exams" },
-  { id: "marks", label: "Marks Entry", path: "/marks" },
-  { id: "result", label: "Exam Results", path: "/result" },
-  { id: "fees", label: "Fee Management", path: "/fees" },
-  { id: "timetable", label: "Timetable", path: "/timetable" },
-  { id: "ai-assistant", label: "AI Assistant", path: "/ai-chatbot" },
-  { id: "parents", label: "Parent Directory", path: "/admin/parents" },
-  { id: "school-setup", label: "School Setup", path: "/admin/school-setup" },
-  { id: "audit", label: "Audit Center", path: "/admin/audit" },
-  { id: "settings", label: "General Settings", path: "/settings/general" },
-];
+// F3: the fallback menu is derived from the canonical menu definition
+// (ALL_MENU_GROUPS) so it can never drift from the live sidebar again.
+// Previously this was a hand-maintained 16-item copy (duplicated again in
+// the Menu Manager page) that disagreed with the sidebar.
+export const DEFAULT_CANONICAL_MENU = flattenMenuGroups();
 
 export const GET = withErrorHandler(
   withAuth(

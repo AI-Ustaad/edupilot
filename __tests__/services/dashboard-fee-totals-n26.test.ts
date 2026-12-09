@@ -240,4 +240,53 @@ describe("N26 — resolveFeeRecordAmounts matches computeFeeSummary per record",
     expect(perRecord.reduce((a, r) => a + r.collected, 0)).toBe(summary.totalCollected);
     expect(perRecord.reduce((a, r) => a + r.pending, 0)).toBe(summary.totalPending);
   });
+
+  it("stale amountDue never inflates pending past the assessment", () => {
+    // F2-residual: a partial record whose stored amountDue was never
+    // decremented (PUT merge-update / legacy data) used to count
+    // collected + pending > assessed (2,000 paid + 5,000 stale due on a
+    // 5,000 fee). Pending is derived as assessed − collected.
+    expect(resolveFeeRecordAmounts({ status: "partial", amount: 5000, amountPaid: 2000, amountDue: 5000 })).toEqual({
+      collected: 2000,
+      pending: 3000,
+    });
+  });
+
+  it("partial record with the full amount paid has nothing pending", () => {
+    // The old `due > 0 ? due : assessed` fallback counted a
+    // fully-paid-amount partial row as pending the whole assessment.
+    expect(resolveFeeRecordAmounts({ status: "partial", amount: 5000, amountPaid: 5000, amountDue: 5000 })).toEqual({
+      collected: 5000,
+      pending: 0,
+    });
+    expect(resolveFeeRecordAmounts({ status: "partial", amount: 5000, amountPaid: 5000, amountDue: 0 })).toEqual({
+      collected: 5000,
+      pending: 0,
+    });
+  });
+
+  it("overpayment keeps the real cash collected and nothing pending", () => {
+    // Collected is verified cash, not clamped: only the pending side is
+    // derived, so an overpaid record can exceed the assessment by the
+    // genuine overpayment and nothing else.
+    expect(resolveFeeRecordAmounts({ status: "paid", amount: 5000, amountPaid: 6000, amountDue: 0 })).toEqual({
+      collected: 6000,
+      pending: 0,
+    });
+  });
+
+  it("computeFeeSummary agrees with resolveFeeRecordAmounts on a stale-dues set", () => {
+    const records = [
+      { status: "partial", amount: 5000, amountPaid: 2000, amountDue: 5000 },
+      { status: "partial", amount: 5000, amountPaid: 5000, amountDue: 5000 },
+      { status: "pending", amount: 5000, amountPaid: 0, amountDue: 5000 },
+    ];
+    // Gross equals the total assessed (3 × 5,000): no stale due inflates it.
+    expect(computeFeeSummary(records)).toEqual({
+      totalRecords: 3,
+      totalCollected: 7000,
+      totalPending: 8000,
+      grossTotal: 15000,
+    });
+  });
 });

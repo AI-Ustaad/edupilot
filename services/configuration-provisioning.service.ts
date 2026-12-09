@@ -1,4 +1,5 @@
 import { AcademicYearRepository } from "@/repositories/academic-year.repository";
+import { deriveAcademicYearName } from "@/lib/utils/academic-year";
 import { SectionRepository } from "@/repositories/section.repository";
 import { DepartmentRepository } from "@/repositories/department.repository";
 import type { IConfigurationProvisioningService, ProvisioningResult } from "@/interfaces/IConfigurationProvisioningService";
@@ -47,13 +48,16 @@ export class ConfigurationProvisioningService implements IConfigurationProvision
       return mostRecent.id;
     }
 
-    const currentYear = new Date().getFullYear();
-    const ayName = `${currentYear}-${currentYear + 1}`;
+    // T2: the provisioned year is derived from today via the single source
+    // of truth (April session start) — never a literal, never a bare
+    // calendar-year guess (Jan–Mar belongs to the previous April's session).
+    const ayName = deriveAcademicYearName(new Date());
+    const startYear = Number(ayName.slice(0, 4));
     const ayId = await this.academicYearRepo.createIfAbsentByName(
       ayName,
       {
-        startDate: `${currentYear}-04-01`,
-        endDate: `${currentYear + 1}-03-31`,
+        startDate: `${startYear}-04-01`,
+        endDate: `${startYear + 1}-03-31`,
         isCurrent: true,
         tenantId,
         createdBy: userId,
@@ -89,7 +93,7 @@ export class ConfigurationProvisioningService implements IConfigurationProvision
   }
 
   private async provisionDepartments(tenantId: string, config: MasterSchoolConfiguration, _userId: string): Promise<number> {
-    const departments = (config.academic as any).departments;
+    const departments = config.academic.departments;
     if (!departments || !Array.isArray(departments) || departments.length === 0) {
       return 0;
     }

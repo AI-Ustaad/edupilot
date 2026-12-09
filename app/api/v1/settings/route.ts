@@ -25,7 +25,9 @@ export const GET = withErrorHandler(
           levelsOffered: config.levels,
           classes: config.classes || [],
           subjects: config.subjects || [],
-          sectionNames: config.sectionNames || ["A", "B", "C"],
+          // T8: the view model already falls back to the neutral default
+          // ["A"] (see mapAcademic) when the tenant has no section data.
+          sectionNames: config.sectionNames || ["A"],
         });
       })
     )

@@ -3,7 +3,8 @@ import { buildRequestContext } from "@/route-helpers/request-context";
 import { LoginRequestValidator } from "@/lib/auth/auth.validators";
 import { AuthService } from "@/services/auth.service";
 import { SessionService } from "@/services/session.service";
-import { checkAuthRateLimit } from "@/lib/ratelimit";
+import { checkAuthRateLimit, authRateLimit } from "@/lib/ratelimit";
+import { withOriginCheck, withRateLimit } from "@/route-helpers";
 import { SESSION_EXPIRES_IN_DAYS } from "@/lib/auth/roles.config";
 import { logger } from "@/lib/logger/logger";
 import { ROLE_CONFIG } from "@/lib/auth/roles.config";
@@ -13,7 +14,7 @@ export const runtime = "nodejs";
 const authService = new AuthService();
 const sessionService = new SessionService();
 
-export async function POST(req: Request) {
+async function parentLoginHandler(req: Request) {
   const context = buildRequestContext(req);
 
   try {
@@ -126,3 +127,7 @@ export async function POST(req: Request) {
     );
   }
 }
+
+// T9: CSRF origin check, then per-IP auth limit (5/min). Inner
+// checkAuthRateLimit kept (same 5/min, lockstep, behaviour unchanged).
+export const POST = withOriginCheck(withRateLimit(authRateLimit)(parentLoginHandler));

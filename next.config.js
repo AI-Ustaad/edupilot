@@ -1,5 +1,36 @@
 const withNextIntl = require("next-intl/plugin")("./i18n/request.ts");
 
+// T9 — Content-Security-Policy in Report-Only mode first. The policy is
+// NOT enforced yet: violations are reported (to Sentry's security endpoint
+// by default, or CSP_REPORT_URI when set) so the allow-list can be tuned
+// against real traffic before flipping to an enforcing header.
+// Sources listed are the ones the app actually uses: Firebase
+// (Firestore/Auth/Storage), Stripe (js + api), Sentry (ingest), Google Fonts,
+// JazzCash/Easypaisa checkout hosts, Google Generative Language (AI).
+// The Sentry DSN key below is the PUBLIC key already committed in
+// sentry.{server,edge}.config.ts — it is not a secret.
+// (T12 note: these two consts were inserted inside the nextConfig object
+// literal by T9, which made this file a SyntaxError and broke `next lint` /
+// `next build` entirely. Moved above the object — pure move, no behaviour
+// change — so lint can run again.)
+const CSP_REPORT_URI =
+  process.env.CSP_REPORT_URI ||
+  "https://o4511506155831296.ingest.de.sentry.io/api/4511506183028816/security/?sentry_key=657a31eac19d59a38ca535a70ea8ee0b";
+const CSP_REPORT_ONLY = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.gstatic.com https://apis.google.com https://js.stripe.com",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: blob: https://firebasestorage.googleapis.com https://lh3.googleusercontent.com https://*.googleusercontent.com",
+  "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://firebasestorage.googleapis.com https://firestore.googleapis.com https://*.sentry.io https://*.ingest.sentry.io https://o4511506155831296.ingest.de.sentry.io https://api.stripe.com https://generativelanguage.googleapis.com wss://*.firebaseio.com",
+  "frame-src 'self' https://js.stripe.com https://*.firebaseapp.com",
+  "form-action 'self' https://sandbox.jazzcash.com.pk https://payments.jazzcash.com.pk https://easypay.easypaisa.com.pk https://easypaystg.easypaisa.com.pk",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "frame-ancestors 'none'",
+  `report-uri ${CSP_REPORT_URI}`,
+].join("; ");
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
@@ -25,9 +56,12 @@ const nextConfig = {
           { key: 'X-Frame-Options', value: 'DENY' },
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
-          { key: 'Permissions-Policy', value: 'camera=(self), microphone=(), geolocation=()' },
+          // T9: camera/mic/geolocation all off — no getUserMedia use exists
+          // in app/components/lib (verified by grep; see T9 report).
+          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
           { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
           { key: 'X-DNS-Prefetch-Control', value: 'on' },
+          { key: 'Content-Security-Policy-Report-Only', value: CSP_REPORT_ONLY },
         ],
       },
     ];

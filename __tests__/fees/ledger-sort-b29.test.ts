@@ -205,34 +205,22 @@ describe("B29 ledger sort — FeesService.listFees", () => {
     ]);
     const docsStore = new Map<string, any>(feeDocs.map((f: any) => [f.id, f]));
 
-    const mockDb: any = {
-      collection: (colName: string) => {
-        const rows = colName === "students" ? students : Array.from(docsStore.values());
-        return {
-          where: () => ({
-            get: async () => ({
-              docs: rows.map((row: any) => ({
-                id: row.id,
-                ref: {
-                  delete: async () => { docsStore.delete(row.id); },
-                  update: async (data: any) => { docsStore.set(row.id, { ...docsStore.get(row.id), ...data }); },
-                },
-                data: () => docsStore.get(row.id) ?? row,
-              })),
-            }),
-          }),
-          doc: (docId: string) => ({
-            set: async (docData: any, opts?: any) => {
-              const existing = docsStore.get(docId) || {};
-              docsStore.set(docId, opts?.merge ? { ...existing, ...docData } : docData);
-            },
-            get: async () => ({ exists: docsStore.has(docId), data: () => docsStore.get(docId) }),
-          }),
-        };
-      },
-    };
+    // T11 remainder: the mock now speaks the repository interface —
+    // listRawByTenant / applyBatch — instead of mimicking Firestore
+    // doc-ref semantics via a fake adminDb. Same store, same assertions.
     const mockRepo: any = {
-      db: mockDb,
+      listRawByTenant: async () => Array.from(docsStore.values()),
+      applyBatch: async (_tenantId: string, ops: any[]) => {
+        for (const op of ops) {
+          if (op.op === "delete") {
+            docsStore.delete(op.id);
+          } else if (op.op === "update") {
+            docsStore.set(op.id, { ...docsStore.get(op.id), ...op.data });
+          } else if (op.op === "set") {
+            docsStore.set(op.id, { ...op.data });
+          }
+        }
+      },
       findAll: async () => Array.from(docsStore.values()),
       findByStudent: async (_: string, studentId: string) =>
         Array.from(docsStore.values()).filter((f: any) => f.studentId === studentId),
@@ -240,9 +228,12 @@ describe("B29 ledger sort — FeesService.listFees", () => {
       save: async (doc: any) => { docsStore.set(doc.id, doc); return doc; },
       update: async (id: string, data: any) => { docsStore.set(id, { ...docsStore.get(id), ...data }); },
     };
+    const mockStudentRepo: any = {
+      listRawByTenant: async () => students,
+    };
     const mockLedger: any = { createEntry: jest.fn().mockResolvedValue("ledger-123") };
 
-    const service = new FeesService(mockRepo, mockLedger);
+    const service = new FeesService(mockRepo, mockLedger, mockStudentRepo);
     const result = await service.listFees("tenant_1", { month: "November 2026" }, 1, 100);
 
     expect(result.total).toBe(17);

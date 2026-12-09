@@ -4,6 +4,7 @@ import { dbTimestamp } from "@/lib/firebase-admin";
 import type { Mark } from "@/types/marks";
 import type { IMarksRepository } from "@/interfaces/IMarksRepository";
 import { canonicalizeSubject, normalizeTerm } from "@/lib/utils/formatClassLabel";
+import { normalizeAcademicYearName } from "@/lib/utils/academic-year";
 
 // 🟢 Enterprise Safe Serializer
 function serializeDoc<T>(doc: any): T & { id: string } {
@@ -31,6 +32,7 @@ export class MarksRepository extends BaseRepository<Mark> implements IMarksRepos
       term?: string;
       subject?: string;
       studentId?: string;
+      academicYear?: string;
     }
   ): Promise<(Mark & { id: string })[]> {
     try {
@@ -46,10 +48,21 @@ export class MarksRepository extends BaseRepository<Mark> implements IMarksRepos
       const snapshot = await query.get();
       let docs = snapshot.docs.map(doc => serializeDoc<Mark>(doc));
 
+      // T2: only filter by academic year when the caller passes it explicitly.
+      // Reads without it return marks from every year (legacy marks saved
+      // under an older year must not be lost).
+      if (filters?.academicYear) {
+        const targetYear = normalizeAcademicYearName(filters.academicYear) ?? filters.academicYear;
+        docs = docs.filter(d => {
+          const docYear = (d as Mark & { academicYear?: string }).academicYear;
+          return docYear ? (normalizeAcademicYearName(docYear) ?? docYear) === targetYear : false;
+        });
+      }
+
       if (filters?.term) {
         const targetTerm = normalizeTerm(filters.term);
         docs = docs.filter(d => {
-          const docTerm = normalizeTerm(d.term || (d as any).examType);
+          const docTerm = normalizeTerm(d.term || (d as Mark & { examType?: string }).examType);
           return docTerm === targetTerm;
         });
       }
@@ -93,10 +106,17 @@ export class MarksRepository extends BaseRepository<Mark> implements IMarksRepos
         if (filters?.studentId) {
           docs = docs.filter(d => d.studentId === filters.studentId);
         }
+        if (filters?.academicYear) {
+          const targetYear = normalizeAcademicYearName(filters.academicYear) ?? filters.academicYear;
+          docs = docs.filter(d => {
+            const docYear = (d as Mark & { academicYear?: string }).academicYear;
+            return docYear ? (normalizeAcademicYearName(docYear) ?? docYear) === targetYear : false;
+          });
+        }
         if (filters?.term) {
           const targetTerm = normalizeTerm(filters.term);
           docs = docs.filter(d => {
-            const docTerm = normalizeTerm(d.term || (d as any).examType);
+            const docTerm = normalizeTerm(d.term || (d as Mark & { examType?: string }).examType);
             return docTerm === targetTerm;
           });
         }

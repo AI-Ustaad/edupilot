@@ -5,7 +5,8 @@ import { AuthService } from "@/services/auth.service";
 import { SessionService } from "@/services/session.service";
 import { BaseApplicationError } from "@/lib/errors/base.error";
 import { SESSION_EXPIRES_IN_DAYS } from "@/lib/auth/roles.config";
-import { checkAuthRateLimit } from "@/lib/ratelimit";
+import { checkAuthRateLimit, authRateLimit } from "@/lib/ratelimit";
+import { withOriginCheck, withRateLimit } from "@/route-helpers";
 import { logger } from "@/lib/logger/logger";
 
 export const runtime = "nodejs";
@@ -14,7 +15,7 @@ export const runtime = "nodejs";
 const authService = new AuthService();
 const sessionService = new SessionService();
 
-export async function POST(req: Request) {
+async function loginHandler(req: Request) {
   const context = buildRequestContext(req);
 
   try {
@@ -68,3 +69,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ success: false, error: "Internal server error" }, { status: 500 });
   }
 }
+
+// T9: CSRF origin check, then per-IP auth limit (5/min). The inner
+// checkAuthRateLimit call is kept (same 5/min, lockstep, behaviour unchanged).
+export const POST = withOriginCheck(withRateLimit(authRateLimit)(loginHandler));

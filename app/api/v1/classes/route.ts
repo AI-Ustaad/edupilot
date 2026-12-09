@@ -4,9 +4,10 @@ import { PERMISSIONS } from "@/lib/auth/permissions";
 import { createSuccessResponse, createErrorResponse, createApiResponse } from "@/lib/api/response";
 import { AuditService } from "@/services/AuditService";
 import { SectionRepository } from "@/repositories/section.repository";
+import type { Firestore } from "firebase-admin/firestore";
 import { classService } from "@/services/class.service";
 import type { TenantContext } from "@/types/api";
-import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
+import { formatClassLabel, normalizeSectionName } from "@/lib/utils/formatClassLabel";
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -41,7 +42,9 @@ export const POST = withErrorHandler(
         }
 
         const finalGrade = formatClassLabel(classGrade);
-        const finalSection = cleanSectionName(sectionName);
+        // T8: preserving normalizer — a "Blue" section must be stored as
+        // "Blue", not reduced to "E" by cleanSectionName.
+        const finalSection = normalizeSectionName(sectionName) || "A";
 
         const id = await classService.createClass({ 
           classGrade: finalGrade, 
@@ -97,7 +100,7 @@ export const PUT = withErrorHandler(
           try {
             const secDoc = await sectionRepo.findById(id, tenantId);
             if (secDoc) {
-              const db = (sectionRepo as any).db;
+              const db = (sectionRepo as unknown as { db?: Firestore }).db;
               if (db?.collection) {
                 const staffRef = db.collection("staff").doc(classTeacherId);
                 const staffSnap = await staffRef.get();

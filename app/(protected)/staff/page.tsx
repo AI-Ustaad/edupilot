@@ -284,7 +284,7 @@ export default function StaffDirectoryPage() {
                 <Download size={14} /> Filtered
               </button>
               <button onClick={() => exportCSV(true)} title="Export All Staff CSV" className="px-3 py-2.5 rounded-xl font-bold text-xs flex items-center gap-1.5 border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 transition">
-                <Download size={14} /> Export All ({total || staff.length || 10})
+                <Download size={14} /> Export All ({total || staff.length || 0})
               </button>
             </div>
             <button onClick={() => window.print()} className="px-4 py-2.5 rounded-xl font-bold text-sm flex items-center gap-2 border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 transition">
@@ -495,7 +495,7 @@ export default function StaffDirectoryPage() {
               </p>
 
               <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-xs font-bold text-amber-800 flex items-center justify-between mb-4">
-                <span>Staff: {total || staff.length || 10}/10 used — plan limit reached</span>
+                <span>Staff: {total || staff.length || 0}/10 used — plan limit reached</span>
                 <span className="bg-amber-200 text-amber-900 px-2 py-0.5 rounded text-[10px] uppercase tracking-wider">Plan Limit</span>
               </div>
 

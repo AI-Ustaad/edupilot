@@ -27,7 +27,7 @@ export function AcademicStructureCard({ config }: { config: SchoolConfigurationV
         <div className="flex items-center justify-between border-b border-gray-50 pb-2 pt-1">
           <span className="text-gray-500 font-medium">Sections Template:</span>
           <span className="text-gray-900 font-bold text-right">
-            Sections {config.sectionNames?.join(", ") || "A, B, C"} ({(config.classes?.length || 10) * (config.sectionNames?.length || 3)} Sections)
+            Sections {config.sectionNames?.join(", ") || "A (default)"} ({(config.classes?.length || 10) * (config.sectionNames?.length || 1)} Sections)
           </span>
         </div>
 

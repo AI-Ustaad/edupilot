@@ -4,56 +4,43 @@ import { cascadeDeleteStudent, cascadeDeleteStaff } from "@/lib/deletion/cascade
 
 type SeedDoc = { id: string; data: Record<string, any> };
 
-/** Minimal in-memory Firestore stand-in: tenant-only where() + get(). */
-function makeFakeDb(seed: Record<string, SeedDoc[]>, failCollections: Set<string> = new Set()) {
+/** Minimal in-memory CascadeStore stand-in: tenant-only list + delete/update. */
+function makeFakeStore(seed: Record<string, SeedDoc[]>, failCollections: Set<string> = new Set()) {
   const store: Record<string, Map<string, Record<string, any>>> = {};
   for (const [name, docs] of Object.entries(seed)) {
     store[name] = new Map(docs.map((d) => [d.id, { ...d.data }]));
   }
   const deleted: string[] = [];
   const updated: Array<{ collection: string; id: string; patch: Record<string, unknown> }> = [];
-  const db = {
-    collection(name: string) {
-      return {
-        where(field: string, op: string, value: unknown) {
-          return {
-            async get() {
-              if (failCollections.has(name)) throw new Error(`boom: ${name}`);
-              const docs: any[] = [];
-              for (const [id, data] of store[name] ?? new Map()) {
-                if (field === "tenantId" && op === "==" && data.tenantId !== value) continue;
-                docs.push({
-                  id,
-                  data: () => ({ ...data }),
-                  ref: {
-                    delete: async () => {
-                      store[name]?.delete(id);
-                      deleted.push(`${name}/${id}`);
-                    },
-                    update: async (patch: Record<string, unknown>) => {
-                      const cur = store[name]?.get(id);
-                      if (cur) Object.assign(cur, patch);
-                      updated.push({ collection: name, id, patch });
-                    },
-                  },
-                });
-              }
-              return { docs };
-            },
-          };
-        },
-      };
+  const fakeStore = {
+    async listByTenant(collection: string, tenantId: string) {
+      if (failCollections.has(collection)) throw new Error(`boom: ${collection}`);
+      const docs: { id: string; data: Record<string, any> }[] = [];
+      for (const [id, data] of store[collection] ?? new Map()) {
+        if (data.tenantId !== tenantId) continue;
+        docs.push({ id, data: { ...data } });
+      }
+      return docs;
+    },
+    async deleteDoc(collection: string, id: string) {
+      store[collection]?.delete(id);
+      deleted.push(`${collection}/${id}`);
+    },
+    async updateDoc(collection: string, id: string, patch: Record<string, unknown>) {
+      const cur = store[collection]?.get(id);
+      if (cur) Object.assign(cur, patch);
+      updated.push({ collection, id, patch });
     },
     __store: store,
     __deleted: deleted,
     __updated: updated,
   };
-  return db;
+  return fakeStore;
 }
 
 describe("N28 cascadeDeleteStudent", () => {
   it("deletes the student's fee, invoice, attendance, marks, behavior and leave records only", async () => {
-    const db = makeFakeDb({
+    const store = makeFakeStore({
       fees: [
         { id: "fee-own", data: { tenantId: "tenant-a", studentId: "s1", status: "Pending" } },
         { id: "fee-other-student", data: { tenantId: "tenant-a", studentId: "s2" } },
@@ -81,7 +68,7 @@ describe("N28 cascadeDeleteStudent", () => {
       ],
     });
 
-    const result = await cascadeDeleteStudent(db as any, "tenant-a", "s1");
+    const result = await cascadeDeleteStudent(store as any, "tenant-a", "s1");
 
     expect(result).toEqual(
       expect.objectContaining({
@@ -102,19 +89,19 @@ describe("N28 cascadeDeleteStudent", () => {
       ["behavior_logs", "beh-own"],
       ["leave_requests", "leave-own"],
     ] as const) {
-      expect(db.__store[collection]?.has(id)).toBe(false);
+      expect(store.__store[collection]?.has(id)).toBe(false);
     }
-    expect(db.__store.fees?.has("fee-other-student")).toBe(true);
-    expect(db.__store.fees?.has("fee-other-tenant")).toBe(true);
-    expect(db.__store.invoices?.has("inv-other")).toBe(true);
-    expect(db.__store.attendance?.has("att-other")).toBe(true);
-    expect(db.__store.marks?.has("mark-other")).toBe(true);
-    expect(db.__store.behavior_logs?.has("beh-other")).toBe(true);
-    expect(db.__store.leave_requests?.has("leave-other")).toBe(true);
+    expect(store.__store.fees?.has("fee-other-student")).toBe(true);
+    expect(store.__store.fees?.has("fee-other-tenant")).toBe(true);
+    expect(store.__store.invoices?.has("inv-other")).toBe(true);
+    expect(store.__store.attendance?.has("att-other")).toBe(true);
+    expect(store.__store.marks?.has("mark-other")).toBe(true);
+    expect(store.__store.behavior_logs?.has("beh-other")).toBe(true);
+    expect(store.__store.leave_requests?.has("leave-other")).toBe(true);
   });
 
   it("unlinks a shared guardian but deletes a guardian with no remaining children", async () => {
-    const db = makeFakeDb({
+    const store = makeFakeStore({
       parents: [
         { id: "p-shared", data: { tenantId: "tenant-a", studentIds: ["s1", "s2"], name: "Shared Guardian" } },
         { id: "p-only", data: { tenantId: "tenant-a", studentIds: ["s1"], name: "Only Guardian" } },
@@ -122,20 +109,20 @@ describe("N28 cascadeDeleteStudent", () => {
       ],
     });
 
-    const result = await cascadeDeleteStudent(db as any, "tenant-a", "s1");
+    const result = await cascadeDeleteStudent(store as any, "tenant-a", "s1");
 
     expect(result.parents).toBe(1);
     expect(result.parentsUnlinked).toBe(1);
-    expect(db.__store.parents?.has("p-only")).toBe(false);
-    expect(db.__store.parents?.get("p-shared")).toEqual(
+    expect(store.__store.parents?.has("p-only")).toBe(false);
+    expect(store.__store.parents?.get("p-shared")).toEqual(
       expect.objectContaining({ studentIds: ["s2"] })
     );
-    expect(db.__store.parents?.has("p-other")).toBe(true);
+    expect(store.__store.parents?.has("p-other")).toBe(true);
   });
 
   it("returns zero counts and does not throw when there are no dependents", async () => {
-    const db = makeFakeDb({});
-    const result = await cascadeDeleteStudent(db as any, "tenant-a", "s1");
+    const store = makeFakeStore({});
+    const result = await cascadeDeleteStudent(store as any, "tenant-a", "s1");
     expect(result).toEqual(
       expect.objectContaining({
         fees: 0,
@@ -151,25 +138,25 @@ describe("N28 cascadeDeleteStudent", () => {
   });
 
   it("keeps cascading the other collections when one collection query fails", async () => {
-    const db = makeFakeDb(
+    const store = makeFakeStore(
       {
         fees: [{ id: "fee-own", data: { tenantId: "tenant-a", studentId: "s1" } }],
         marks: [{ id: "mark-own", data: { tenantId: "tenant-a", studentId: "s1" } }],
       },
       new Set(["fees"])
     );
-    const result = await cascadeDeleteStudent(db as any, "tenant-a", "s1");
+    const result = await cascadeDeleteStudent(store as any, "tenant-a", "s1");
     expect(result.fees).toBe(0);
     expect(result.marks).toBe(1);
-    expect(db.__store.marks?.has("mark-own")).toBe(false);
+    expect(store.__store.marks?.has("mark-own")).toBe(false);
     // The un-deletable fee record survives (and is visible in the count).
-    expect(db.__store.fees?.has("fee-own")).toBe(true);
+    expect(store.__store.fees?.has("fee-own")).toBe(true);
   });
 });
 
 describe("N28 cascadeDeleteStaff", () => {
   it("deletes leave, payroll, timetable and login records; clears section and substitute links", async () => {
-    const db = makeFakeDb({
+    const store = makeFakeStore({
       leave_requests: [
         { id: "l-own", data: { tenantId: "tenant-a", teacherId: "stf-1" } },
         { id: "l-other", data: { tenantId: "tenant-a", teacherId: "stf-2" } },
@@ -195,7 +182,7 @@ describe("N28 cascadeDeleteStaff", () => {
       ],
     });
 
-    const result = await cascadeDeleteStaff(db as any, "tenant-a", "stf-1", "Test Teacher");
+    const result = await cascadeDeleteStaff(store as any, "tenant-a", "stf-1", "Test Teacher");
 
     expect(result).toEqual(
       expect.objectContaining({
@@ -207,43 +194,43 @@ describe("N28 cascadeDeleteStaff", () => {
         users: 1,
       })
     );
-    expect(db.__store.leave_requests?.has("l-own")).toBe(false);
-    expect(db.__store.leave_requests?.has("l-other")).toBe(true);
+    expect(store.__store.leave_requests?.has("l-own")).toBe(false);
+    expect(store.__store.leave_requests?.has("l-other")).toBe(true);
     // The other teacher's leave survives, only the substitute link is cut.
-    expect(db.__store.leave_requests?.get("l-sub")).toEqual(
+    expect(store.__store.leave_requests?.get("l-sub")).toEqual(
       expect.objectContaining({ teacherId: "stf-2", substituteTeacherId: null })
     );
-    expect(db.__store.payroll?.has("pay-own")).toBe(false);
-    expect(db.__store.payroll?.has("pay-other")).toBe(true);
-    expect(db.__store.timetable_entries?.has("t-name")).toBe(false);
-    expect(db.__store.timetable_entries?.has("t-name-case")).toBe(false);
-    expect(db.__store.timetable_entries?.has("t-id")).toBe(false);
-    expect(db.__store.timetable_entries?.has("t-other")).toBe(true);
+    expect(store.__store.payroll?.has("pay-own")).toBe(false);
+    expect(store.__store.payroll?.has("pay-other")).toBe(true);
+    expect(store.__store.timetable_entries?.has("t-name")).toBe(false);
+    expect(store.__store.timetable_entries?.has("t-name-case")).toBe(false);
+    expect(store.__store.timetable_entries?.has("t-id")).toBe(false);
+    expect(store.__store.timetable_entries?.has("t-other")).toBe(true);
     // The section survives — only the link to the deleted teacher is cut.
-    expect(db.__store.sections?.get("sec-own")).toEqual(
+    expect(store.__store.sections?.get("sec-own")).toEqual(
       expect.objectContaining({ classTeacherId: null, classTeacherName: "", incharge: "" })
     );
-    expect(db.__store.sections?.get("sec-other")).toEqual(
+    expect(store.__store.sections?.get("sec-other")).toEqual(
       expect.objectContaining({ classTeacherId: "stf-2" })
     );
-    expect(db.__store.users?.has("u-own")).toBe(false);
-    expect(db.__store.users?.has("u-other")).toBe(true);
+    expect(store.__store.users?.has("u-own")).toBe(false);
+    expect(store.__store.users?.has("u-other")).toBe(true);
   });
 
   it("still cascades id-linked records when no full name is given (timetable name match skipped)", async () => {
-    const db = makeFakeDb({
+    const store = makeFakeStore({
       leave_requests: [{ id: "l-own", data: { tenantId: "tenant-a", teacherId: "stf-1" } }],
       timetable_entries: [{ id: "t-name", data: { tenantId: "tenant-a", teacher: "Test Teacher" } }],
     });
-    const result = await cascadeDeleteStaff(db as any, "tenant-a", "stf-1");
+    const result = await cascadeDeleteStaff(store as any, "tenant-a", "stf-1");
     expect(result.leave_requests).toBe(1);
     expect(result.timetable_entries).toBe(0);
-    expect(db.__store.timetable_entries?.has("t-name")).toBe(true);
+    expect(store.__store.timetable_entries?.has("t-name")).toBe(true);
   });
 
   it("returns zero counts and does not throw when there are no dependents", async () => {
-    const db = makeFakeDb({});
-    const result = await cascadeDeleteStaff(db as any, "tenant-a", "stf-1", "Test Teacher");
+    const store = makeFakeStore({});
+    const result = await cascadeDeleteStaff(store as any, "tenant-a", "stf-1", "Test Teacher");
     expect(result).toEqual(
       expect.objectContaining({
         leave_requests: 0,

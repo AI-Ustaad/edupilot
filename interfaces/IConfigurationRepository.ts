@@ -16,4 +16,15 @@ export interface IConfigurationRepository {
   getConfigurationHistory(tenantId: string, limit?: number): Promise<MasterSchoolConfiguration[]>;
   getTenantMetadata(tenantId: string): Promise<TenantMetadata | null>;
   updateTenantMetadata(tenantId: string, data: Partial<TenantMetadata>): Promise<void>;
+  /** T11: batch-write canonical history entries (auto-backfill). */
+  addHistoryEntries(tenantId: string, entries: ConfigurationHistoryEntryInput[]): Promise<void>;
+}
+
+/** One canonical history entry for addHistoryEntries [T11]. */
+export interface ConfigurationHistoryEntryInput {
+  id: string;
+  versionNumber: number;
+  reason: string;
+  createdBy: string;
+  createdAt: string;
 }

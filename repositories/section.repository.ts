@@ -2,7 +2,7 @@ import { BaseRepository } from "./base.repository";
 import { adminDb, dbTimestamp } from "@/lib/firebase-admin";
 import type { ISectionRepository } from "@/interfaces/ISectionRepository";
 import { normalizeNaturalKey, sectionNaturalKey, sectionDocId, normalizePersonName } from "@/lib/utils/normalization";
-import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
+import { formatClassLabel, normalizeSectionName } from "@/lib/utils/formatClassLabel";
 
 export interface Section {
   classGrade: string;
@@ -31,13 +31,25 @@ export class SectionRepository extends BaseRepository<Section> implements ISecti
         this.db.collection("staff").where("tenantId", "==", tenantId).get().catch(() => null),
       ]);
 
-      // Identify real staff members for this tenant (e.g. ghzandar Ali)
-      const validStaff = (staffSnapshot ? staffSnapshot.docs : [])
-        .map(doc => ({ id: doc.id, ...(doc.data() as any) }))
-        .filter((st: any) => !st.deleted);
+      // Identify real staff members for this tenant (e.g. ghzandar Ali).
+      // Staff rows may carry legacy `personal` / `professional` nesting.
+      interface StaffDirectoryRow {
+        id: string;
+        name?: string;
+        fullName?: string;
+        firstName?: string;
+        lastName?: string;
+        employeeId?: string;
+        deleted?: boolean;
+        personal?: { fullName?: string };
+        professional?: { employeeId?: string };
+      }
+      const validStaff: StaffDirectoryRow[] = (staffSnapshot ? staffSnapshot.docs : [])
+        .map(doc => ({ id: doc.id, ...(doc.data() as Omit<StaffDirectoryRow, "id">) }))
+        .filter((st) => !st.deleted);
 
       const realStaffMap = new Map<string, { id: string; name: string }>();
-      validStaff.forEach((st: any) => {
+      validStaff.forEach((st) => {
         const fullName = (st.name || st.fullName || `${st.firstName || ""} ${st.lastName || ""}`.trim()).trim();
         if (fullName) {
           realStaffMap.set(fullName.toLowerCase(), { id: st.id, name: fullName });
@@ -46,7 +58,7 @@ export class SectionRepository extends BaseRepository<Section> implements ISecti
       });
 
       // Sort valid staff deterministically (STF-001 ghzandar Ali first, then STF-002, etc.)
-      validStaff.sort((a: any, b: any) => {
+      validStaff.sort((a, b) => {
         const aName = (a.name || a.fullName || a.personal?.fullName || "").toLowerCase();
         const bName = (b.name || b.fullName || b.personal?.fullName || "").toLowerCase();
         const aId = a.employeeId || a.professional?.employeeId || a.id || "";
@@ -91,7 +103,9 @@ export class SectionRepository extends BaseRepository<Section> implements ISecti
         if (data.deleted) continue;
 
         const canonicalGrade = formatClassLabel(data.classGrade);
-        const canonicalSec = cleanSectionName(data.sectionName || (data as any).section || "A");
+        // T8: preserving normalizer — a stored "Blue" section must stay
+        // "Blue" as a map key, not be reduced to "E" by cleanSectionName.
+        const canonicalSec = normalizeSectionName(data.sectionName || (data as Section & { section?: string }).section) || "A";
         const key = `${canonicalGrade.toLowerCase()}__${canonicalSec.toUpperCase()}`;
 
         // If duplicate or non-canonical duplicate
@@ -255,13 +269,37 @@ export class SectionRepository extends BaseRepository<Section> implements ISecti
         }
       }
 
+      // T8: return the tenant's real non-canonical sections too (e.g.
+      // "Blue"/"Red"). The matrix loop above only returns A/B/C, so a
+      // tenant with custom-named sections used to lose them from GET
+      // /classes entirely. No writes here — stored values are returned
+      // as-is (names normalised for display only, as in B22 above).
+      const returnedIds = new Set(finalSections.map((s) => s.id));
+      for (const entry of canonicalMap.values()) {
+        if (returnedIds.has(entry.id)) continue;
+        finalSections.push({
+          id: entry.id,
+          classGrade: entry.classGrade,
+          sectionName: entry.sectionName,
+          incharge: normalizePersonName(entry.incharge) || "Unassigned",
+          classTeacherName: normalizePersonName(entry.classTeacherName) || "Unassigned",
+          classTeacherId: entry.classTeacherId || null,
+          capacity: entry.capacity || 30,
+          tenantId,
+          deleted: false,
+          subjects: entry.subjects || { core: ["English", "Mathematics", "Science", "Urdu"], electives: [] },
+        });
+      }
+
       // Self-heal students & fees class references for this tenant
       try {
         const studentSnap = await this.db.collection("students").where("tenantId", "==", tenantId).get();
         for (const stDoc of studentSnap.docs) {
           const stData = stDoc.data();
           const normClass = formatClassLabel(stData.classGrade || stData.className);
-          const normSec = cleanSectionName(stData.section || stData.sectionName || "A");
+          // T8: preserving normalizer — a stored "Blue" section must not
+          // be rewritten to "E" on a read.
+          const normSec = normalizeSectionName(stData.section || stData.sectionName) || "A";
           if (stData.classGrade !== normClass || stData.section !== normSec) {
             batch.set(stDoc.ref, { classGrade: normClass, className: normClass, section: normSec, sectionName: normSec }, { merge: true });
             hasWrites = true;
@@ -272,7 +310,8 @@ export class SectionRepository extends BaseRepository<Section> implements ISecti
         for (const feeDoc of feeSnap.docs) {
           const feeData = feeDoc.data();
           const normClass = formatClassLabel(feeData.classGrade || feeData.className);
-          const normSec = cleanSectionName(feeData.section || feeData.sectionName || "A");
+          // T8: preserving normalizer — see the student self-heal above.
+          const normSec = normalizeSectionName(feeData.section || feeData.sectionName) || "A";
           if (feeData.classGrade !== normClass || feeData.section !== normSec) {
             batch.set(feeDoc.ref, { classGrade: normClass, className: normClass, section: normSec }, { merge: true });
             hasWrites = true;
@@ -317,6 +356,39 @@ export class SectionRepository extends BaseRepository<Section> implements ISecti
       .where("tenantId", "==", tenantId)
       .get();
     return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Section & { id: string }));
+  }
+
+  /**
+   * T11: raw section documents for one tenant (tenantId-only query, no
+   * deleted filter — exactly what ConfigurationService and
+   * StaffService used to read via adminDb). Returned docs carry their
+   * Firestore id.
+   */
+  async listRawByTenant(tenantId: string): Promise<(Section & { id: string })[]> {
+    return this.findAllIncludingDeleted(tenantId);
+  }
+
+  /**
+   * T11: ensure a class/section roster row exists (the section
+   * verification StudentService.create used to do via adminDb).
+   * No-op when the row already exists.
+   */
+  async ensureSection(tenantId: string, classGrade: string, sectionName: string, userId: string): Promise<void> {
+    const snapshot = await this.db
+      .collection(this.collectionName)
+      .where("tenantId", "==", tenantId)
+      .where("classGrade", "==", classGrade)
+      .where("sectionName", "==", sectionName)
+      .get();
+    if (!snapshot.empty) return;
+    await this.db.collection(this.collectionName).add({
+      classGrade,
+      sectionName,
+      tenantId,
+      deleted: false,
+      createdAt: new Date().toISOString(),
+      createdBy: userId,
+    });
   }
 
   async softDeleteBySectionId(id: string, tenantId: string, userId: string): Promise<void> {

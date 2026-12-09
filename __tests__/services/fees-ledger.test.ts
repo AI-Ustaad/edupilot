@@ -6,6 +6,9 @@ describe("FeesService Ledger Synchronization (DEF-012)", () => {
 
   beforeEach(() => {
     mockFeesRepo = {
+      // T11: createFee's duplicate-prune read goes through the
+      // repository now; no duplicates exist in these fixtures.
+      findByTenantAndStudent: jest.fn().mockResolvedValue([]),
       save: jest.fn().mockImplementation(async (doc) => ({ id: "fee-123", ...doc })),
       findById: jest.fn().mockImplementation(async (id, tenantId) => ({
         id,

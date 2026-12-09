@@ -14,4 +14,6 @@ export interface IAttendanceRepository {
   save(...args: any[]): Promise<any>;
   softDelete(...args: any[]): Promise<any>;
   update(...args: any[]): Promise<any>;
+  /** T11: update every attendance doc of one student (cascade helper). */
+  updateByStudent(tenantId: string, studentId: string, patch: Record<string, unknown>): Promise<number>;
 }

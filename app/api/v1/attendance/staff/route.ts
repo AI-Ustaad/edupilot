@@ -2,8 +2,15 @@ export const dynamic = 'force-dynamic';
 import { withAuth, withTenant, withErrorHandler } from "@/route-helpers";
 import { createSuccessResponse, createApiResponse, createErrorResponse } from "@/lib/api/response";
 import type { TenantContext } from "@/types/api";
-import { adminDb } from "@/lib/firebase-admin";
+import { StaffAttendanceRepository } from "@/repositories/staff-attendance.repository";
+import type { StaffAttendanceInput } from "@/interfaces/IStaffAttendanceRepository";
 import { logger } from "@/lib/logger/logger";
+
+// T11: Firestore access lives in StaffAttendanceRepository; this route only
+// shapes the HTTP payload. Behaviour is unchanged from the adminDb version:
+// GET returns the tenant's records for the date; POST upserts one document
+// per staff member (`${staffId}_${date}`, merge) and reports the input count.
+const staffAttendanceRepo = new StaffAttendanceRepository();
 
 export const GET = withErrorHandler(
   withAuth(
@@ -12,17 +19,7 @@ export const GET = withErrorHandler(
       const date = url.searchParams.get("date") || new Date().toISOString().split("T")[0];
 
       try {
-        const snapshot = await adminDb
-          .collection("staff_attendance")
-          .where("tenantId", "==", tenantId)
-          .where("date", "==", date)
-          .get();
-
-        const records = snapshot.docs.map(doc => ({
-          id: doc.id,
-          ...doc.data(),
-        }));
-
+        const records = await staffAttendanceRepo.findByTenantAndDate(tenantId, date);
         return createSuccessResponse(records);
       } catch (error: any) {
         logger.error("[StaffAttendanceAPI] Failed to fetch records:", error);
@@ -44,33 +41,21 @@ export const POST = withErrorHandler(
           return createErrorResponse(400, "No staff attendance records provided");
         }
 
-        const batch = adminDb.batch();
-        const now = new Date().toISOString();
-
+        const inputs: StaffAttendanceInput[] = [];
         for (const item of records) {
           const staffId = item.staffId || item.id;
           if (!staffId) continue;
-          const docId = `${staffId}_${date}`;
-          const docRef = adminDb.collection("staff_attendance").doc(docId);
-
-          batch.set(
-            docRef,
-            {
-              tenantId,
-              staffId,
-              staffName: item.staffName || item.name || item.fullName || "Staff",
-              date,
-              status: (item.status || "present").toLowerCase(),
-              remarks: item.remarks || "",
-              markedBy: user?.uid || "admin",
-              updatedAt: now,
-              createdAt: item.createdAt || now,
-            },
-            { merge: true }
-          );
+          inputs.push({
+            staffId,
+            staffName: item.staffName || item.name || item.fullName || "Staff",
+            date,
+            status: (item.status || "present").toLowerCase(),
+            remarks: item.remarks || "",
+            createdAt: item.createdAt,
+          });
         }
 
-        await batch.commit();
+        await staffAttendanceRepo.saveBatch(tenantId, inputs, user?.uid || "admin");
 
         logger.info("[StaffAttendanceAPI] Successfully saved attendance batch", {
           metadata: { tenantId, date, count: records.length },
@@ -84,4 +69,3 @@ export const POST = withErrorHandler(
     })
   )
 );
-

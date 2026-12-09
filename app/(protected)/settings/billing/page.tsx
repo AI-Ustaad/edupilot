@@ -11,6 +11,23 @@ import { safeObject } from "@/lib/api/safeResponse";
 import { useAuth } from "@/context/AuthContext";
 import { useDashboardMetrics } from "@/hooks/useDashboard";
 
+/** Loose shapes of the subscription + dashboard payloads (T12: replaces explicit-any casts). */
+interface SubscriptionStatusData {
+  planId?: string;
+  status?: string;
+  cancelAtPeriodEnd?: boolean;
+  aiUsageCount?: number;
+  usage?: { students?: number; staff?: number; aiCalls?: number };
+  limits?: { maxAiQuota?: number; aiMonthlyQuota?: number };
+}
+interface DashboardMetricsData {
+  students?: number;
+  totalStudents?: number;
+  staff?: number;
+  totalStaff?: number;
+  aiUsageCount?: number;
+}
+
 const BILLING_PLANS = [
   { 
     id: "free", 
@@ -62,25 +79,29 @@ export default function EnterpriseBillingPage() {
     enabled: !!tenantId && tenantId !== "unknown",
   });
 
-  const currentPlanId = (subData as any)?.planId || "free";
+  // Typed views of the untyped payloads (both come back as `any` via safeObject).
+  const sub = subData as SubscriptionStatusData | undefined;
+  const dash = dashboardData as DashboardMetricsData | undefined;
+
+  const currentPlanId = sub?.planId || "free";
   const currentPlan = BILLING_PLANS.find(p => p.id === currentPlanId) || BILLING_PLANS[0];
 
   const studentsUsed = Number(
-    (subData as any)?.usage?.students ??
-    (dashboardData as any)?.students ??
-    (dashboardData as any)?.totalStudents ??
+    sub?.usage?.students ??
+    dash?.students ??
+    dash?.totalStudents ??
     0
   );
   const staffUsed = Number(
-    (subData as any)?.usage?.staff ??
-    (dashboardData as any)?.staff ??
-    (dashboardData as any)?.totalStaff ??
+    sub?.usage?.staff ??
+    dash?.staff ??
+    dash?.totalStaff ??
     0
   );
   const aiUsed = Number(
-    (subData as any)?.usage?.aiCalls ??
-    (subData as any)?.aiUsageCount ??
-    (dashboardData as any)?.aiUsageCount ??
+    sub?.usage?.aiCalls ??
+    sub?.aiUsageCount ??
+    dash?.aiUsageCount ??
     0
   );
 
@@ -92,17 +113,20 @@ export default function EnterpriseBillingPage() {
     ? 1 
     : Math.min((staffUsed / currentPlan.limits.staff) * 100, 100);
 
-  const isDemoTenant = tenantId === "tenant_ghs_sahiwal" || tenantId?.includes("ghs_sahiwal") || tenantId === "default" || user?.email?.includes("ghssahiwal");
+  // T6: the AI limit comes strictly from the subscription limits returned
+  // by /api/v1/subscriptions (plan limit or an explicit custom limit).
+  // There is no demo-tenant bypass: no tenantId/email string match may
+  // raise any tenant's quota.
   const aiLimit = Number(
-    (subData as any)?.limits?.maxAiQuota ||
-    (subData as any)?.limits?.aiMonthlyQuota ||
-    (isDemoTenant ? 500 : currentPlan.limits.aiQuota) ||
+    sub?.limits?.maxAiQuota ||
+    sub?.limits?.aiMonthlyQuota ||
+    currentPlan.limits.aiQuota ||
     500
   );
   const aiUsagePercent = Math.min((aiUsed / aiLimit) * 100, 100);
 
-  const isPastDue = (subData as any)?.status === "past_due";
-  const isCancelAtPeriodEnd = !!(subData as any)?.cancelAtPeriodEnd;
+  const isPastDue = sub?.status === "past_due";
+  const isCancelAtPeriodEnd = !!sub?.cancelAtPeriodEnd;
   const isStudentOverLimit = currentPlan.limits.students < 999999 && studentsUsed > currentPlan.limits.students;
   const isStaffOverLimit = currentPlan.limits.staff < 999999 && staffUsed > currentPlan.limits.staff;
   const isAiOverLimit = aiUsed >= aiLimit;
@@ -244,7 +268,7 @@ export default function EnterpriseBillingPage() {
                 <Zap className="text-yellow-400" /> {currentPlan.name}
               </h2>
               <p className="text-blue-300 text-sm mt-2">
-                Rs. {currentPlan.price.toLocaleString()} / month &bull; Status: <span className="uppercase text-green-300 font-bold">{(subData as any)?.status || "Active"}</span>
+                Rs. {currentPlan.price.toLocaleString()} / month &bull; Status: <span className="uppercase text-green-300 font-bold">{sub?.status || "Active"}</span>
               </p>
             </div>
             <button 

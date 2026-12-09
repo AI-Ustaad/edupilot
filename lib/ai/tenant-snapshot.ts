@@ -6,6 +6,9 @@ import { FeesRepository } from "@/repositories/fees.repository";
 import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
 import { computeFeeSummary, filterFeesByMonth } from "@/lib/aggregations/shared-metrics";
 import { normalizePersonName } from "@/lib/utils/normalization";
+import { AcademicYearService } from "@/services/academic-year.service";
+import { deriveAcademicYearName } from "@/lib/utils/academic-year";
+import { resolveSchoolDisplay } from "@/lib/tenant/tenant-display";
 
 /** One class's live enrolment, with its per-section breakdown. */
 export interface ClassBreakdown {
@@ -20,10 +23,28 @@ export interface EnrollmentSummary {
   classes: ClassBreakdown[];
 }
 
+/** A student row as read from the live student list (legacy rows may use `className` / `sectionName`). */
+export interface StudentSnapshotRow {
+  classGrade?: string;
+  className?: string;
+  section?: string;
+  sectionName?: string;
+}
+
+/** A fee row as read from the live fee records (legacy rows may nest fields under `financial`). */
+export interface FeeSnapshotRow {
+  feeMonth?: string;
+  month?: string;
+  status?: string;
+  amount?: number;
+  amountPaid?: number;
+  financial?: { feeMonth?: string; status?: string };
+}
+
 /** Build the enrolment summary from the LIVE student list — never a hardcoded count. */
-export function summarizeEnrollment(students: readonly any[]): EnrollmentSummary {
+export function summarizeEnrollment(students: readonly StudentSnapshotRow[]): EnrollmentSummary {
   const classMap = new Map<string, { total: number; sections: Map<string, number> }>();
-  for (const s of students as any[]) {
+  for (const s of students) {
     const cls = formatClassLabel(s.classGrade || s.className || "Class 1");
     const sec = cleanSectionName(s.section || s.sectionName || "A");
     if (!classMap.has(cls)) {
@@ -57,7 +78,7 @@ export async function getEnrollmentSummary(tenantId: string): Promise<Enrollment
   const studentRepo = new StudentRepository();
   const students = await studentRepo.findAll(tenantId).catch(() => null);
   if (students === null) return { total: null, classes: [] };
-  return summarizeEnrollment(students as any[]);
+  return summarizeEnrollment(students);
 }
 
 /** "- Class 1: 44 students (Section A: 15, Section B: 15, Section C: 14)". */
@@ -123,9 +144,9 @@ function emptyFeeFigures(): FeeFigures {
  * Records with no feeMonth at all keep the old all-records behaviour,
  * and the label is then null.
  */
-export function summarizeFees(records: readonly any[]): FeeFigures {
+export function summarizeFees(records: readonly FeeSnapshotRow[]): FeeFigures {
   const monthCounts = new Map<string, number>();
-  for (const r of records as any[]) {
+  for (const r of records) {
     const m = (r.feeMonth || r.financial?.feeMonth || r.month || "").toString().trim();
     if (m) monthCounts.set(m, (monthCounts.get(m) || 0) + 1);
   }
@@ -140,9 +161,9 @@ export function summarizeFees(records: readonly any[]): FeeFigures {
   // Scope the figures to the labelled month so "For {month}, ..." reports
   // that month's figures, not every month summed together. The shared
   // month matcher is the same one the Dashboard and Analytics use.
-  const monthRecords = monthLabel
-    ? filterFeesByMonth(records as any[], monthLabel)
-    : (records as any[]);
+  const monthRecords: FeeSnapshotRow[] = monthLabel
+    ? filterFeesByMonth([...records], monthLabel)
+    : [...records];
   const summary = computeFeeSummary(monthRecords);
   const pendingCount = monthRecords.filter(
     (r) => (r.status || r.financial?.status || "").toString().toLowerCase().trim() !== "paid"
@@ -162,7 +183,7 @@ export async function getFeeFigures(tenantId: string): Promise<FeeFigures> {
   const feesRepo = new FeesRepository();
   const records = await feesRepo.findAll(tenantId).catch(() => null);
   if (records === null) return emptyFeeFigures();
-  return summarizeFees(records as any[]);
+  return summarizeFees(records);
 }
 
 function formatRs(n: number): string {
@@ -290,26 +311,33 @@ export async function getStaffRosterSummary(tenantId: string): Promise<StaffRost
 
 export async function getTenantContextSnapshot(tenantId: string): Promise<string> {
   try {
-    const tenantRepo = new TenantRepository();
     const studentRepo = new StudentRepository();
     const staffRepo = new StaffRepository();
     const feesRepo = new FeesRepository();
 
-    const [tenant, students, staff, fees] = await Promise.all([
-      tenantRepo.findById(tenantId, tenantId).catch(() => null),
+    const [students, staff, fees, currentAcademicYear] = await Promise.all([
       // null (not []) on failure so a failed load is never reported as an empty list
       studentRepo.findAll(tenantId).catch(() => null),
       // null (not []) on failure so a failed load is never reported as an empty roster
       staffRepo.findAll(tenantId).catch(() => null),
       // null (not []) on failure so a failed load is never reported as zero fees
       feesRepo.findAll(tenantId).catch(() => null),
+      // T2: the year comes from the tenant's stored current record, else
+      // derived from today — never a literal. A failed load falls back to
+      // the pure derivation so the snapshot is never blocked on it.
+      new AcademicYearService().getCurrentAcademicYear(tenantId).catch(() => null),
     ]);
 
-    const schoolName = tenant?.name || "Government High School Sahiwal";
+    // T2: derived from today when the service load failed — never a literal.
+    const academicYearName = currentAcademicYear?.name ?? deriveAcademicYearName(new Date());
+
+    // T6: the school name comes from the tenant's own stored data
+    // (tenant doc, then published configuration) — never a literal.
+    const schoolName = (await resolveSchoolDisplay(tenantId)).name;
     // N31 follow-up: enrolment comes from the LIVE student list only — never the
     // old hardcoded "50 students (Class 1: 45...)" fallback when the load fails.
     const enrollment: EnrollmentSummary =
-      students === null ? { total: null, classes: [] } : summarizeEnrollment(students as any[]);
+      students === null ? { total: null, classes: [] } : summarizeEnrollment(students);
     // N31: staff count, IDs and names come from the live roster only — never
     // the old hardcoded "10 staff, STF-001 through STF-010" (STF-002 is deleted).
     const staffRoster = staff === null ? null : summarizeStaffRoster(staff as StaffRosterMember[]);
@@ -331,7 +359,7 @@ export async function getTenantContextSnapshot(tenantId: string): Promise<string
     // computeFeeSummary — never the old hardcoded "Rs. 5,000 collected (Ahmed
     // Shah...), Rs. 245,000 pending across 49 students".
     const feeFigures: FeeFigures =
-      fees === null ? emptyFeeFigures() : summarizeFees(fees as any[]);
+      fees === null ? emptyFeeFigures() : summarizeFees(fees);
     const financeSection =
       feeFigures.totalRecords === null
         ? "Fee figures unavailable — the live fee records could not be loaded."
@@ -342,10 +370,9 @@ export async function getTenantContextSnapshot(tenantId: string): Promise<string
     return `
 === LIVE SCHOOL CONTEXT SNAPSHOT ===
 - School / Institution: ${schoolName}
-- Current Academic Year: 2026-2027
+- Current Academic Year: ${academicYearName}
 - Enrolled Students: ${enrollment.total === null ? "unavailable — the live student list could not be loaded" : enrollment.total}
 - ${staffHeader}
-- Current Term: 1st Term / Final Exams 2026-2027
 
 STUDENT ENROLLMENT BY CLASS & SECTION:
 ${enrollmentSection}
@@ -361,6 +388,8 @@ When asked questions regarding student numbers, class sizes, or section rosters,
 ====================================
     `.trim();
   } catch {
-    return "School: Government High School Sahiwal, Academic Year: 2026-2027, Total Students: unavailable (snapshot failed to load), Total Staff: unavailable (snapshot failed to load)";
+    // T6: the failure fallback is generic — it never invents a school
+    // name or enrolment figures. The year is derived from today.
+    return `School: Your School, Academic Year: ${deriveAcademicYearName(new Date())}, Total Students: unavailable (snapshot failed to load), Total Staff: unavailable (snapshot failed to load)`;
   }
 }

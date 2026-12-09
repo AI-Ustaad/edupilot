@@ -1,12 +1,13 @@
 export const dynamic = 'force-dynamic';
 import { withAuth, withErrorHandler } from "@/route-helpers";
+import { isSuperAdmin } from "@/lib/auth/rbac-guard";
 import { createSuccessResponse, createErrorResponse } from "@/lib/api/response";
 import { AnalyticsService } from "@/services/analytics.service";
 
 export const GET = withErrorHandler(
   withAuth(async (req: Request, context: any) => {
     const user = context?.user;
-    if (!user || user.role !== "superAdmin") {
+    if (!user || !isSuperAdmin(user.role)) {
       return createErrorResponse(403, "Forbidden: Super Admin access required");
     }
 

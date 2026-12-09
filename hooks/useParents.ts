@@ -192,7 +192,20 @@ export const useCreateParent = () => {
       queryClient.invalidateQueries({ queryKey: QueryKeys.parents(tenantId) });
       showToast("Parent created successfully!", "success");
     },
-    onError: () => showToast("Failed to create parent.", "error"),
+    // F1: the API returns a specific reason for the common failures
+    // (duplicate email 409, disabled Email/Password provider 400) — show
+    // it instead of the generic toast, so the admin knows what to fix.
+    // Anything without a server message still falls back to the generic.
+    onError: (error: any) => {
+      const serverMessage =
+        error?.response?.data?.message || error?.response?.data?.error;
+      showToast(
+        typeof serverMessage === "string" && serverMessage.trim()
+          ? serverMessage
+          : "Failed to create parent.",
+        "error"
+      );
+    },
   });
 };
 

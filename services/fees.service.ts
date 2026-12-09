@@ -1,5 +1,6 @@
 // services/fees.service.ts
 import { FeesRepository } from "@/repositories/fees.repository";
+import { StudentRepository } from "@/repositories/student.repository";
 import { LedgerService } from "./ledger.service";
 import { AuditService } from "./AuditService";
 import { ValidationService } from "./ValidationService";
@@ -7,7 +8,8 @@ import { CreateFeeSchema, UpdateFeeSchema } from "@/dto";
 import { invalidateCache } from "@/lib/cache";
 import { eventBus } from "@/lib/events";
 import { EVENTS } from "@/lib/events/event-types";
-import type { IFeesRepository } from "@/interfaces/IFeesRepository";
+import type { IFeesRepository, FeeBatchOperation } from "@/interfaces/IFeesRepository";
+import type { IStudentRepository } from "@/interfaces/IStudentRepository";
 import type { IFeesService } from "@/interfaces/IFeesService";
 import type { FeeEntity } from "@/entities/fee.entity";
 import type { FeeDocument } from "@/documents/FeeDocument";
@@ -15,10 +17,9 @@ import type { CreateFeeDTO, UpdateFeeDTO } from "@/dto";
 import type { PaginatedResult } from "@/types/api";
 import { FeePersistenceMapper } from "@/lib/mappers/FeePersistenceMapper";
 import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
-import { computeFeeSummary } from "@/lib/aggregations/shared-metrics";
+import { computeFeeSummary, filterFeesByMonth, pickCanonicalFeeRecord } from "@/lib/aggregations/shared-metrics";
 import { compareLedgerRecords } from "@/lib/students/rollNumbers";
 
-import { adminDb } from "@/lib/firebase-admin";
 import { FieldValue } from "firebase-admin/firestore";
 
 export function normalizeBillingMonth(raw?: string): {
@@ -113,7 +114,12 @@ export function resolveLatestBillingMonth(records: any[], now: Date = new Date()
   let latest: BillingMonth | null = null;
   let latestOrder = -Infinity;
   for (const record of records || []) {
-    const raw = (record?.feeMonth || record?.financial?.feeMonth || record?.month || "").toString().trim();
+    // F2: month resolution uses the same field order as
+    // FeePersistenceMapper.fromFirestore (feeMonth, then
+    // paymentDetails.billingMonth, then financial.feeMonth, then
+    // month), so the latest month can never be a month the month
+    // filter cannot see.
+    const raw = (record?.feeMonth || record?.paymentDetails?.billingMonth || record?.financial?.feeMonth || record?.month || "").toString().trim();
     if (!raw) continue;
     const parts = raw.split(/\s+/);
     const monthIdx = BILLING_MONTH_INDEX[(parts[0] || "").toLowerCase()];
@@ -141,26 +147,27 @@ export class FeesService implements IFeesService {
   private validation: ValidationService;
   private repository: IFeesRepository;
   private ledgerService: LedgerService;
+  private studentRepository: IStudentRepository;
 
-  constructor(repository?: IFeesRepository, ledgerService?: LedgerService) {
+  constructor(repository?: IFeesRepository, ledgerService?: LedgerService, studentRepository?: IStudentRepository) {
     this.repository = repository ?? new FeesRepository();
     this.audit = new AuditService();
     this.validation = new ValidationService();
     this.ledgerService = ledgerService ?? new LedgerService();
+    this.studentRepository = studentRepository ?? new StudentRepository();
   }
 
   private async reconcileTenantFees(tenantId: string): Promise<void> {
     try {
-      const db = (this.repository as any).db || adminDb;
-      if (!db?.collection) return;
-
-      const [studentsSnap, snap] = await Promise.all([
-        db.collection("students").where("tenantId", "==", tenantId).get().catch(() => ({ docs: [] })),
-        db.collection("fees").where("tenantId", "==", tenantId).get().catch(() => ({ docs: [] })),
+      // T11: reads and writes go through repositories, never adminDb.
+      // Both reads resolve to [] on failure, as the old per-query
+      // .catch(() => ({ docs: [] })) did.
+      const [studentsRaw, feeDocs] = await Promise.all([
+        this.studentRepository.listRawByTenant(tenantId).catch(() => []),
+        this.repository.listRawByTenant(tenantId).catch(() => []),
       ]);
 
-      const activeStudents = studentsSnap.docs
-        .map((d: any) => ({ id: d.id, ...d.data() }))
+      const activeStudents = (studentsRaw as any[])
         .filter((s: any) => (s.status || "active").toLowerCase() === "active");
 
       const studentMap = new Map<string, any>();
@@ -168,18 +175,27 @@ export class FeesService implements IFeesService {
         studentMap.set(s.id, s);
       }
 
-      const docs = snap.docs;
+      const docs = feeDocs as (FeeDocument & { id: string })[];
       const byStudentMonth = new Map<string, any[]>();
       // N39: the seed month is the CURRENT calendar month, never a
       // hardcoded "November 2026" — otherwise every auto-seeded record
       // keeps landing in November after billing rolls over.
       const currentNorm = getCurrentBillingMonth();
 
-      const batch = db.batch ? db.batch() : null;
-      let mutationCount = 0;
+      // T11: mutations are collected as batch ops from the single
+      // snapshot above and committed once via the repository — the same
+      // shape as the old inline batch (update-then-delete of one doc
+      // still deletes it, because ops apply in order).
+      const ops: FeeBatchOperation[] = [];
+      const queueUpdate = (id: string, data: Record<string, unknown>) => {
+        ops.push({ op: "update", id, data });
+      };
+      const queueDelete = (id: string) => {
+        ops.push({ op: "delete", id });
+      };
 
       for (const d of docs) {
-        const data = d.data();
+        const data = d as any;
         const studentId = data.studentId || "";
         const m = (data.feeMonth || data.month || getCurrentBillingMonth().label).toString().trim();
         const norm = normalizeBillingMonth(m);
@@ -187,7 +203,7 @@ export class FeesService implements IFeesService {
         if (!byStudentMonth.has(key)) {
           byStudentMonth.set(key, []);
         }
-        byStudentMonth.get(key)!.push({ ref: d.ref, id: d.id, data, norm });
+        byStudentMonth.get(key)!.push({ id: d.id, data, norm });
 
         // Ensure section & class accurately match student roster
         const student = studentMap.get(studentId);
@@ -195,87 +211,59 @@ export class FeesService implements IFeesService {
           const targetSec = cleanSectionName(student.section || "A");
           const targetClass = formatClassLabel(student.classGrade || "Class 10");
           if (data.section !== targetSec || data.classGrade !== targetClass) {
-            const updatePayload = {
+            queueUpdate(d.id, {
               section: targetSec,
               classGrade: targetClass,
               updatedAt: new Date().toISOString(),
-            };
-            if (batch) {
-              batch.update(d.ref, updatePayload);
-              mutationCount++;
-            } else {
-              await d.ref.update(updatePayload).catch(() => {});
-            }
+            });
           }
         }
       }
 
       // 1. Reconcile existing records (deduplicate & heal amount <= 0)
+      // F2: the survivor is the shared canonical record
+      // (pickCanonicalFeeRecord — paid preferred, then the canonical
+      // `fee_<student>_<month>` doc, then most recent, then lowest
+      // id), the same rule the Dashboard dedupes by. The old pick —
+      // first paid in Firestore order, else the canonical doc id or
+      // `records[0]` — depended on Firestore's unordered return
+      // order, so different reconcile runs kept different duplicates
+      // and the Dashboard total moved between loads (live 9 Dec 2026:
+      // Gross 220,000 vs 220,213 vs 220,911).
       for (const [, records] of byStudentMonth.entries()) {
-        const paidRecord = records.find(r => (r.data.status || "").toLowerCase() === "paid");
-        if (paidRecord) {
-          // Keep only the paid record, delete duplicate unpaid or extra records
-          for (const rec of records) {
-            if (rec.id !== paidRecord.id) {
-              if (batch) {
-                batch.delete(rec.ref);
-                mutationCount++;
-              } else {
-                await rec.ref.delete().catch(() => {});
-              }
-            }
+        const winner = pickCanonicalFeeRecord(records.map((r) => ({ ...r.data, id: r.id })));
+        const primaryRec = records.find((r) => r.id === winner?.id) ?? records[0];
+        // Delete every non-winner.
+        for (const rec of records) {
+          if (rec.id !== primaryRec.id) {
+            queueDelete(rec.id);
           }
+        }
+        if ((primaryRec.data.status || "").toLowerCase() === "paid") {
           // Preserve and ensure paidRecord amount is valid
-          const currentPaid = Number(paidRecord.data.amountPaid || 0);
-          const currentAssessed = Number(paidRecord.data.amount || 5000);
+          const currentPaid = Number(primaryRec.data.amountPaid || 0);
+          const currentAssessed = Number(primaryRec.data.amount || 5000);
           const effectivePaid = currentPaid > 0 ? currentPaid : (currentAssessed > 0 ? currentAssessed : 5000);
           if (currentPaid <= 0 || currentAssessed <= 0) {
-            const updatePayload = {
+            queueUpdate(primaryRec.id, {
               amount: currentAssessed > 0 ? currentAssessed : 5000,
               amountPaid: effectivePaid,
               amountDue: 0,
               status: "paid",
               updatedAt: new Date().toISOString(),
-            };
-            if (batch) {
-              batch.update(paidRecord.ref, updatePayload);
-              mutationCount++;
-            } else {
-              await paidRecord.ref.update(updatePayload).catch(() => {});
-            }
+            });
           }
         } else {
-          // If multiple unpaid records exist, keep only the canonical deterministic one and delete duplicates
-          const canonicalDocId = records[0].data.studentId
-            ? `fee_${records[0].data.studentId}_${currentNorm.key.replace("_", "")}`
-            : "";
-          const primaryRec = records.find(r => r.id === canonicalDocId) || records[0];
-          for (const rec of records) {
-            if (rec.id !== primaryRec.id) {
-              if (batch) {
-                batch.delete(rec.ref);
-                mutationCount++;
-              } else {
-                await rec.ref.delete().catch(() => {});
-              }
-            }
-          }
           // Ensure amount is 5000
           const currentAmount = Number(primaryRec.data.amount || primaryRec.data.amountDue || 0);
           if (currentAmount <= 0) {
-            const updatePayload = {
+            queueUpdate(primaryRec.id, {
               amount: 5000,
               amountDue: 5000,
               amountPaid: 0,
               status: "Pending",
               updatedAt: new Date().toISOString(),
-            };
-            if (batch) {
-              batch.update(primaryRec.ref, updatePayload);
-              mutationCount++;
-            } else {
-              await primaryRec.ref.update(updatePayload).catch(() => {});
-            }
+            });
           }
         }
       }
@@ -305,17 +293,12 @@ export class FeesService implements IFeesService {
             createdAt: new Date().toISOString(),
             updatedAt: new Date().toISOString(),
           };
-          if (batch) {
-            batch.set(db.collection("fees").doc(feeDocId), newFeeDoc);
-            mutationCount++;
-          } else {
-            await db.collection("fees").doc(feeDocId).set(newFeeDoc).catch(() => {});
-          }
+          ops.push({ op: "set", id: feeDocId, data: newFeeDoc });
         }
       }
 
-      if (batch && mutationCount > 0) {
-        await batch.commit().catch(() => {});
+      if (ops.length > 0) {
+        await this.repository.applyBatch(tenantId, ops);
       }
     } catch {
       // non-fatal
@@ -379,20 +362,15 @@ export class FeesService implements IFeesService {
     }
 
     // Prune any legacy or duplicate records for this student and month
+    // (T11: via the repository — the old code queried adminDb directly).
     try {
-      const db = (this.repository as any).db || adminDb;
-      if (db?.collection && parsed.studentId) {
-        const existingSnap = await db.collection("fees")
-          .where("tenantId", "==", tenantId)
-          .where("studentId", "==", parsed.studentId)
-          .get();
-        if (!existingSnap.empty) {
-          for (const d of existingSnap.docs) {
-            const m = (d.data().feeMonth || d.data().month || "").toLowerCase().trim();
-            if (m.includes(normalized.monthName.toLowerCase().slice(0, 3))) {
-              if (d.id !== feeDocId) {
-                await d.ref.delete().catch(() => {});
-              }
+      if (parsed.studentId) {
+        const existing = await this.repository.findByTenantAndStudent(tenantId, parsed.studentId);
+        for (const d of existing) {
+          const m = ((d as any).feeMonth || (d as any).month || "").toLowerCase().trim();
+          if (m.includes(normalized.monthName.toLowerCase().slice(0, 3))) {
+            if (d.id !== feeDocId) {
+              await this.repository.delete(d.id, tenantId).catch(() => {});
             }
           }
         }
@@ -473,12 +451,12 @@ export class FeesService implements IFeesService {
     }
 
     if (filters.month) {
-      const targetMonth = filters.month.trim().toLowerCase();
-      const monthPrefix = targetMonth.slice(0, 3);
-      fees = fees.filter(f => {
-        const m = (f.feeMonth || f.paymentDetails?.billingMonth || f.financial?.feeMonth || "").toString().trim().toLowerCase();
-        return m === targetMonth || m.includes(monthPrefix) || targetMonth.includes(m.slice(0, 3));
-      });
+      // F2: the one shared canonical "Month YYYY" rule (same as the
+      // Dashboard and Analytics) — a December 2025 record never counts
+      // in December 2026, and a bare "December" month canonicalizes to
+      // December 2026. The old prefix-only match counted cross-year
+      // records the other paths excluded.
+      fees = filterFeesByMonth(fees, filters.month);
     }
     if (filters.classGrade) {
       const normTarget = formatClassLabel(filters.classGrade).toLowerCase();

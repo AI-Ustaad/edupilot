@@ -1,6 +1,8 @@
 export const dynamic = 'force-dynamic';
 import { OnlinePaymentService } from "@/services/online-payment.service";
 import { createErrorResponse } from "@/lib/api/response";
+import { withRateLimit } from "@/route-helpers";
+import { standardRateLimit } from "@/lib/ratelimit";
 
 // POST /api/v1/payments/callback/easypaisa — Easypay postBackURL.
 // PUBLIC by design: Easypay (not a signed-in user) POSTs the payment
@@ -16,7 +18,7 @@ function feesPageUrl(req: Request, outcome: string, txnId?: string | null): stri
   return `${base.replace(/\/$/, "")}/parent/fees?${qs.toString()}`;
 }
 
-export async function POST(req: Request) {
+async function easypaisaCallbackHandler(req: Request) {
   try {
     const form = await req.formData();
     const fields: Record<string, string> = {};
@@ -41,3 +43,8 @@ export async function POST(req: Request) {
 export async function GET(req: Request) {
   return Response.redirect(feesPageUrl(req, "unverified"), 303);
 }
+
+// T9: per-IP limit (30/min) on the public gateway callback. No origin
+// check: Easypay (not a browser) POSTs here; the payload is only trusted
+// after verifyEasypaisaCallback checks orderRefNum + amount.
+export const POST = withRateLimit(standardRateLimit)(easypaisaCallbackHandler);

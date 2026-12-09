@@ -67,9 +67,9 @@ export class FeePersistenceMapper {
       ? Math.max(0, entity.financial.amountDue)
       : Math.max(0, assessed - collected);
 
-    const section = entity.section || entity.financial?.section || (entity as any).studentInfo?.sectionId || "";
-    const receiptNumber = entity.receiptNumber || entity.financial?.receiptNumber || (entity as any).paymentDetails?.receiptNumber;
-    const paidAt = entity.paidAt || entity.financial?.paidAt || (entity as any).paymentDetails?.paidAt;
+    const section = entity.section || entity.financial?.section || entity.studentInfo?.sectionId || "";
+    const receiptNumber = entity.receiptNumber || entity.financial?.receiptNumber || entity.paymentDetails?.receiptNumber;
+    const paidAt = entity.paidAt || entity.financial?.paidAt || entity.paymentDetails?.paidAt;
 
     return {
       studentId: entity.identity?.studentId || entity.studentId || "",
@@ -171,7 +171,13 @@ export class FeePersistenceMapper {
       }
     }
 
-    const feeMonth = doc.feeMonth || doc.paymentDetails?.billingMonth || doc.financial?.feeMonth || "";
+    // T5 (9 Dec 2026): legacy fee docs store the billing month in `month`
+    // only (no `feeMonth`). The rest of the codebase already treats `month`
+    // as a fallback alias (reconcileTenantFees, DashboardService,
+    // tenant-snapshot, shared-metrics) — the mapper was the one place that
+    // did not, so a mapped legacy paid record came out with feeMonth ""
+    // and month-scoped analytics saw no month / Rs 0 collected.
+    const feeMonth = doc.feeMonth || doc.paymentDetails?.billingMonth || doc.financial?.feeMonth || doc.month || "";
     const paymentMethod = doc.paymentMethod || doc.paymentDetails?.paymentMethod || doc.financial?.paymentMethod || "Cash";
     const studentId = doc.studentId || doc.identity?.studentId || "";
     const studentName = doc.studentName || doc.identity?.studentName || "";

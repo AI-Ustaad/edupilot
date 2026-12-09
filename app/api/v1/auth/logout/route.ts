@@ -2,8 +2,9 @@ export const dynamic = 'force-dynamic';
 import { NextRequest, NextResponse } from "next/server";
 import { adminAuth } from "@/lib/firebase-admin";
 import { logger } from "@/lib/logger/logger";
+import { withOriginCheck } from "@/route-helpers";
 
-export async function POST(req?: NextRequest | Request) {
+async function logoutHandler(req?: NextRequest | Request) {
   try {
     let token: string | undefined;
     if (req) {
@@ -69,3 +70,6 @@ export async function POST(req?: NextRequest | Request) {
     return response;
   }
 }
+
+// T9: CSRF origin check on logout (session destruction is a mutation).
+export const POST = withOriginCheck(logoutHandler);

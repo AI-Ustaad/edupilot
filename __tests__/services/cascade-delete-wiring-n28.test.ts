@@ -22,17 +22,21 @@ const mockedPublish = (eventBus as any).publish as jest.Mock;
 
 describe("N28 StudentService.delete wiring", () => {
   it("deletes the student, then cascades with the repository db", async () => {
-    const fakeDb = { marker: "repo-db" };
+    const fakeStore = {
+      listByTenant: jest.fn(),
+      deleteDoc: jest.fn(),
+      updateDoc: jest.fn(),
+    };
     const repository = {
       delete: jest.fn().mockResolvedValue(undefined),
-      db: fakeDb,
     } as any;
-    const service = new StudentService(repository);
+    // T11: the cascade runs against the injected CascadeStore, not a db handle.
+    const service = new StudentService(repository, undefined, { cascadeStore: fakeStore as any });
 
     await service.delete("tenant-a", "student-1", "user-1");
 
     expect(repository.delete).toHaveBeenCalledWith("student-1", "tenant-a");
-    expect(mockedCascadeDeleteStudent).toHaveBeenCalledWith(fakeDb, "tenant-a", "student-1");
+    expect(mockedCascadeDeleteStudent).toHaveBeenCalledWith(fakeStore, "tenant-a", "student-1");
     expect(mockedPublish).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({
@@ -45,23 +49,31 @@ describe("N28 StudentService.delete wiring", () => {
   });
 
   it("hardDelete cascades the same way (admin delete route)", async () => {
-    const fakeDb = { marker: "repo-db" };
+    const fakeStore = {
+      listByTenant: jest.fn(),
+      deleteDoc: jest.fn(),
+      updateDoc: jest.fn(),
+    };
     const repository = {
       delete: jest.fn().mockResolvedValue(undefined),
-      db: fakeDb,
     } as any;
-    const service = new StudentService(repository);
+    // T11: the cascade runs against the injected CascadeStore, not a db handle.
+    const service = new StudentService(repository, undefined, { cascadeStore: fakeStore as any });
 
     await service.hardDelete("tenant-a", "student-1", "user-1");
 
     expect(repository.delete).toHaveBeenCalledWith("student-1", "tenant-a");
-    expect(mockedCascadeDeleteStudent).toHaveBeenCalledWith(fakeDb, "tenant-a", "student-1");
+    expect(mockedCascadeDeleteStudent).toHaveBeenCalledWith(fakeStore, "tenant-a", "student-1");
   });
 });
 
 describe("N28 StaffService.delete wiring", () => {
   it("deletes the staff member, then cascades with their full name", async () => {
-    const fakeDb = { marker: "repo-db" };
+    const fakeStore = {
+      listByTenant: jest.fn(),
+      deleteDoc: jest.fn(),
+      updateDoc: jest.fn(),
+    };
     const repository = {
       findById: jest.fn().mockResolvedValue({
         id: "stf-1",
@@ -69,15 +81,15 @@ describe("N28 StaffService.delete wiring", () => {
         personal: { fullName: "Test Teacher" },
       }),
       delete: jest.fn().mockResolvedValue(undefined),
-      db: fakeDb,
     } as any;
-    const service = new StaffService(repository);
+    const service = new StaffService(repository, { cascadeStore: fakeStore as any });
 
     await service.delete("tenant-a", "stf-1", "user-1");
 
     expect(repository.delete).toHaveBeenCalledWith("stf-1", "tenant-a");
+    // T11: the cascade runs against the injected CascadeStore, not a db handle.
     expect(mockedCascadeDeleteStaff).toHaveBeenCalledWith(
-      fakeDb,
+      fakeStore,
       "tenant-a",
       "stf-1",
       "Test Teacher"

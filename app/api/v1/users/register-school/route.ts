@@ -1,16 +1,20 @@
 // app/api/v1/users/register-school/route.ts
 import { NextRequest } from "next/server";
 import { getSessionUser } from "@/lib/auth/auth-server";
-import { adminAuth, adminDb } from "@/lib/firebase-admin";
+import { adminAuth } from "@/lib/firebase-admin";
 import { logger } from "@/lib/logger/logger";
 import { createSuccessResponse, createErrorResponse } from "@/lib/api/response";
 import { eventBus } from "@/lib/events";
 import { EVENTS } from "@/lib/events/event-types";
 import { TenantService } from "@/services/tenant.service";
+import { AuthService } from "@/services/auth.service";
+import { UserRepository } from "@/repositories/user.repository";
+import { standardRateLimit } from "@/lib/ratelimit";
+import { withOriginCheck, withRateLimit } from "@/route-helpers";
 
 export const runtime = "nodejs";
 
-export async function POST(req: NextRequest) {
+async function registerSchoolHandler(req: NextRequest) {
   try {
     const user = await getSessionUser();
     if (!user) {
@@ -64,6 +68,14 @@ export async function POST(req: NextRequest) {
 
     const ayId = await tenantService.initializeAcademicYear(tenantId, user.uid);
 
+    // F1-residual: the login-time profile for a first-time principal is
+    // "guest" (least-privilege provisioning — login never mints "admin").
+    // School setup is what grants admin, so promote the users doc here,
+    // BEFORE the claims below: the users doc, not the token claims, is
+    // the role authority on later logins, and without this the founder
+    // would stay "guest" and bounce back to /onboarding on next login.
+    await new AuthService().ensureSchoolAdminProfile(user.uid, user.email, tenantId);
+
     // Set custom user claims so client token refreshes carry tenantId and role: "admin"
     await adminAuth.setCustomUserClaims(user.uid, {
       tenantId,
@@ -71,12 +83,9 @@ export async function POST(req: NextRequest) {
       role: "admin",
     });
 
-    // Save phone to user doc if provided
+    // Save phone to user doc if provided (T11: via UserRepository).
     if (phone) {
-      await adminDb.collection("users").doc(user.uid).set(
-        { phone, updatedAt: new Date() },
-        { merge: true }
-      );
+      await new UserRepository().updatePhone(user.uid, phone);
     }
 
     eventBus.publish(
@@ -101,3 +110,6 @@ export async function POST(req: NextRequest) {
     return createErrorResponse(500, error?.message || "Internal server error during setup");
   }
 }
+
+// T9: CSRF origin check, then per-IP limit (30/min) on school creation.
+export const POST = withOriginCheck(withRateLimit(standardRateLimit)(registerSchoolHandler));

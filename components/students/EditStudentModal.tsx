@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { X, Save, Loader2, User, GraduationCap, Phone, Mail, DollarSign, Calendar, MapPin, Activity } from "lucide-react";
 import { useUpdateStudent } from "@/hooks/useStudents";
 import { useClasses } from "@/hooks/useClasses";
+import { useSections } from "@/hooks/useSections";
 import { useToast } from "@/components/ToastProvider";
 import {
   resolvePhoneForEdit,
@@ -19,6 +20,9 @@ interface EditStudentModalProps {
 
 export default function EditStudentModal({ isOpen, onClose, student, onSuccess }: EditStudentModalProps) {
   const { data: classesData = [] } = useClasses();
+  // T8: sections from tenant data, never a literal list. Called here,
+  // before the early return below, to keep hook order stable.
+  const { sections: tenantSections, isDefault: sectionsAreDefault } = useSections();
   const updateMutation = useUpdateStudent();
   const { showToast } = useToast();
 
@@ -55,12 +59,10 @@ export default function EditStudentModal({ isOpen, onClose, student, onSuccess }
     availableClasses.push(form.classGrade);
   }
 
-  const availableSections = Array.from(
-    new Set(classesData.map((c: any) => c.sectionName as string).filter(Boolean))
-  );
-  if (!availableSections.length) {
-    availableSections.push("A", "B", "C", "D");
-  } else if (!availableSections.includes(form.section)) {
+  // T8: sections from tenant data; the record's own section stays
+  // selectable even if it is not in the tenant's current list.
+  const availableSections = [...tenantSections];
+  if (!availableSections.includes(form.section)) {
     availableSections.push(form.section);
   }
 
@@ -189,6 +191,7 @@ export default function EditStudentModal({ isOpen, onClose, student, onSuccess }
                     <option key={sec} value={sec}>Section {sec}</option>
                   ))}
                 </select>
+                {sectionsAreDefault && <p className="text-[11px] text-gray-500 mt-1">Default section — configure sections in School Setup.</p>}
               </div>
 
               <div>

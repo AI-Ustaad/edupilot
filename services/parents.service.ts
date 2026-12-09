@@ -14,6 +14,18 @@ import type { CreateParentDTO, UpdateParentDTO } from "@/dto";
 import type { Student } from "@/types/student";
 import type { PaginatedResult } from "@/types/api";
 import { ParentPersistenceMapper } from "@/lib/mappers/ParentPersistenceMapper";
+import { AppError, RateLimitException } from "@/errors/AppError";
+
+// F1: input for the atomic parent-account creation (Auth user + parent
+// document + users profile). Carries the password, which CreateParentDTO
+// (the Firestore-document DTO) deliberately does not.
+export interface CreateParentAccountInput {
+  email: string;
+  password: string;
+  fullName: string;
+  phone?: string;
+  studentIds: string[];
+}
 
 export class ParentsService implements IParentService {
   private audit: AuditService;
@@ -113,6 +125,197 @@ export class ParentsService implements IParentService {
     return parentId;
   }
 
+  // F1 (P0) — atomic parent-account creation.
+  //
+  // Root cause of the 9 Dec production failure: POST /api/v1/admin/parents
+  // created the Firebase Auth user FIRST and then wrote the parent document
+  // outside any error handling, with no users/{uid} profile at all. Any
+  // failure after the Auth call left an orphaned Auth user (no parents doc,
+  // no users doc), and the retry then failed deterministically at
+  // createUser with auth/email-already-exists — the same generic
+  // "Failed to create parent." toast on every attempt. And even a
+  // "successful" creation left a parent who could never log in: with no
+  // users doc, first parent-login minted them as "admin" (processLogin's
+  // getOrCreateUser fallback) and parent-login then 403'd them
+  // (role !== "parent").
+  //
+  // This method owns the whole account creation so the three writes stay
+  // together:
+  //   1. Create the Auth user (claims carry role + tenant from the start).
+  //   2. Write the parent document (links students, audits, publishes).
+  //   3. Write the users/{uid} profile (role "parent"), so the parent can
+  //      sign in and shows up in /admin/users.
+  // On any failure after step 1 the Auth user (only if created here) and
+  // the parent document are rolled back best-effort, so a retry with the
+  // same email is possible. When step 1 fails with
+  // auth/email-already-exists, the existing Auth user is ADOPTED when it
+  // is an orphan from a failed earlier attempt (no parent doc, no
+  // conflicting profile) instead of failing the retry; a real duplicate
+  // (parent doc exists, or the email belongs to another account) is a
+  // clear 409. Known Firebase Auth failures are mapped to actionable
+  // messages; anything else is logged and reported generically (T4
+  // convention: details logged, never echoed).
+  async createParentAccount(
+    data: CreateParentAccountInput,
+    tenantId: string,
+    createdBy: string
+  ): Promise<string> {
+    let uid: string | null = null;
+    let createdAuthUser = false;
+    let needsProfileWrite = true;
+
+    try {
+      // 1. Create (or adopt) the Firebase Auth user.
+      try {
+        const created = await this.authService.createUser(data.email, data.password, {
+          role: "parent",
+          tenantId,
+        });
+        uid = created.uid;
+        createdAuthUser = true;
+      } catch (err: any) {
+        if (err?.code === "auth/email-already-exists") {
+          const adopted = await this.adoptExistingAuthUser(data.email, tenantId);
+          uid = adopted.uid;
+          needsProfileWrite = adopted.needsProfileWrite;
+        } else {
+          throw this.mapAuthCreateError(err);
+        }
+      }
+
+      // 2. Parent document (links students, audits, publishes event).
+      await this.createParent(
+        {
+          email: data.email,
+          fullName: data.fullName,
+          phone: data.phone,
+          studentIds: data.studentIds,
+          userId: uid,
+        },
+        tenantId,
+        createdBy
+      );
+
+      // 3. users/{uid} profile, so the parent can sign in and is listed.
+      if (needsProfileWrite) {
+        await this.authService.createUserProfile(uid, data.email, "parent", tenantId);
+      }
+
+      return uid;
+    } catch (err) {
+      // Best-effort rollback: a failed attempt must never poison the next
+      // retry. The parent document (if written) is removed via deleteParent
+      // — which also unlinks the students — and the Auth user is revoked
+      // ONLY when this call created it; an adopted pre-existing login is
+      // never deleted. Rollback failures are swallowed: they must not mask
+      // the original error.
+      if (uid) {
+        try {
+          await this.deleteParent(uid, tenantId, createdBy, { revokeAuth: createdAuthUser });
+        } catch {
+          // ignore — the original error is what the caller must see
+        }
+      }
+      throw err;
+    }
+  }
+
+  // F1: adopt the Auth user behind an auth/email-already-exists failure.
+  // Returns the uid plus whether the users profile still needs writing.
+  // Throws a 409 AppError for a real duplicate; throws a 500 AppError
+  // when the existing login cannot even be looked up (retryable).
+  private async adoptExistingAuthUser(
+    email: string,
+    tenantId: string
+  ): Promise<{ uid: string; needsProfileWrite: boolean }> {
+    let existing: any;
+    try {
+      existing = await this.authService.getUserByEmail(email);
+    } catch (err) {
+      logger.error("[ParentsService] could not look up existing Auth user for parent adoption", {
+        metadata: { error: err, email },
+      });
+      throw new AppError(
+        "Could not verify the existing login account. Please retry.",
+        500,
+        "AUTH_LOOKUP_FAILED"
+      );
+    }
+    const uid = existing.uid as string;
+
+    // A parent document already exists for this Auth user: this is a real
+    // duplicate, not an orphaned login from a failed attempt.
+    const existingParent = await this.getParent(uid, tenantId);
+    if (existingParent) {
+      throw new AppError(
+        "A parent account with this email already exists.",
+        409,
+        "PARENT_ALREADY_EXISTS"
+      );
+    }
+
+    // The email must not belong to a different account (e.g. a staff
+    // member): adopting it would silently re-role their login.
+    const profile = await this.authService.findUserProfile(uid, email);
+    if (profile && profile.role !== "parent") {
+      throw new AppError(
+        "This email already belongs to another account.",
+        409,
+        "EMAIL_IN_USE"
+      );
+    }
+    if (profile && profile.tenantId && profile.tenantId !== tenantId) {
+      throw new AppError(
+        "This email already belongs to a parent at another school.",
+        409,
+        "EMAIL_IN_USE"
+      );
+    }
+
+    // The Auth user survived a failed earlier attempt (its parent document
+    // was never written, or was rolled back). Re-apply the parent claims
+    // and continue creating the documents instead of failing the retry.
+    await this.authService.setCustomUserClaims(uid, { role: "parent", tenantId });
+    return { uid, needsProfileWrite: !profile || !profile.tenantId };
+  }
+
+  // F1: map Firebase Admin Auth creation failures to actionable,
+  // user-safe messages. Unknown failures are logged and reported
+  // generically (details logged, never echoed — T4 convention).
+  private mapAuthCreateError(err: any): Error {
+    switch (err?.code) {
+      case "auth/operation-not-allowed":
+        return new AppError(
+          "Email/password sign-in is disabled for this Firebase project. Enable the Email/Password provider in Firebase Authentication, then retry.",
+          400,
+          "AUTH_PROVIDER_DISABLED"
+        );
+      case "auth/invalid-password":
+        return new AppError(
+          "Password must be at least 6 characters.",
+          400,
+          "AUTH_INVALID_PASSWORD"
+        );
+      case "auth/invalid-email":
+        return new AppError(
+          "Please enter a valid login email address.",
+          400,
+          "AUTH_INVALID_EMAIL"
+        );
+      case "auth/too-many-requests":
+        return new RateLimitException("Too many attempts. Please try again later.");
+      default:
+        logger.error("[ParentsService] failed to create parent Auth user", {
+          metadata: { error: err },
+        });
+        return new AppError(
+          "Could not create the parent login account. Please retry.",
+          500,
+          "AUTH_CREATE_FAILED"
+        );
+    }
+  }
+
   async updateParent(userId: string, data: UpdateParentDTO, tenantId: string, updatedBy: string): Promise<void> {
     const entity = ParentPersistenceMapper.fromDTO(data);
     const document = ParentPersistenceMapper.toFirestore(entity, updatedBy);
@@ -142,7 +345,13 @@ export class ParentsService implements IParentService {
     }, tenantId);
   }
 
-  async deleteParent(parentId: string, tenantId: string, userId: string): Promise<void> {
+  async deleteParent(parentId: string, tenantId: string, userId: string, options?: { revokeAuth?: boolean }): Promise<void> {
+    // F1: rollback of a failed createParentAccount call reuses this method
+    // to remove the parent document and unlink students. revokeAuth
+    // defaults to true (the DELETE route and the fresh-create rollback);
+    // pass revokeAuth: false when the Auth user pre-existed the request
+    // (adopted orphan retry) — its login must never be deleted.
+    const revokeAuth = options?.revokeAuth ?? true;
     // Resolve the Firebase Auth UID BEFORE deleting the document: for new
     // parents the doc ID is the Auth UID; for legacy random-ID docs it is
     // the stored identity.userId field. Deleting the Firestore doc alone
@@ -159,7 +368,7 @@ export class ParentsService implements IParentService {
 
     // Best-effort Auth revocation: NEVER fail the Firestore delete if the
     // Auth user is already gone (user-not-found) or the call errors.
-    if (authUid) {
+    if (revokeAuth && authUid) {
       try {
         await this.authService.deleteUser(authUid);
       } catch (e) {

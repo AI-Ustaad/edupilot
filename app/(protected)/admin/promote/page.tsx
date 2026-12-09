@@ -5,15 +5,16 @@ import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useStudents } from "@/hooks/useStudents";
 import { useClasses } from "@/hooks/useClasses";
-import { useAcademicYears } from "@/hooks/useAdmin";
+import { useSections } from "@/hooks/useSections";
+import { useCurrentAcademicYear } from "@/hooks/useCurrentAcademicYear";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import apiClient from "@/lib/api/client";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/components/ToastProvider";
 import { formatClassLabel, extractUniqueClasses } from "@/lib/utils/formatClassLabel";
+import { deriveAcademicYearName } from "@/lib/utils/academic-year";
 
 const CANONICAL_CLASSES = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
-const SECTION_OPTIONS = ["A", "B", "C", "D", "E"];
 
 export default function PromoteStudentsPage() {
   const { user } = useAuth();
@@ -21,20 +22,33 @@ export default function PromoteStudentsPage() {
   const { showToast } = useToast();
   const queryClient = useQueryClient();
 
-  const { data: years = [] } = useAcademicYears();
-  const activeYearName = useMemo(() => {
-    const current = (years as any[]).find((y: any) => y.isCurrent);
-    return current?.name || "2026-2027";
-  }, [years]);
+  // T2: the year promoted into comes from the tenant's current academic year
+  // (record, else derived) — never a literal default.
+  const { academicYear: currentAcademicYear } = useCurrentAcademicYear();
+  const activeYearName = currentAcademicYear?.name ?? "";
 
   // Form state - unified canonical active academic year
   const [fromClass, setFromClass] = useState("");
   const [fromSection, setFromSection] = useState("");
   const [toClass, setToClass] = useState("");
   const [toSection, setToSection] = useState("A");
-  const [academicYear, setAcademicYear] = useState("2026-2027");
+  const [academicYear, setAcademicYear] = useState("");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [result, setResult] = useState<{ promoted: number; errors: string[] } | null>(null);
+
+  // T8: sections come from the tenant's sections collection (for the
+  // selected class) or the published config — never a literal list.
+  // sectionsAreDefault is true only when the tenant has no section data.
+  const { sections: fromSections, isDefault: fromSectionsAreDefault } = useSections(fromClass || undefined);
+  const { sections: toSections, isDefault: toSectionsAreDefault } = useSections(toClass || undefined);
+
+  // Keep the target section valid for the tenant: the initial "A" is not
+  // a real section for a tenant whose sections are e.g. ["Blue","Red"].
+  useEffect(() => {
+    if (toSections.length > 0 && !toSections.includes(toSection)) {
+      setToSection(toSections[0]);
+    }
+  }, [toSections, toSection]);
 
   useEffect(() => {
     if (activeYearName) {
@@ -158,8 +172,9 @@ export default function PromoteStudentsPage() {
             <label className="text-xs font-bold text-gray-500 uppercase mb-1 block">From Section</label>
             <select value={fromSection} onChange={e => { setFromSection(e.target.value); setSelectedIds(new Set()); setResult(null); }} className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
               <option value="">All Sections</option>
-              {SECTION_OPTIONS.map(s => <option key={s} value={s}>Section {s}</option>)}
+              {fromSections.map(s => <option key={s} value={s}>Section {s}</option>)}
             </select>
+            {fromSectionsAreDefault && <p className="text-[11px] text-gray-500 mt-1">Default section — configure sections in School Setup.</p>}
           </div>
           <div>
             <label className="text-xs font-bold text-gray-500 uppercase mb-1 block">To Class</label>
@@ -171,12 +186,13 @@ export default function PromoteStudentsPage() {
           <div>
             <label className="text-xs font-bold text-gray-500 uppercase mb-1 block">To Section</label>
             <select value={toSection} onChange={e => setToSection(e.target.value)} className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
-              {SECTION_OPTIONS.map(s => <option key={s} value={s}>Section {s}</option>)}
+              {toSections.map(s => <option key={s} value={s}>Section {s}</option>)}
             </select>
+            {toSectionsAreDefault && <p className="text-[11px] text-gray-500 mt-1">Default section — configure sections in School Setup.</p>}
           </div>
           <div>
             <label className="text-xs font-bold text-gray-500 uppercase mb-1 block">Academic Year</label>
-            <input type="text" value={academicYear} onChange={e => setAcademicYear(e.target.value)} className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder="2026-2027" />
+            <input type="text" value={academicYear} onChange={e => setAcademicYear(e.target.value)} className="w-full px-3 py-2.5 border border-gray-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" placeholder={deriveAcademicYearName(new Date())} />
           </div>
         </div>
       </div>

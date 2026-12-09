@@ -19,7 +19,7 @@ export function registerStaffLifecycleSubscriber() {
         .collection("tenants")
         .doc(tenantId)
         .collection("users")
-        .where("role", "in", ["admin", "super-admin"])
+        .where("role", "in", ["admin", "superAdmin", "super_admin", "super-admin"])
         .limit(5)
         .get();
 

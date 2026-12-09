@@ -3,7 +3,7 @@
 // B 3.0 / C 2.0 / D 1.0 / F 0.0, +/- variants per the standard) — see
 // lib/utils/grading.ts; confirmed by the owner 8 Dec 2026.
 import { buildTranscript } from "@/lib/utils/transcript";
-import { gradeToGradePoint, calculateGpa, GRADE_POINT_SCALE } from "@/lib/utils/grading";
+import { gradeToGradePoint, calculateGpa, calculateGpaForGrades, GRADE_POINT_SCALE } from "@/lib/utils/grading";
 
 const STUDENT = {
   studentId: "stu-1",
@@ -104,5 +104,25 @@ describe("buildTranscript", () => {
     expect(t.cumulativeGpa).toBeNull();
     expect(t.overallPercentage).toBe(0);
     expect(t.passed).toBe(false);
+  });
+});
+
+describe("calculateGpaForGrades (F5 — shared GPA for /result ledger, modal and A4 PDF)", () => {
+  it("averages subject letter grades on the canonical 4.0 scale", () => {
+    // Live case: Ahmed Shah, Class 1-A Final Exams, 257/300, 85.67%, Grade A
+    // (all subjects A) — the /result ledger previously showed no GPA at all.
+    expect(calculateGpaForGrades(["A", "A", "A"])).toBe(4.0);
+    expect(calculateGpaForGrades(["A+", "A", "A"])).toBe(4.0);
+    expect(calculateGpaForGrades(["A+", "B", "C"])).toBe(3.0); // (4.0 + 3.0 + 2.0) / 3
+    expect(calculateGpaForGrades(["A", "B"])).toBe(3.5);
+    expect(calculateGpaForGrades(["F", "F"])).toBe(0.0);
+  });
+
+  it("returns null when no subject has a grade point", () => {
+    expect(calculateGpaForGrades([])).toBeNull();
+    expect(calculateGpaForGrades(["—"])).toBeNull();
+    expect(calculateGpaForGrades([undefined, null])).toBeNull();
+    // Ungrade-pointed entries are skipped, not counted as zero.
+    expect(calculateGpaForGrades(["A", "—"])).toBe(4.0);
   });
 });

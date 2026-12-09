@@ -87,6 +87,9 @@ import { StudentService } from "@/services/StudentService";
 describe("Phase 5: Stripe Webhook Lifecycle, Idempotency & Quota Guardrails", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    // T3: the webhook fails closed (503) without this secret; the mocked
+    // constructEvent below stands in for real signature verification.
+    process.env.STRIPE_WEBHOOK_SECRET = "whsec_test_lifecycle_0123456789abcdef";
     mockWebhookGet.mockResolvedValue({ exists: false });
     mockWebhookSet.mockResolvedValue({});
     mockActivateSubscription.mockResolvedValue(undefined);

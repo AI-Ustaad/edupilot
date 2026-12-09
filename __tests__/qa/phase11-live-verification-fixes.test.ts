@@ -10,44 +10,12 @@ describe("Phase 11 — Live Verification Remediations & Auto-Reconciliation", ()
 
   describe("Check #2: School Setup Overview Self-Healing & Fallback", () => {
     it("should self-heal configuration view model from tenant profile when config doc is absent", async () => {
-      const mockDb = {
-        collection: jest.fn((col: string) => {
-          if (col === "tenants") {
-            return {
-              doc: jest.fn(() => ({
-                get: jest.fn().mockResolvedValue({
-                  exists: true,
-                  data: () => ({
-                    name: "Test Secondary School - EduPilot QA",
-                    type: "Private",
-                    boardName: "Private School (SNC Based)",
-                    country: "PK",
-                  }),
-                }),
-              })),
-            };
-          }
-          if (col === "classes" || col === "sections") {
-            return {
-              where: jest.fn().mockReturnThis(),
-              get: jest.fn().mockResolvedValue({
-                empty: false,
-                docs: [
-                  { id: "sec-a", data: () => ({ classGrade: "Class 9", sectionName: "A", level: "Secondary" }) },
-                  { id: "sec-b", data: () => ({ classGrade: "Class 9", sectionName: "B", level: "Secondary" }) },
-                  { id: "sec-c", data: () => ({ classGrade: "Class 9", sectionName: "C", level: "Secondary" }) },
-                ],
-              }),
-            };
-          }
-          return { where: jest.fn().mockReturnThis(), get: jest.fn().mockResolvedValue({ empty: true, docs: [] }) };
-        }),
-      };
-
+      // T11: the tenant profile + sections now come through repositories,
+      // so the test supplies repository mocks (same assertions as before
+      // — only the seam changed).
       const mockRepo = {
         getConfiguration: jest.fn().mockResolvedValue(null),
         saveConfiguration: jest.fn().mockResolvedValue(undefined),
-        db: mockDb,
       };
       const mockCache = {
         getConfiguration: jest.fn().mockResolvedValue(null),
@@ -56,8 +24,27 @@ describe("Phase 11 — Live Verification Remediations & Auto-Reconciliation", ()
       const mockHealth = {
         checkHealth: jest.fn().mockResolvedValue({ status: "CONFIGURED", diagnostics: {} }),
       };
+      const crossModule: any = {
+        tenants: {
+          findById: jest.fn().mockResolvedValue({
+            id: tenantId,
+            name: "Test Secondary School - EduPilot QA",
+            type: "Private",
+            boardName: "Private School (SNC Based)",
+            country: "PK",
+          }),
+        },
+        sections: {
+          listRawByTenant: jest.fn().mockResolvedValue([
+            { id: "sec-a", classGrade: "Class 9", sectionName: "A", level: "Secondary" },
+            { id: "sec-b", classGrade: "Class 9", sectionName: "B", level: "Secondary" },
+            { id: "sec-c", classGrade: "Class 9", sectionName: "C", level: "Secondary" },
+          ]),
+          reconcileSectionMatrix: jest.fn().mockResolvedValue([]),
+        },
+      };
 
-      const service = new ConfigurationService(mockRepo as any, mockCache as any, mockHealth as any);
+      const service = new ConfigurationService(mockRepo as any, mockCache as any, mockHealth as any, undefined as any, undefined as any, crossModule);
       const viewModel = await service.getConfigurationViewModel(tenantId);
 
       expect(viewModel).not.toBeNull();

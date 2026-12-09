@@ -340,7 +340,7 @@ describe("Phase 14 & 15 — 100% Mathematical Accuracy & Cross-Module Synchroniz
       const academicYearRepo: any = { findAllByTenant: jest.fn().mockResolvedValue([{}]) };
       const classRepo: any = { getAll: jest.fn().mockResolvedValue([{ classGrade: "Class 9" }]) };
       const sectionRepo: any = { findAllActive: jest.fn().mockResolvedValue([{}]) };
-      const studentRepo: any = { count: jest.fn().mockResolvedValue(30) };
+      const studentRepo: any = { countNonDeleted: jest.fn().mockResolvedValue(30) };
       const staffRepo: any = { findAll: jest.fn().mockResolvedValue([{}]) };
       const parentRepo: any = { findAll: jest.fn().mockResolvedValue([]) };
       const emptyArrayRepo: any = { getAll: jest.fn().mockResolvedValue([]) };

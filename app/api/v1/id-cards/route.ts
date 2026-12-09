@@ -4,6 +4,7 @@ import { withPermission } from "@/lib/auth/rbac";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { createErrorResponse } from "@/lib/api/response";
 import { IdCardService } from "@/services/id-card.service";
+import { AcademicYearService } from "@/services/academic-year.service";
 import type { TenantContext } from "@/types/api";
 
 /**
@@ -21,7 +22,9 @@ export const GET = withErrorHandler(
         if (!studentId) return createErrorResponse(400, "Missing studentId");
 
         const service = new IdCardService();
-        const pdfBuffer = await service.generateIdCard(tenantId, studentId, schoolName);
+        // T2: the session printed on the card is the tenant's current year.
+        const { name: academicYear } = await new AcademicYearService().getCurrentAcademicYear(tenantId);
+        const pdfBuffer = await service.generateIdCard(tenantId, studentId, schoolName, academicYear);
 
         return new Response(pdfBuffer as BodyInit, {
           headers: {
@@ -44,7 +47,9 @@ export const POST = withErrorHandler(
         }
 
         const service = new IdCardService();
-        const buffer = await service.generateBulkIdCards(tenantId, classGrade, section, schoolName);
+        // T2: the session printed on the cards is the tenant's current year.
+        const { name: academicYear } = await new AcademicYearService().getCurrentAcademicYear(tenantId);
+        const buffer = await service.generateBulkIdCards(tenantId, classGrade, section, schoolName, academicYear);
 
         return new Response(buffer as BodyInit, {
           headers: {

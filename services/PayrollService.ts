@@ -1,6 +1,7 @@
 // services/PayrollService.ts
-import { adminDb } from "@/lib/firebase-admin";
 import { StaffRepository } from "@/repositories/staff.repository";
+import { PayrollRepository } from "@/repositories/payroll.repository";
+import type { IPayrollRepository } from "@/interfaces/IPayrollRepository";
 import { StaffService } from "./StaffService";
 import { getStaffSalary } from "@/lib/mappers/StaffPersistenceMapper";
 import { AuditService } from "./AuditService";
@@ -48,10 +49,16 @@ export interface MonthlyPayrollSummary {
 export class PayrollService {
   private audit = new AuditService();
   private staffRepo = new StaffRepository();
+  private payrollRepo: IPayrollRepository;
+
+  // T11: payroll Firestore access lives in PayrollRepository (injectable
+  // for tests); the service keeps the salary/month business logic.
+  constructor(payrollRepo?: IPayrollRepository) {
+    this.payrollRepo = payrollRepo ?? new PayrollRepository();
+  }
 
   async getMonthlyPayroll(tenantId: string, rawMonth?: string): Promise<MonthlyPayrollSummary> {
     const { label: month } = normalizeBillingMonth(rawMonth);
-    const db = adminDb;
 
     // 1. Fetch active staff via StaffService to ensure deterministic employeeId reconciliation and salary persistence
     const staffService = new StaffService(this.staffRepo);
@@ -59,15 +66,11 @@ export class PayrollService {
     const activeStaff = reconciledStaff.filter((s: any) => !s.deleted && (s.status || "active").toLowerCase() !== "terminated");
 
     // 2. Fetch existing payroll entries for this month
-    const payrollSnap = await db.collection("payroll")
-      .where("tenantId", "==", tenantId)
-      .where("month", "==", month)
-      .get();
+    const existingDocs = await this.payrollRepo.findByTenantAndMonth(tenantId, month);
 
     const existingMap = new Map<string, any>();
-    payrollSnap.docs.forEach(doc => {
-      const data = doc.data();
-      existingMap.set(data.staffId, { id: doc.id, ...data });
+    existingDocs.forEach((entry) => {
+      existingMap.set(entry.staffId, entry);
     });
 
     // 3. Build unified payroll records
@@ -168,24 +171,25 @@ export class PayrollService {
     userId?: string
   ): Promise<PayrollRecord> {
     const { label: month } = normalizeBillingMonth(rawMonth);
-    const db = adminDb;
     const docId = `payroll_${staffId}_${month.replace(/\s+/g, "_")}`;
-    const payrollRef = db.collection("payroll").doc(docId);
 
     const now = new Date().toISOString();
-    const existingSnap = await payrollRef.get();
+    const existing = await this.payrollRepo.findById(docId);
 
     let recordData: any;
-    if (existingSnap.exists) {
+    if (existing) {
+      // The stored document carries its id from the repository; the old
+      // update() path wrote only the document fields, so strip it here.
+      const { id: _existingId, ...existingData } = existing;
       recordData = {
-        ...existingSnap.data(),
+        ...existingData,
         status,
         paymentMethod,
         paidAt: status === "Paid" ? now : null,
         paidBy: status === "Paid" ? (userId || "admin") : null,
         updatedAt: now,
       };
-      await payrollRef.update(recordData);
+      await this.payrollRepo.save(docId, recordData);
     } else {
       // Create new record from staff document
       const staffDoc = await this.staffRepo.findById(staffId, tenantId);
@@ -224,7 +228,7 @@ export class PayrollService {
         createdAt: now,
         updatedAt: now,
       };
-      await payrollRef.set(recordData);
+      await this.payrollRepo.save(docId, recordData);
     }
 
     if (userId) {
@@ -246,23 +250,21 @@ export class PayrollService {
     const pending = summary.records.filter(r => r.status === "Pending");
     if (pending.length === 0) return 0;
 
-    const db = adminDb;
-    const batch = db.batch();
     const now = new Date().toISOString();
 
-    for (const rec of pending) {
-      const docRef = db.collection("payroll").doc(rec.id);
-      batch.set(docRef, {
-        ...rec,
-        status: "Paid",
-        paymentMethod,
-        paidAt: now,
-        paidBy: userId || "admin",
-        updatedAt: now,
-      }, { merge: true });
-    }
-
-    await batch.commit();
+    await this.payrollRepo.saveBatch(
+      pending.map((rec) => ({
+        id: rec.id,
+        data: {
+          ...rec,
+          status: "Paid",
+          paymentMethod,
+          paidAt: now,
+          paidBy: userId || "admin",
+          updatedAt: now,
+        },
+      }))
+    );
 
     if (userId) {
       await this.audit.log({

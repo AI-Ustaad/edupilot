@@ -3,13 +3,10 @@ import { withAuth, withTenant, withErrorHandler } from "@/route-helpers";
 import { createSuccessResponse, createErrorResponse } from "@/lib/api/response";
 import { withPermission } from "@/lib/auth/rbac";
 import { PERMISSIONS } from "@/lib/auth/permissions";
-import { AuthService } from "@/services/auth.service";
 import { ParentsService } from "@/services/parents.service";
 import { StudentRepository } from "@/repositories/student.repository";
 import { RegisterParentSchema } from "@/validators/parent";
 import type { TenantContext } from "@/types/api";
-
-const authService = new AuthService();
 
 export const GET = withErrorHandler(
   withAuth(
@@ -118,23 +115,24 @@ export const POST = withErrorHandler(
 
           const { email, password, fullName, phone, studentIds } = parsed.data;
 
-          let newUser;
-          try {
-            const result = await authService.createUser(email, password, { role: "parent" });
-            newUser = { uid: result.uid };
-            await authService.setCustomUserClaims(newUser.uid, { role: "parent", tenantId });
-          } catch (err: any) {
-            return createErrorResponse(400, err.message || "Failed to create auth user");
-          }
-
+          // F1: account creation is atomic in ParentsService.createParentAccount
+          // (Auth user + parent doc + users profile, with rollback and
+          // orphan-adoption). The old inline flow created the Auth user
+          // first and wrote the documents outside any error handling, so a
+          // failure after the Auth call orphaned the login and every retry
+          // then failed with auth/email-already-exists — and it never wrote
+          // the users profile, so the parent could never log in afterwards.
+          // AppErrors thrown by the service (409 duplicate, 400 provider
+          // disabled, 500) propagate to withErrorHandler, which returns
+          // their status + message verbatim; the client toast surfaces it.
           const service = new ParentsService();
-          await service.createParent(
-            { email, fullName, phone, studentIds, userId: newUser.uid },
+          const uid = await service.createParentAccount(
+            { email, password, fullName, phone, studentIds },
             tenantId,
             user.uid
           );
 
-          return createSuccessResponse({ uid: newUser.uid }, { message: "Parent created successfully" });
+          return createSuccessResponse({ uid }, { message: "Parent created successfully" });
         }
       )
     )

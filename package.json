@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "test:watch": "jest --watch",
-    "test:coverage": "jest --coverage"
+    "test:coverage": "jest --coverage",
+    "lint:changed": "sh scripts/lint-changed.sh"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.0.8",
@@ -66,6 +67,7 @@
     "@types/pdf-parse": "^1.1.4",
     "@types/react": "^18.2.61",
     "@types/react-dom": "^18.2.19",
+    "@typescript-eslint/eslint-plugin": "^6.21.0",
     "autoprefixer": "^10.4.18",
     "babel-jest": "^29.7.0",
     "eslint": "^8.57.0",

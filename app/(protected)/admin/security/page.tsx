@@ -47,11 +47,11 @@ export default function SecurityCenterPage() {
       {
         id: "current-user-session",
         device: deviceName,
-        location: "Sahiwal, Pakistan",
+        location: "Unknown location",
         ip: sessionIp,
         lastActive: "Active now",
         isCurrent: true,
-        email: user?.email || "admin@ghssahiwal.edu.pk",
+        email: user?.email || "",
         role: user?.role || "admin",
       },
     ]);

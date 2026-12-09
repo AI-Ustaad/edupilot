@@ -109,8 +109,9 @@ export default function ManageParents() {
   const handleInviteGuardian = (parent: any) => {
     const studentIds = (parent.students || []).map((s: any) => s.id);
     const cleanName = parent.fullName || "Parent";
-    const safeSlug = cleanName.toLowerCase().replace(/[^a-z0-9]/g, "");
-    const defaultEmail = parent.email && parent.email !== "—" ? parent.email : `parent.${safeSlug || "contact"}@ghssahiwal.edu.pk`;
+    // T6: never invent a login email for a guardian. When none is on
+    // file the field is left blank for the admin to enter.
+    const defaultEmail = parent.email && parent.email !== "—" ? parent.email : "";
     const defaultPhone = parent.phone && parent.phone !== "—" ? parent.phone : "";
     setForm({
       fullName: cleanName,
@@ -240,7 +241,7 @@ export default function ManageParents() {
                   <label className="text-xs font-bold text-gray-700 block mb-1">Login Email *</label>
                   <input 
                     type="email" 
-                    placeholder="parent@ghssahiwal.edu.pk" 
+                    placeholder="parent@yourschool.edu.pk" 
                     value={form.email} 
                     onChange={e => setForm({...form, email: e.target.value})} 
                     className="w-full border border-gray-300 rounded-xl p-3 focus:ring-2 focus:ring-blue-500 bg-gray-50 text-sm outline-none" 

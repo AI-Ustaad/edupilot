@@ -12,6 +12,7 @@ import { useToast } from "@/components/ToastProvider";
 
 // 🚀 Layered Architecture Hooks
 import { useClasses } from "@/hooks/useClasses";
+import { useSettings } from "@/hooks/useSettings";
 import { useStudents } from "@/hooks/useStudents";
 import { useFees, useSaveFee, useDeleteFee } from "@/hooks/useFees";
 import ConfirmDeleteModal from "@/components/ui/ConfirmDeleteModal";
@@ -47,6 +48,10 @@ function formatClassSection(cls?: string, sec?: string): string {
 export default function FeesPage() {
   const { user } = useAuth();
   const { showToast } = useToast();
+  // T6: the receipt header shows the tenant's own configured school
+  // name from settings (neutral "Your School" when unconfigured).
+  const { data: settings } = useSettings();
+  const schoolName = settings?.schoolName || settings?.school?.name || "Your School";
 
   const [selectedMonth, setSelectedMonth] = useState("November 2026");
   const [selectedClass, setSelectedClass] = useState("");
@@ -309,22 +314,19 @@ export default function FeesPage() {
     });
   };
 
-  // 🛡️ Accounting-Invariant Aggregation Logic (Zero-Preserving & Null-Aware via Single-Source computeFeeSummary)
-  const activeRecords = useMemo(() => {
-    if (feeRecords.length > 0) return feeRecords;
-    return filteredStudents.map((s: any) => ({
-      studentId: s.id,
-      studentName: s.fullName || s.name,
-      classGrade: s.classGrade,
-      section: s.section,
-      amount: 5000,
-      amountPaid: 0,
-      amountDue: 5000,
-      status: "pending",
-    }));
-  }, [feeRecords, filteredStudents]);
-
-  const feeSummary = useMemo(() => computeFeeSummary(activeRecords), [activeRecords]);
+  // F2-residual: NO synthetic rows. The old fallback synthesised one
+  // Rs 5,000-pending row per filtered student whenever the fetch
+  // returned empty — any non-current month with no records yet, or a
+  // class/section filter with no records for that month (reconcile only
+  // auto-seeds the CURRENT billing month) — and fed those invented rows
+  // into the summary cards above, so the page showed "Total Pending =
+  // Rs 5,000 × students" and "Total Records = students" for a month
+  // with zero real records. A month with no fee records has no fees:
+  // the cards show 0s (same rule as the T1-followup in
+  // StudentService — never fabricate a fee record). The Fee Entry list
+  // below still renders from the student roster, so fees can still be
+  // entered and saved.
+  const feeSummary = useMemo(() => computeFeeSummary(feeRecords), [feeRecords]);
 
   const isSummaryLoading = feesLoading || (Boolean(selectedClass && selectedSection) && studentsLoading);
 
@@ -681,7 +683,7 @@ export default function FeesPage() {
           <div className="bg-white rounded-2xl max-w-lg w-full p-6 shadow-2xl space-y-5 animate-scale-in border border-gray-200">
             <div className="flex items-start justify-between border-b pb-4">
               <div>
-                <h3 className="text-lg font-black text-gray-900">Government High School Sahiwal</h3>
+                <h3 className="text-lg font-black text-gray-900">{schoolName}</h3>
                 <p className="text-xs text-gray-500 font-medium">Official Student Fee Payment Receipt</p>
               </div>
               <button

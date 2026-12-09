@@ -1,5 +1,5 @@
 "use client";
-import React from "react";
+import React, { useMemo } from "react";
 import Link from "next/link";
 import { FileText, Plus, UploadCloud, ArrowRight, Award, PenTool, Timer } from "lucide-react";
 import RequirePermission from "@/components/RequirePermission";
@@ -7,8 +7,12 @@ import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useQuery } from "@tanstack/react-query";
 import apiClient from "@/lib/api/client";
 import { safeArray } from "@/lib/api/safeResponse";
+import { useCurrentAcademicYear } from "@/hooks/useCurrentAcademicYear";
+import { formatClassLabel, normalizeSectionName, normalizeTerm } from "@/lib/utils/formatClassLabel";
 
 export default function ExamCenterPage() {
+  // T2: the badge shows the tenant's current academic year — never a literal.
+  const { academicYear: currentAcademicYear, isLoading: loadingAcademicYear } = useCurrentAcademicYear();
   // Live online exams (LMS #6): exam-mode quizzes, auto-graded into marks.
   const { data: quizzes = [] } = useQuery({
     queryKey: ["quizzes", "exam-center"],
@@ -19,11 +23,49 @@ export default function ExamCenterPage() {
     },
     staleTime: 0,
   });
-  const activeExamTerms = [
-    { term: "Final Exams", classGrade: "Class 10", section: "Section A", status: "Marks Entered", count: "3 Subjects • 1 Student Recorded (Imran Haider #103)" },
-    { term: "2nd Term", classGrade: "Class 10", section: "Section A", status: "Scheduled", count: "Active Session" },
-    { term: "1st Term", classGrade: "Class 10", section: "Section A", status: "Completed", count: "Archived" },
-  ];
+  // T1-followup: term rows come from real stored marks (GET /marks,
+  // unfiltered — the marks API accepts calls with no filters), grouped by
+  // term + class + section with real subject/student counts. The old code
+  // hardcoded three rows, including an invented "1 Student Recorded"
+  // claim. A term with no recorded marks has no row; with no marks at all
+  // the section below shows an empty state instead of invented rows.
+  const { data: allMarks = [] } = useQuery({
+    queryKey: ["marks", "exam-center"],
+    queryFn: async () => {
+      const res = await apiClient.get("/marks");
+      const data = res.data;
+      return safeArray(data?.data || data);
+    },
+    staleTime: 0,
+  });
+  const activeExamTerms = useMemo(() => {
+    const groups = new Map<string, {
+      term: string; classGrade: string; section: string;
+      subjects: Set<string>; students: Set<string>;
+    }>();
+    for (const m of allMarks as any[]) {
+      const term = normalizeTerm(m.term || m.examType);
+      const classGrade = formatClassLabel(m.classGrade || m.className || "");
+      const section = normalizeSectionName(m.section || m.sectionName || "");
+      if (!term || !classGrade || !section) continue;
+      const key = `${term}||${classGrade}||${section}`;
+      let group = groups.get(key);
+      if (!group) {
+        group = { term, classGrade, section, subjects: new Set(), students: new Set() };
+        groups.set(key, group);
+      }
+      if (m.subject) group.subjects.add(String(m.subject));
+      const studentKey = m.studentId || m.rollNumber || m.studentName;
+      if (studentKey) group.students.add(String(studentKey));
+    }
+    return [...groups.values()].map((g) => ({
+      term: g.term,
+      classGrade: g.classGrade,
+      section: g.section,
+      status: "Marks Entered",
+      count: `${g.subjects.size} Subject${g.subjects.size === 1 ? "" : "s"} • ${g.students.size} Student${g.students.size === 1 ? "" : "s"} Recorded`,
+    }));
+  }, [allMarks]);
 
   return (
     <div className="p-6 max-w-5xl mx-auto space-y-6">
@@ -103,15 +145,18 @@ export default function ExamCenterPage() {
         <div className="flex items-center justify-between mb-4">
           <h2 className="font-bold text-gray-800">Active Examination Terms & Ledgers</h2>
           <span className="text-xs font-semibold text-indigo-700 bg-indigo-50 border border-indigo-200 px-3 py-1 rounded-full">
-            Academic Year 2026-2027
+            Academic Year {loadingAcademicYear ? "…" : currentAcademicYear?.name ?? "…"}
           </span>
         </div>
+        {activeExamTerms.length === 0 ? (
+          <p className="text-sm text-gray-400 font-medium py-2">No examination terms with recorded marks yet. Enter marks from Marks Entry and they will appear here.</p>
+        ) : (
         <div className="divide-y divide-gray-100">
           {activeExamTerms.map((exam, idx) => (
             <div key={idx} className="py-4 flex flex-wrap items-center justify-between gap-4">
               <div>
                 <h3 className="font-bold text-gray-900 flex items-center gap-2">
-                  {exam.term} <span className="text-xs font-normal text-gray-500">({exam.classGrade} - {exam.section})</span>
+                  {exam.term} <span className="text-xs font-normal text-gray-500">({exam.classGrade} - Section {exam.section})</span>
                 </h3>
                 <p className="text-xs text-gray-400 mt-0.5">{exam.count}</p>
               </div>
@@ -133,6 +178,7 @@ export default function ExamCenterPage() {
             </div>
           ))}
         </div>
+        )}
       </div>
     </div>
   );

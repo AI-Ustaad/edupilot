@@ -677,9 +677,11 @@ describe("Remediation Regression Tests: Symptoms A through J", () => {
         },
       };
 
+      // T7: the rejection message now carries the repair reason
+      // (config_missing — no configuration exists for the foreign tenant).
       await expect(
         service.saveAndPublishConfiguration(wizardInput as any, "foreign_tenant_999", "admin_1", "admin")
-      ).rejects.toThrow("Tenant foreign_tenant_999 does not exist or is invalid. Configuration cannot be published.");
+      ).rejects.toThrow("Tenant foreign_tenant_999 does not exist or is invalid (repair: config_missing). Configuration cannot be published.");
     });
   });
 

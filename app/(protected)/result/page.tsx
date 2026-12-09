@@ -6,9 +6,9 @@ import { GraduationCap, Search, Loader2, AlertCircle, FileText, Award, Users, Pr
 import { useClasses } from "@/hooks/useClasses";
 import { useStudents } from "@/hooks/useStudents";
 import { useSettings } from "@/hooks/useSettings";
-import { useAcademicYears } from "@/hooks/useAdmin";
+import { useCurrentAcademicYear } from "@/hooks/useCurrentAcademicYear";
 import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
-import { calculateGrade, getGradeBadgeClasses } from "@/lib/utils/grading";
+import { calculateGrade, getGradeBadgeClasses, calculateGpaForGrades } from "@/lib/utils/grading";
 import { downloadStudentReportPDF, downloadAllStudentsReportPDF } from "@/lib/utils/reportCardPdf";
 import apiClient from "@/lib/api/client";
 import { safeArray } from "@/lib/api/safeResponse";
@@ -30,14 +30,16 @@ export default function ResultsPage() {
   const reportRef = useRef<HTMLDivElement>(null);
 
   const { data: settings } = useSettings();
-  const { data: academicYears = [] } = useAcademicYears();
-  const activeAcademicYear = useMemo(() => {
-    const current = (academicYears as any[]).find((ay: any) => ay.isCurrent);
-    return current?.name || "2026-2027";
-  }, [academicYears]);
+  // T2: the academic year comes from the tenant's current year (record, else
+  // derived) — never a literal fallback. Until it loads there is no year to
+  // show, so the subtitle omits the session rather than inventing one.
+  const { academicYear: currentAcademicYear } = useCurrentAcademicYear();
+  const activeAcademicYear = currentAcademicYear?.name ?? "";
 
-  const schoolName = settings?.schoolName || (settings as any)?.school?.name || (user as any)?.schoolName || "Government High School Sahiwal";
-  const subtitle = settings?.affiliation || `Punjab Government (PCTB) • Academic Session ${activeAcademicYear}`;
+  // Legacy user records may carry a school name (not on the current UserType).
+  const userWithSchoolName = (user as { schoolName?: string } | null)?.schoolName;
+  const schoolName = settings?.schoolName || settings?.school?.name || userWithSchoolName || "Your School";
+  const subtitle = settings?.affiliation || (activeAcademicYear ? `Punjab Government (PCTB) • Academic Session ${activeAcademicYear}` : "Punjab Government (PCTB)");
 
   const { data: classesData = [] } = useClasses();
   const availableClasses = useMemo(
@@ -66,7 +68,7 @@ export default function ResultsPage() {
     if (!selectedClass || !selectedSection) return [];
     const targetCls = selectedClass.replace(/^Class\s*/i, "").trim().toLowerCase();
     const targetSec = selectedSection.replace(/^Section\s*/i, "").trim().toLowerCase();
-    return (studentsData as any[])
+    return studentsData
       .filter((s: any) => {
         const sCls = String(s.classGrade || s.className || "").replace(/^Class\s*/i, "").trim().toLowerCase();
         const sSec = String(s.section || s.sectionName || "").replace(/^Section\s*/i, "").trim().toLowerCase();
@@ -84,7 +86,7 @@ export default function ResultsPage() {
   // Normalize results with canonical grading scale & full enrolled student roster
   const results = useMemo(() => {
     const marksByStudent = new Map<string, any>();
-    (rawResults as any[]).forEach((row: any) => {
+    rawResults.forEach((row: any) => {
       const marks = (row.marks || []).map((m: any) => {
         const pct = m.percentage ?? (Number(m.totalMarks) > 0 ? (Number(m.marksObtained) / Number(m.totalMarks)) * 100 : 0);
         return {
@@ -99,6 +101,10 @@ export default function ResultsPage() {
         marks,
         percentage: marks.length > 0 ? pct.toFixed(2) : "—",
         grade: marks.length > 0 ? calculateGrade(pct) : "—",
+        // F5: GPA from the same canonical grade-point scale as the
+        // transcript builder — previously the ledger showed percentage +
+        // letter grade only, so no GPA value appeared anywhere here.
+        gpa: marks.length > 0 ? calculateGpaForGrades(marks.map((m: any) => m.grade)) : null,
         hasMarks: marks.length > 0,
       };
       if (row.studentId) marksByStudent.set(String(row.studentId), normalizedRow);
@@ -124,6 +130,7 @@ export default function ResultsPage() {
           totalMax: 0,
           percentage: "—",
           grade: "—",
+          gpa: null,
           hasMarks: false,
         };
       });
@@ -147,6 +154,7 @@ export default function ResultsPage() {
     downloadStudentReportPDF(studentRow, {
       schoolName,
       subtitle,
+      academicYear: activeAcademicYear || undefined,
       term: selectedTerm,
       classGrade: selectedClass,
       section: selectedSection,
@@ -158,6 +166,7 @@ export default function ResultsPage() {
     downloadAllStudentsReportPDF(results, {
       schoolName,
       subtitle,
+      academicYear: activeAcademicYear || undefined,
       term: selectedTerm,
       classGrade: selectedClass,
       section: selectedSection,
@@ -304,6 +313,7 @@ export default function ResultsPage() {
                   <th className="px-6 py-3 font-bold text-gray-600 text-center">Total Marks</th>
                   <th className="px-6 py-3 font-bold text-gray-600 text-center">Percentage</th>
                   <th className="px-6 py-3 font-bold text-gray-600 text-center">Grade</th>
+                  <th className="px-6 py-3 font-bold text-gray-600 text-center">GPA</th>
                   <th className="px-6 py-3 font-bold text-gray-600 text-right">Actions</th>
                 </tr>
               </thead>
@@ -341,6 +351,9 @@ export default function ResultsPage() {
                       <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border ${row.hasMarks ? getGradeBadgeClasses(row.grade) : "bg-gray-100 text-gray-400 border-gray-200"}`}>
                         {row.hasMarks ? row.grade : "—"}
                       </span>
+                    </td>
+                    <td className="px-6 py-4 text-center font-black text-indigo-700">
+                      {row.hasMarks && row.gpa !== null && row.gpa !== undefined ? row.gpa.toFixed(2) : "—"}
                     </td>
                     <td className="px-6 py-4 text-right">
                       <div className="flex items-center justify-end gap-2">
@@ -433,6 +446,12 @@ export default function ResultsPage() {
                     <p className="text-[11px] text-gray-400 uppercase font-bold">Result Status</p>
                     <p className="text-base font-bold text-emerald-600 mt-0.5">
                       {Number(activeReport.percentage) >= 50 ? "PASS" : "FAIL"}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] text-gray-400 uppercase font-bold">GPA (4.0 scale)</p>
+                    <p className="text-base font-bold text-indigo-600 mt-0.5">
+                      {activeReport.gpa !== null && activeReport.gpa !== undefined ? activeReport.gpa.toFixed(2) : "—"}
                     </p>
                   </div>
                 </div>

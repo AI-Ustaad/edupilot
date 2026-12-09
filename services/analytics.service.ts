@@ -5,6 +5,7 @@ import { FeesService } from "@/services/fees.service";
 import { TenantRepository } from "@/repositories/tenant.repository";
 import { DashboardService } from "@/services/dashboard.service";
 import { computeDailyCollected, computeFeeSummary, filterFeesByMonth, listFeeMonths, resolveAnalyticsFeeMonth } from "@/lib/aggregations/shared-metrics";
+import { resolveSchoolDisplay } from "@/lib/tenant/tenant-display";
 import type { IAnalyticsService, TenantAnalytics } from "@/interfaces/IAnalyticsService";
 
 export class AnalyticsService implements IAnalyticsService {
@@ -41,12 +42,22 @@ export class AnalyticsService implements IAnalyticsService {
     const dashboardService = new DashboardService();
     const dashData = await dashboardService.getDashboardData(tenantId).catch(() => null);
 
-    const students = Number(dashData?.students ?? (await this.studentRepo.count(tenantId).catch(() => 50)) ?? 50);
-    const staff = Number(dashData?.staff ?? (await this.staffRepo.count(tenantId).catch(() => 10)) ?? 10);
+    // F4: no invented fallback. The old `catch(() => 50)` / `?? 50` and
+    // `catch(() => 10)` / `?? 10` fabricated the exact figures the 9 Dec
+    // 2026 verification saw (50 students / 10 staff) whenever the
+    // dashboard fetch yielded no count and the count query failed — and
+    // the Analytics page had the same `?? 50` / `?? 10`. A count that
+    // cannot be computed is honestly 0, the same as the Dashboard's own
+    // error path (which returns all-zero figures). The staff fallback
+    // uses the same rule as the Dashboard (countActive), so the two
+    // surfaces can never disagree even on this path.
+    const students = Number(dashData?.students ?? (await this.studentRepo.count(tenantId).catch(() => 0)) ?? 0);
+    const staff = Number(dashData?.staff ?? (await this.staffRepo.countActive(tenantId).catch(() => 0)) ?? 0);
     const activeUsers = students + staff;
 
-    const tenant = await this.tenantRepo.findById(tenantId, tenantId).catch(() => null);
-    const name = tenant?.name || "Government High School Sahiwal";
+    // T6: the displayed school name comes from the tenant's own stored
+    // data (tenant doc, then published configuration), never a literal.
+    const { name } = await resolveSchoolDisplay(tenantId);
 
     // B28 — the trend must show what was actually collected ON each date,
     // never the running total. The old code repeated the current total

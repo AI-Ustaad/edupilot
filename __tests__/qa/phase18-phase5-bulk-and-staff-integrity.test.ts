@@ -120,6 +120,9 @@ describe("Phase 18 — Phase 5: Bulk Import Engine, Staff Data Integrity & Billi
     it("should enforce subscription limits when adding staff", async () => {
       const mockRepo = {
         count: jest.fn().mockResolvedValue(10),
+        // F4: StaffService.count() reads the non-deleted total via
+        // countActive; the limit check itself is unchanged.
+        countActive: jest.fn().mockResolvedValue(10),
       } as any;
 
       const service = new StaffService(mockRepo);

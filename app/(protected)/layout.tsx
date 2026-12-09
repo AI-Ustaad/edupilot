@@ -16,8 +16,7 @@ import { logger } from "@/lib/logger/logger";
 import NotificationsDropdown from "@/components/NotificationsDropdown";
 import { useRealtimeNotifications } from "@/hooks/useRealtimeNotifications";
 import { useRealtimeDashboard } from "@/hooks/useRealtimeDashboard";
-import { getFilteredMenu } from "@/lib/config/menu.config"; 
-import { ROLE_PERMISSIONS } from "@/lib/auth/roles"; 
+import { resolveMenuForUser } from "@/lib/config/menu.config"; 
 import apiClient from "@/lib/api/client";
 import { safeObject } from "@/lib/api/safeResponse";
 
@@ -32,10 +31,20 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
   const [featureFlags, setFeatureFlags] = useState<Record<string, boolean>>({});
+  // F3: the menu must not render until the feature flags have resolved.
+  // Previously flags started as {} and a failed/slow fetch silently left
+  // them there, so flag-gated items showed in one session and hid in
+  // another for the same user. "loading" -> spinner, "error" -> error
+  // panel with retry, never a guessed menu.
+  const [flagsState, setFlagsState] = useState<"loading" | "ready" | "error">("loading");
+  const [flagsRetry, setFlagsRetry] = useState(0);
   const [isLoaded, setIsLoaded] = useState(false);
 
   const { user, loading: authLoading } = useAuth();
-  const role = user?.role || "teacher";
+  // F3: no silent role fallback. An absent/unknown role used to default
+  // to "teacher" here (restricted menu) while MenuService defaulted the
+  // same identity to "superAdmin" (full menu). resolveMenuForUser refuses
+  // to render a menu for an unresolved role instead.
 
   // 🚀 Real-time Listeners (Live Notifications & Dashboard)
   useRealtimeNotifications();
@@ -52,22 +61,51 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
 
   // Fetch feature flags using Axios (Enterprise Pattern)
   useEffect(() => {
-    if (!user?.tenantId) return;
-    
+    // No tenant -> no tenant flags exist; resolve immediately so the menu
+    // is not blocked on a fetch that can never run.
+    if (!user?.tenantId) {
+      setFeatureFlags({});
+      setFlagsState("ready");
+      return;
+    }
+
+    let cancelled = false;
+    setFlagsState("loading");
     // 🚀 FIX: Removed /api/v1 because apiClient already has it as baseURL
     apiClient.get("/admin/feature-flags")
       .then(res => {
+        if (cancelled) return;
         const data = safeObject(res);
         if (data && Object.keys(data).length > 0) setFeatureFlags(data);
+        setFlagsState("ready");
       })
-      .catch(console.error);
-  }, [user?.tenantId]);
+      .catch((err) => {
+        if (cancelled) return;
+        // 403 is a stable authorization outcome, not a transient failure:
+        // this role may not view flag settings, so no admin-disabled flags
+        // apply to its menu (deterministic per role). Any other failure
+        // (network / 5xx / timeout) leaves the flags unknown, so the menu
+        // must not render from a guessed {} — show the error state instead.
+        if (err?.response?.status === 403) {
+          setFeatureFlags({});
+          setFlagsState("ready");
+        } else {
+          console.error(err);
+          setFlagsState("error");
+        }
+      });
+    return () => { cancelled = true; };
+  }, [user?.tenantId, flagsRetry]);
 
-  // Get user permissions
-  const userPermissions = ROLE_PERMISSIONS[role as keyof typeof ROLE_PERMISSIONS] || [];
-  
-  // 🚀 Menu groups list
-  const visibleGroups = getFilteredMenu(role, userPermissions as string[], featureFlags);
+  // Single menu-resolution entry point (shared with SidebarLayout and
+  // MenuService): deterministic for a given user/role/tenant. While the
+  // role or the flags are unresolved this yields no menu at all.
+  const menuResolution = resolveMenuForUser({
+    role: user?.role ?? null,
+    featureFlags,
+    featureFlagsLoaded: flagsState === "ready",
+  });
+  const visibleGroups = menuResolution.status === "ready" ? menuResolution.groups : [];
 
   // Sync open groups on initial mount & route navigation so active group is ALWAYS open
   useEffect(() => {
@@ -105,6 +143,71 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
         <div className="flex flex-col items-center gap-4">
           <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-600" />
           <p className="text-gray-600 font-medium">Authenticating User...</p>
+        </div>
+      </div>
+    );
+  }
+
+  // F3: never render a guessed menu. An identity that failed to load, a
+  // role that cannot be resolved, or feature flags that failed to load
+  // all render an explicit state instead of a wrong (e.g. teacher) menu.
+  if (!user) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-slate-50">
+        <div className="flex flex-col items-center gap-4 px-6 text-center">
+          <p className="text-gray-900 font-bold">We couldn&apos;t load your account.</p>
+          <p className="text-gray-600 text-sm">Please sign in again to continue.</p>
+          <button
+            onClick={() => router.push("/login")}
+            className="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-bold"
+          >
+            Sign in again
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (menuResolution.status === "unresolved" && menuResolution.reason === "role") {
+    return (
+      <div className="flex h-screen items-center justify-center bg-slate-50">
+        <div className="flex flex-col items-center gap-4 px-6 text-center">
+          <p className="text-gray-900 font-bold">We couldn&apos;t resolve your role.</p>
+          <p className="text-gray-600 text-sm">No navigation is shown until your account role is known.</p>
+          <button
+            onClick={() => router.push("/login")}
+            className="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-bold"
+          >
+            Sign in again
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (flagsState === "error") {
+    return (
+      <div className="flex h-screen items-center justify-center bg-slate-50">
+        <div className="flex flex-col items-center gap-4 px-6 text-center">
+          <p className="text-gray-900 font-bold">Navigation settings couldn&apos;t be loaded.</p>
+          <p className="text-gray-600 text-sm">The menu is hidden rather than shown incomplete.</p>
+          <button
+            onClick={() => setFlagsRetry((r) => r + 1)}
+            className="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-bold"
+          >
+            Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (flagsState === "loading") {
+    return (
+      <div className="flex h-screen items-center justify-center bg-slate-50">
+        <div className="flex flex-col items-center gap-4">
+          <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-600" />
+          <p className="text-gray-600 font-medium">Loading navigation...</p>
         </div>
       </div>
     );

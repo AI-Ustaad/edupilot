@@ -8,6 +8,7 @@ export interface IAcademicYearRepository {
   exists(...args: any[]): Promise<any>;
   findAll(...args: any[]): Promise<any>;
   findAllByTenant(...args: any[]): Promise<any>;
+  findCurrent(...args: any[]): Promise<any>;
   findById(...args: any[]): Promise<any>;
   paginate(...args: any[]): Promise<any>;
   setCurrent(...args: any[]): Promise<any>;

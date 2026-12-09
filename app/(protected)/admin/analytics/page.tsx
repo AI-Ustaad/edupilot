@@ -21,8 +21,11 @@ export default function AdminAnalyticsPage() {
 
   if (isLoading) return <div className="flex h-96 items-center justify-center"><Loader2 className="animate-spin text-blue-600" size={32} /></div>;
 
-  const totalStudents = analyticsData.totalStudents ?? analyticsData.students ?? 50;
-  const totalStaff = analyticsData.totalStaff ?? analyticsData.staff ?? 10;
+  // F4: no invented fallback — the old `?? 50` / `?? 10` showed 50
+  // students / 10 staff whenever the analytics fetch failed and the
+  // payload came back empty. A missing figure is honestly 0.
+  const totalStudents = analyticsData.totalStudents ?? analyticsData.students ?? 0;
+  const totalStaff = analyticsData.totalStaff ?? analyticsData.staff ?? 0;
   const activeUsers = analyticsData.activeUsers ?? (totalStudents + totalStaff);
   // B28 follow-up — labelled, month-scoped fee figures. No fabricated
   // fallbacks: with no fee data the figures are honestly 0. The old

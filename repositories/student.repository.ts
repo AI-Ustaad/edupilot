@@ -32,6 +32,19 @@ export class StudentRepository extends BaseRepository<StudentDocument> implement
     }
   }
 
+  /**
+   * T11: raw student documents for one tenant (tenantId-only query, no
+   * schoolId merge — exactly what FeesService.reconcileTenantFees used
+   * to read via adminDb). Returned docs carry their Firestore id.
+   */
+  async listRawByTenant(tenantId: string): Promise<(StudentDocument & { id: string })[]> {
+    const snapshot = await this.db
+      .collection(this.collectionName)
+      .where("tenantId", "==", tenantId)
+      .get();
+    return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as StudentDocument & { id: string }));
+  }
+
   async findByRollNumber(
     rollNumber: string,
     tenantId: string,
@@ -84,6 +97,16 @@ export class StudentRepository extends BaseRepository<StudentDocument> implement
         section,
       });
     }
+  }
+
+  // T11: count of non-deleted students for the tenant, using the same
+  // tenantId-only query the subscriptions route previously ran inline.
+  async countNonDeleted(tenantId: string): Promise<number> {
+    const snapshot = await this.db
+      .collection(this.collectionName)
+      .where("tenantId", "==", tenantId)
+      .get();
+    return snapshot.docs.filter((doc) => !doc.data()?.deleted).length;
   }
 
   // B23: every roll number in use for the tenant, so the service can
@@ -439,8 +462,8 @@ export class StudentRepository extends BaseRepository<StudentDocument> implement
       const orderBy = filter.orderBy || "rollNumber";
       const dir = filter.direction === "desc" ? -1 : 1;
       filtered.sort((a, b) => {
-        const aVal = (a as any)[orderBy];
-        const bVal = (b as any)[orderBy];
+        const aVal = (a as unknown as Record<string, unknown>)[orderBy];
+        const bVal = (b as unknown as Record<string, unknown>)[orderBy];
         if (aVal == null && bVal == null) return 0;
         if (aVal == null) return 1;
         if (bVal == null) return -1;
@@ -620,9 +643,20 @@ export class StudentRepository extends BaseRepository<StudentDocument> implement
         });
       }
 
-      // Promotion entries
-      if (Array.isArray((student as any).promotionHistory)) {
-        for (const promo of (student as any).promotionHistory) {
+      // Promotion entries (legacy field: older student docs may carry it).
+      const studentWithHistory = student as StudentDocument & {
+        promotionHistory?: Array<{
+          promotedAt?: unknown;
+          fromClass?: string;
+          fromSection?: string;
+          toClass?: string;
+          toSection?: string;
+          academicYear?: string;
+        }>;
+        promotedAt?: unknown;
+      };
+      if (Array.isArray(studentWithHistory.promotionHistory)) {
+        for (const promo of studentWithHistory.promotionHistory) {
           if (!promo) continue;
           const promoDate = this.toIsoDate(promo.promotedAt);
           if (promoDate) {
@@ -638,7 +672,7 @@ export class StudentRepository extends BaseRepository<StudentDocument> implement
       }
 
       // Graduation entry
-      const promoted = this.toIsoDate((student as any).promotedAt);
+      const promoted = this.toIsoDate(studentWithHistory.promotedAt);
       if (student.status === "graduated" && promoted) {
         entries.push({
           date: promoted,

@@ -11,7 +11,8 @@ import { useGeneralSettings } from "@/hooks/useGeneralSettings";
 import { countryDisplayName } from "@/lib/utils/country";
 import { useConfigurationDashboard } from "@/hooks/useConfigurationDashboard";
 import { useClasses } from "@/hooks/useClasses";
-import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
+import type { SchoolConfigurationViewModel } from "@/types/viewmodels/school-configuration.viewmodel";
+import { formatClassLabel, normalizeSectionName } from "@/lib/utils/formatClassLabel";
 import { PageHeader } from "./components/PageHeader";
 import { SchoolProfileCard } from "./components/SchoolProfileCard";
 import { AcademicStructureCard } from "./components/AcademicStructureCard";
@@ -92,23 +93,27 @@ function SchoolConfigurationContent() {
   // Reconcile with canonical classes from /classes and dashboardData
   const resolvedConfig = useMemo(() => {
     const schoolInfo = dashboardData?.schoolInfo || {};
-    const base = config || ({} as any);
+    const base = config || ({} as SchoolConfigurationViewModel);
     
-    const name = (base.schoolName && base.schoolName !== "N/A" && base.schoolName !== "Unknown School" && !base.schoolName.includes("EduPilot QA") && !base.schoolName.includes("Test Secondary School"))
+    // T6: show the tenant's own configured identity, or neutral
+    // placeholders when nothing is configured — never a real school's
+    // name, type or board as a fallback.
+    const name = (base.schoolName && base.schoolName !== "N/A" && base.schoolName !== "Unknown School")
       ? base.schoolName
-      : (schoolInfo.name && !schoolInfo.name.includes("EduPilot QA") && !schoolInfo.name.includes("Test Secondary School") ? schoolInfo.name : "Government High School Sahiwal");
-      
-    const type = (base.schoolType && base.schoolType !== "N/A" && base.schoolType !== "Private")
-      ? base.schoolType
-      : (schoolInfo.type && schoolInfo.type !== "Private" ? schoolInfo.type : "Government");
+      : (schoolInfo.name && schoolInfo.name !== "N/A" && schoolInfo.name !== "Unknown School" ? schoolInfo.name : "Your School");
 
-    const board = (base.boardName && base.boardName !== "N/A" && !base.boardName.includes("Private School"))
+    const type = (base.schoolType && base.schoolType !== "N/A")
+      ? base.schoolType
+      : (schoolInfo.type && schoolInfo.type !== "N/A" ? schoolInfo.type : "");
+
+    const board = (base.boardName && base.boardName !== "N/A")
       ? base.boardName
-      : (schoolInfo.boardName && !schoolInfo.boardName.includes("Private School") ? schoolInfo.boardName : "Punjab Government (PCTB)");
+      : (schoolInfo.boardName && schoolInfo.boardName !== "N/A" ? schoolInfo.boardName : "");
 
     // Canonical classes and sections (single source of truth with /classes)
+    // T8: any real section list wins, however many sections the tenant has.
     let classes = base.classes && base.classes.length >= 10 ? base.classes : [];
-    let sectionNames = base.sectionNames && base.sectionNames.length >= 3 ? base.sectionNames : [];
+    let sectionNames = base.sectionNames && base.sectionNames.length > 0 ? base.sectionNames : [];
 
     if (classesData && classesData.length > 0) {
       const uniqueCls = new Map<string, any>();
@@ -116,7 +121,7 @@ function SchoolConfigurationContent() {
 
       for (const item of classesData) {
         const grade = formatClassLabel(item.classGrade || item.name);
-        const sec = cleanSectionName(item.sectionName || item.section || "A");
+        const sec = normalizeSectionName(item.sectionName || item.section);
         if (grade && !uniqueCls.has(grade)) {
           const numMatch = grade.match(/\d+/);
           const num = numMatch ? parseInt(numMatch[0], 10) : 1;
@@ -136,7 +141,8 @@ function SchoolConfigurationContent() {
           return numA - numB;
         });
       }
-      if (uniqueSec.size >= 3) {
+      // T8: any real sections win, however many the tenant has.
+      if (uniqueSec.size > 0) {
         sectionNames = Array.from(uniqueSec).sort();
       }
     }
@@ -149,8 +155,9 @@ function SchoolConfigurationContent() {
       }));
     }
 
-    if (!sectionNames || sectionNames.length < 3) {
-      sectionNames = ["A", "B", "C"];
+    // T8: neutral default only when the tenant has no section data at all.
+    if (!sectionNames || sectionNames.length === 0) {
+      sectionNames = ["A"];
     }
 
     const latestHistory = history[0];
@@ -168,13 +175,13 @@ function SchoolConfigurationContent() {
       boardName: board,
       // B24: show the editable Country + Established Year from General Settings.
       country: countryDisplayName(
-        dashboardData?.schoolInfo?.country || (generalSettings as any)?.country
+        dashboardData?.schoolInfo?.country || generalSettings?.country
       ),
-      establishedYear: (generalSettings as any)?.establishedYear,
+      establishedYear: generalSettings?.establishedYear,
       classes,
       sectionNames,
       subjectCount: base.subjectCount || dashboardData?.configuredSubjects || 8,
-      state: "Published",
+      state: "Published" as const,
       stateLabel: "Published",
       versionLabel: activeVersionLabel,
       completionLabel: activeCompletionLabel,

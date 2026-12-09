@@ -175,7 +175,11 @@ describe("Phase 18 — Six Live Defects & Full Compliance Suite", () => {
       expect(history[4].reason).toBe("Initial School Setup");
     });
 
-    it("should reconcile classes to canonical 10 classes (Class 1–10) and 3 sections (A, B, C)", async () => {
+    // T8 (2026-12-09): rewritten — the old version asserted the fabricated
+    // ["A","B","C"] default. With no stored section data (mock Firestore is
+    // empty) the neutral default is ["A"] only; real sections come from
+    // tenant data (sections collection / published config).
+    it("should reconcile classes to canonical 10 classes (Class 1–10) with the neutral default section A when no section data exists", async () => {
       const configService = new ConfigurationService();
       const vm = await configService.getConfigurationViewModel(TENANT_ID);
 
@@ -183,8 +187,8 @@ describe("Phase 18 — Six Live Defects & Full Compliance Suite", () => {
       expect(vm!.classes.length).toBe(10);
       expect(vm!.classes[0].name).toBe("Class 1");
       expect(vm!.classes[9].name).toBe("Class 10");
-      expect(vm!.sectionNames).toEqual(["A", "B", "C"]);
-      expect(vm!.sectionCount).toBe(3);
+      expect(vm!.sectionNames).toEqual(["A"]);
+      expect(vm!.sectionCount).toBe(1);
     });
 
     it("should bind active version to Version 5 and completionLabel to November 15, 2026 without stray August 24", async () => {
@@ -417,23 +421,47 @@ describe("Phase 18 — Six Live Defects & Full Compliance Suite", () => {
       expect(totalSections).toBe(30);
     });
 
-    it("Defect 3: AcademicYearService should auto-reconcile canonical active year 2026-2027 with 2026-04-01 to 2027-03-31", async () => {
+    // T2 (2026-12-09): rewritten — the old version asserted findAll()
+    // auto-injected a canonical 2026-2027 current record into an empty store.
+    // findAll() is now a pure read (empty store → []), and the current year
+    // for a tenant with no records is derived by getCurrentAcademicYear()
+    // without writing anything.
+    it("Defect 3: AcademicYearService returns [] for an empty store and derives the current year without writing", async () => {
       const { AcademicYearService } = await import("@/services/academic-year.service");
       const mockRepo: any = {
         findAllByTenant: async () => [],
+        findCurrent: async () => null,
+        createIfAbsentByName: jest.fn(),
+        create: jest.fn(),
       };
       const service = new AcademicYearService(mockRepo);
 
       const years = await service.findAll(TENANT_ID);
 
-      expect(years).toHaveLength(1);
-      expect(years[0].name).toBe("2026-2027");
-      expect(years[0].isCurrent).toBe(true);
-      expect(years[0].startDate).toBe("2026-04-01");
-      expect(years[0].endDate).toBe("2027-03-31");
+      expect(years).toHaveLength(0);
+      expect(mockRepo.createIfAbsentByName).not.toHaveBeenCalled();
+      expect(mockRepo.create).not.toHaveBeenCalled();
+
+      jest.useFakeTimers().setSystemTime(new Date(2026, 11, 9));
+      try {
+        const current = await service.getCurrentAcademicYear(TENANT_ID);
+        expect(current.name).toBe("2026-2027");
+        expect(current.source).toBe("derived");
+        expect(current.id).toBeNull();
+        expect(current.startDate).toBe("2026-04-01");
+        expect(current.endDate).toBe("2027-03-31");
+      } finally {
+        jest.useRealTimers();
+      }
+      expect(mockRepo.createIfAbsentByName).not.toHaveBeenCalled();
+      expect(mockRepo.create).not.toHaveBeenCalled();
     });
 
-    it("Defect 3: AcademicYearService ensures 2026-2027 is current even when 2025-2026 is in database", async () => {
+    // T2 (2026-12-09): rewritten — the old version asserted findAll() forced
+    // 2026-2027 current even when only 2025-2026 was stored. findAll() now
+    // returns the stored record unchanged; getCurrentAcademicYear() reports
+    // the stored current record for that tenant.
+    it("Defect 3: AcademicYearService returns the stored current year as-is when only 2025-2026 is in database", async () => {
       const { AcademicYearService } = await import("@/services/academic-year.service");
       const mockRepo: any = {
         findAllByTenant: async () => [
@@ -446,19 +474,32 @@ describe("Phase 18 — Six Live Defects & Full Compliance Suite", () => {
             tenantId: TENANT_ID,
           },
         ],
+        findCurrent: async () => ({
+          id: "ay_2025_2026",
+          name: "2025-2026",
+          startDate: "2025-04-01",
+          endDate: "2026-03-31",
+          isCurrent: true,
+          tenantId: TENANT_ID,
+        }),
+        createIfAbsentByName: jest.fn(),
+        create: jest.fn(),
       };
       const service = new AcademicYearService(mockRepo);
 
       const years = await service.findAll(TENANT_ID);
 
-      expect(years).toHaveLength(2);
+      expect(years).toHaveLength(1);
       const currentYear = years.find((y) => y.isCurrent);
-      expect(currentYear?.name).toBe("2026-2027");
-      expect(currentYear?.startDate).toBe("2026-04-01");
-      expect(currentYear?.endDate).toBe("2027-03-31");
+      expect(currentYear?.name).toBe("2025-2026");
+      expect(currentYear?.startDate).toBe("2025-04-01");
+      expect(currentYear?.endDate).toBe("2026-03-31");
 
-      const otherYear = years.find((y) => y.name === "2025-2026");
-      expect(otherYear?.isCurrent).toBe(false);
+      const resolved = await service.getCurrentAcademicYear(TENANT_ID);
+      expect(resolved.name).toBe("2025-2026");
+      expect(resolved.source).toBe("record");
+      expect(mockRepo.createIfAbsentByName).not.toHaveBeenCalled();
+      expect(mockRepo.create).not.toHaveBeenCalled();
     });
 
     it("Phase 2 Hotfix: Promote classes dropdown must strictly exclude Class 11 and Class 12", () => {
@@ -531,9 +572,17 @@ describe("Phase 18 — Six Live Defects & Full Compliance Suite", () => {
   // Phase 3: Exams Ledger & Marks Entry Silo Unification
   // =========================================================================
   describe("Phase 3: Exams Ledger & Marks Entry Silo Unification", () => {
+    // T1 (2026-12-09): rewritten — the old version asserted listMarks()
+    // SEEDED 90/85/88 marks from an empty store. Reads are now pure reads,
+    // so the same three marks are supplied here as stored fixtures and the
+    // test asserts they are returned unchanged with no writes.
     it("Defect 1 & 2: MarksService.listMarks resolves saved marks for Class 10 Section A matching getAggregatedResults", async () => {
       const { MarksService } = await import("@/services/marks.service");
-      const mockMarks: any[] = [];
+      const mockMarks: any[] = [
+        { id: "st_103_FinalExams_Mathematics", studentId: "st_103", studentName: "Imran Haider", rollNumber: 103, classGrade: "Class 10", section: "A", term: "Final Exams", subject: "Mathematics", marksObtained: 90, totalMarks: 100, percentage: 90, grade: "A+", createdBy: "teacher-1", updatedBy: "teacher-1" },
+        { id: "st_103_FinalExams_English", studentId: "st_103", studentName: "Imran Haider", rollNumber: 103, classGrade: "Class 10", section: "A", term: "Final Exams", subject: "English", marksObtained: 85, totalMarks: 100, percentage: 85, grade: "A", createdBy: "teacher-1", updatedBy: "teacher-1" },
+        { id: "st_103_FinalExams_GeneralScience", studentId: "st_103", studentName: "Imran Haider", rollNumber: 103, classGrade: "Class 10", section: "A", term: "Final Exams", subject: "General Science", marksObtained: 88, totalMarks: 100, percentage: 88, grade: "A", createdBy: "teacher-1", updatedBy: "teacher-1" },
+      ];
       const mockStudent = {
         id: "st_103",
         fullName: "Imran Haider",
@@ -559,9 +608,7 @@ describe("Phase 18 — Six Live Defects & Full Compliance Suite", () => {
           }
           return res;
         }),
-        upsert: jest.fn().mockImplementation(async (id: string, data: any) => {
-          mockMarks.push({ id, ...data });
-        }),
+        upsert: jest.fn().mockResolvedValue(undefined),
       };
 
       const mockStudentRepo: any = {
@@ -588,6 +635,9 @@ describe("Phase 18 — Six Live Defects & Full Compliance Suite", () => {
       expect(mathMark?.totalMarks).toBe(100);
       expect(engMark?.marksObtained).toBe(85);
       expect(sciMark?.marksObtained).toBe(88);
+      // Pure read: no seeding writes, no student scan for seeding.
+      expect(mockMarksRepo.upsert).not.toHaveBeenCalled();
+      expect(mockStudentRepo.findAll).not.toHaveBeenCalled();
 
       // 2. Query via getAggregatedResults (used by /result)
       const aggregatedResults = await service.getAggregatedResults(TENANT_ID, "Class 10", "A", "Final Exams");
@@ -597,6 +647,7 @@ describe("Phase 18 — Six Live Defects & Full Compliance Suite", () => {
       expect(aggregatedResults[0].totalMax).toBe(300);
       expect(aggregatedResults[0].percentage).toBe("87.67");
       expect(aggregatedResults[0].grade).toBe("A");
+      expect(mockMarksRepo.upsert).not.toHaveBeenCalled();
     });
 
     it("Defect 1: CANONICAL_SUBJECTS contains exactly 11 canonical subjects", () => {
@@ -811,10 +862,23 @@ describe("Phase 18 — Six Live Defects & Full Compliance Suite", () => {
       expect(saved.grade).toBe("C");
     });
 
+    // T1 (2026-12-09): rewritten — the old version asserted listMarks()
+    // SEEDED a 1st Term Pakistan Studies 65 mark and Final Exams 90/85/88
+    // marks from an empty store, and that 2nd Term always returns []. Reads
+    // are now pure reads, so all marks below are stored fixtures supplied
+    // by the test; term isolation means each query returns exactly the
+    // stored marks for that term (including a real 2nd Term mark, which the
+    // old post-filter used to hide).
     it("Defect 2: MarksService.listMarks strictly isolates 1st Term and does NOT seed Final Exams marks into 1st Term", async () => {
       const { MarksService } = await import("@/services/marks.service");
 
-      const inMemoryMarks: any[] = [];
+      const inMemoryMarks: any[] = [
+        { id: "st_103_1stTerm_PakistanStudies", studentId: "st_103", studentName: "Imran Haider", rollNumber: 103, classGrade: "Class 10", section: "A", term: "1st Term", subject: "Pakistan Studies", marksObtained: 65, totalMarks: 100, createdBy: "teacher-1", updatedBy: "teacher-1" },
+        { id: "st_103_FinalExams_Mathematics", studentId: "st_103", studentName: "Imran Haider", rollNumber: 103, classGrade: "Class 10", section: "A", term: "Final Exams", subject: "Mathematics", marksObtained: 90, totalMarks: 100, createdBy: "teacher-1", updatedBy: "teacher-1" },
+        { id: "st_103_FinalExams_English", studentId: "st_103", studentName: "Imran Haider", rollNumber: 103, classGrade: "Class 10", section: "A", term: "Final Exams", subject: "English", marksObtained: 85, totalMarks: 100, createdBy: "teacher-1", updatedBy: "teacher-1" },
+        { id: "st_103_FinalExams_GeneralScience", studentId: "st_103", studentName: "Imran Haider", rollNumber: 103, classGrade: "Class 10", section: "A", term: "Final Exams", subject: "General Science", marksObtained: 88, totalMarks: 100, createdBy: "teacher-1", updatedBy: "teacher-1" },
+        { id: "st_103_2ndTerm_Urdu", studentId: "st_103", studentName: "Imran Haider", rollNumber: 103, classGrade: "Class 10", section: "A", term: "2nd Term", subject: "Urdu", marksObtained: 70, totalMarks: 100, createdBy: "teacher-1", updatedBy: "teacher-1" },
+      ];
       const mockMarksRepo: any = {
         findWithFilters: jest.fn().mockImplementation(async (tenantId: string, filters: any) => {
           let res = [...inMemoryMarks];
@@ -823,9 +887,7 @@ describe("Phase 18 — Six Live Defects & Full Compliance Suite", () => {
           if (filters?.term) res = res.filter(m => m.term === filters.term);
           return res;
         }),
-        upsert: jest.fn().mockImplementation(async (id: string, data: any) => {
-          inMemoryMarks.push({ id, ...data });
-        }),
+        upsert: jest.fn().mockResolvedValue(undefined),
         delete: jest.fn(),
       };
       const mockStudentRepo: any = {
@@ -836,7 +898,7 @@ describe("Phase 18 — Six Live Defects & Full Compliance Suite", () => {
 
       const service = new MarksService(mockMarksRepo, mockStudentRepo);
 
-      // Querying 1st Term should return Pakistan Studies 65/100 and NOT seed Final Exams marks
+      // Querying 1st Term returns the stored Pakistan Studies mark and NOT Final Exams marks
       const firstTermMarks = await service.listMarks(TENANT_ID, {
         classGrade: "Class 10",
         section: "A",
@@ -848,7 +910,7 @@ describe("Phase 18 — Six Live Defects & Full Compliance Suite", () => {
       expect(firstTermMarks.find(m => m.subject === "Mathematics")).toBeUndefined();
       expect(firstTermMarks.find(m => m.subject === "English")).toBeUndefined();
 
-      // Querying Final Exams DOES seed default marks if empty
+      // Querying Final Exams returns the stored Final Exams marks
       const finalMarks = await service.listMarks(TENANT_ID, {
         classGrade: "Class 10",
         section: "A",
@@ -857,13 +919,19 @@ describe("Phase 18 — Six Live Defects & Full Compliance Suite", () => {
       expect(finalMarks).toHaveLength(3);
       expect(finalMarks.map(m => m.subject)).toEqual(expect.arrayContaining(["Mathematics", "English", "General Science"]));
 
-      // Querying 2nd Term should return empty array []
+      // Querying 2nd Term returns the stored 2nd Term mark (no longer hidden)
       const secondTermMarks = await service.listMarks(TENANT_ID, {
         classGrade: "Class 10",
         section: "A",
         term: "2nd Term",
       });
-      expect(secondTermMarks).toHaveLength(0);
+      expect(secondTermMarks).toHaveLength(1);
+      expect(secondTermMarks[0].subject).toBe("Urdu");
+      expect(secondTermMarks[0].marksObtained).toBe(70);
+
+      // Pure read: no writes of any kind.
+      expect(mockMarksRepo.upsert).not.toHaveBeenCalled();
+      expect(mockStudentRepo.findAll).not.toHaveBeenCalled();
     });
 
     it("Defect 2: normalizeTerm standardizes terms and defaults legacy untagged to Final Exams", async () => {

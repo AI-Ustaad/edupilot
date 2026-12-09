@@ -1,3 +1,1 @@
-{
-  "extends": "next/core-web-vitals"
-}
+{"extends":"next/core-web-vitals","overrides":[{"files":["**/*.test.ts","**/*.test.tsx","__tests__/**/*"],"rules":{"@typescript-eslint/no-explicit-any":"off"}}],"plugins":["@typescript-eslint"],"rules":{"@typescript-eslint/no-explicit-any":"warn"}}

@@ -3,7 +3,7 @@ import { mapToMasterConfiguration, mapToDbDocument } from "@/lib/mappers/configu
 import { CONFIGURATION_DOC_ID, TenantMetadata } from "@/lib/configuration/constants";
 import { logger } from "@/lib/logger/logger";
 import type { MasterSchoolConfiguration } from "@/types/configuration";
-import type { IConfigurationRepository } from "@/interfaces/IConfigurationRepository";
+import type { IConfigurationRepository, ConfigurationHistoryEntryInput } from "@/interfaces/IConfigurationRepository";
 
 export class ConfigurationRepository implements IConfigurationRepository {
   private getSettingsCollection(tenantId: string) {
@@ -249,6 +249,35 @@ export class ConfigurationRepository implements IConfigurationRepository {
         metadata: { tenantId, error: error instanceof Error ? error.message : String(error) },
       });
     }
+  }
+
+  /**
+   * T11: batch-write canonical history entries (the auto-backfill in
+   * ConfigurationService.getConfigurationHistoryViewModel used to
+   * build a Firestore batch via adminDb). Same document shape, one
+   * commit. A commit failure propagates; the service treats it as
+   * non-fatal.
+   */
+  async addHistoryEntries(tenantId: string, entries: ConfigurationHistoryEntryInput[]): Promise<void> {
+    if (entries.length === 0) return;
+    const batch = adminDb.batch();
+    const histRef = this.getHistoryCollection(tenantId);
+    for (const item of entries) {
+      batch.set(histRef.doc(item.id), {
+        id: item.id,
+        versionNumber: item.versionNumber,
+        version: {
+          number: item.versionNumber,
+          createdAt: item.createdAt,
+          reason: item.reason,
+          createdBy: item.createdBy,
+        },
+        reason: item.reason,
+        createdBy: item.createdBy,
+        createdAt: item.createdAt,
+      }, { merge: true });
+    }
+    await batch.commit();
   }
 }
 

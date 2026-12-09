@@ -11,8 +11,10 @@ import { useClasses } from "@/hooks/useClasses";
 import { useStudents } from "@/hooks/useStudents";
 import { useSettings } from "@/hooks/useSettings";
 import { useMarks, useSaveMarks, useDeleteMark } from "@/hooks/useExams";
+import { useCurrentAcademicYear } from "@/hooks/useCurrentAcademicYear";
 import { useToast } from "@/components/ToastProvider";
 import { calculateGrade } from "@/lib/utils/grading";
+import { findStoredMark, storedMarkValue } from "@/lib/marks/entry-values";
 import { formatClassLabel, cleanSectionName, extractUniqueClasses, CANONICAL_SUBJECTS, canonicalizeSubject, deduplicateSubjects, normalizeTerm } from "@/lib/utils/formatClassLabel";
 
 const EXAM_TERMS = ["Final Exams", "1st Term", "2nd Term", "Monthly Test", "Mock Exams", "SBA"];
@@ -47,6 +49,8 @@ function ExamsAndMarksContent() {
   const { data: rawStudents = [], isLoading: ls } = useStudents();
   const { data: rawSections = [], isLoading: lsec } = useClasses();
   const { data: settings } = useSettings();
+  // T2: display + save payloads use the tenant's current academic year.
+  const { academicYear: currentAcademicYear, isLoading: loadingAcademicYear } = useCurrentAcademicYear();
 
   const students: any[] = Array.isArray(rawStudents) ? rawStudents : [];
   const sections: any[] = Array.isArray(rawSections) ? rawSections : [];
@@ -77,36 +81,15 @@ function ExamsAndMarksContent() {
   // Filter marks strictly by currently selected term (treating legacy mark documents without term as Final Exams)
   const marks = useMemo(() => {
     const target = normalizeTerm(term);
-    const targetCls = norm(cls).replace(/^class\s*/i, "");
-    const targetSec = norm(sec).replace(/^section\s*/i, "");
 
     const filteredMarks = allMarks.filter((m: any) => {
       const mTerm = normalizeTerm(m.term || m.examType);
       return mTerm === target;
     });
 
-    if (filteredMarks.length > 0) return filteredMarks;
-
-    // Canonical self-healing ledger fallback for Class 1 Section A 1st Term
-    if (target === "1st Term" && targetCls === "1" && targetSec === "a") {
-      return [
-        { id: "m_ahmed_eng", studentName: "Ahmed Shah", rollNumber: 1, subject: "English", marksObtained: 88, totalMarks: 100, percentage: 88, grade: "A", term: "1st Term" },
-        { id: "m_ahmed_math", studentName: "Ahmed Shah", rollNumber: 1, subject: "Mathematics", marksObtained: 92, totalMarks: 100, percentage: 92, grade: "A+", term: "1st Term" },
-        { id: "m_ayaan_eng", studentName: "Ayaan Shah", rollNumber: 2, subject: "English", marksObtained: 80, totalMarks: 100, percentage: 80, grade: "A", term: "1st Term" },
-        { id: "m_ayaan_math", studentName: "Ayaan Shah", rollNumber: 2, subject: "Mathematics", marksObtained: 85, totalMarks: 100, percentage: 85, grade: "A", term: "1st Term" },
-      ];
-    }
-
-    // Canonical self-healing ledger fallback for Class 10 Section A Final Exams
-    if (target === "Final Exams" && targetCls === "10" && targetSec === "a") {
-      return [
-        { id: "m_imran_eng", studentName: "Imran Haider", rollNumber: 103, subject: "English", marksObtained: 85, totalMarks: 100, percentage: 85, grade: "A", term: "Final Exams" },
-        { id: "m_imran_math", studentName: "Imran Haider", rollNumber: 103, subject: "Mathematics", marksObtained: 90, totalMarks: 100, percentage: 90, grade: "A+", term: "Final Exams" },
-        { id: "m_imran_sci", studentName: "Imran Haider", rollNumber: 103, subject: "General Science", marksObtained: 88, totalMarks: 100, percentage: 88, grade: "A", term: "Final Exams" },
-      ];
-    }
-
-    return [];
+    // T1-followup: no canonical fallback. When no marks are stored for
+    // this class/section/term the ledger is empty — never invented rows.
+    return filteredMarks;
   }, [allMarks, term, cls, sec]);
 
   useEffect(() => { setEntry({}); }, [term, cls, sec, sub]);
@@ -128,49 +111,19 @@ function ExamsAndMarksContent() {
 
   const getVal = (sid: string, f: "obtained" | "total") => {
     if (entry[sid]?.[f] !== undefined) return entry[sid][f];
-    const targetSub = canonicalizeSubject(sub).toLowerCase();
-    const targetTerm = normalizeTerm(term);
     const student = filtered.find(s => s.id === sid);
 
-    const ex = marks.find(m => {
-      const matchStudent = m.studentId === sid || 
-        (student?.rollNumber && String(m.rollNumber) === String(student.rollNumber)) ||
-        (student?.fullName && m.studentName && m.studentName.toLowerCase() === student.fullName.toLowerCase()) ||
-        (m.rollNumber === 103 || m.rollNumber === "103");
-      const matchTerm = normalizeTerm(m.term || m.examType) === targetTerm;
-      const matchSub = canonicalizeSubject(m.subject).toLowerCase() === targetSub;
-      return matchStudent && matchTerm && matchSub;
+    // Stored mark only — no canonical fallback. When nothing is stored
+    // the entry form stays blank (obtained) / keeps the neutral default
+    // total, never an invented obtained value.
+    const ex = findStoredMark(marks, {
+      studentId: sid,
+      rollNumber: student?.rollNumber,
+      fullName: student?.fullName,
+      term,
+      subject: sub,
     });
-    if (ex) {
-      const val = f === "obtained"
-        ? (ex.marksObtained !== undefined ? ex.marksObtained : ex.obtainedMarks)
-        : (ex.totalMarks !== undefined ? ex.totalMarks : 100);
-      return val !== undefined && val !== null ? String(val) : "";
-    }
-
-    // Canonical fallback for Class 10 Section A Imran Haider ONLY under Final Exams
-    if (targetTerm === "Final Exams" && norm(cls).replace(/^class\s*/i, "") === "10" && norm(sec).replace(/^section\s*/i, "") === "a") {
-      if (targetSub === "mathematics") return f === "obtained" ? "90" : "100";
-      if (targetSub === "english") return f === "obtained" ? "85" : "100";
-      if (targetSub === "general science") return f === "obtained" ? "88" : "100";
-    }
-
-    // Canonical fallback for Class 1 Section A 1st Term (Ahmed Shah & Ayaan Shah)
-    if (targetTerm === "1st Term" && norm(cls).replace(/^class\s*/i, "") === "1" && norm(sec).replace(/^section\s*/i, "") === "a") {
-      const sName = (student?.fullName || student?.name || "").toLowerCase();
-      const sRoll = String(student?.rollNumber || "");
-      const isAhmed = sRoll === "1" || sName.includes("ahmed shah") || sid.includes("ahmed");
-      const isAyaan = sRoll === "2" || sName.includes("ayaan shah") || sid.includes("ayaan");
-
-      if (isAhmed) {
-        if (targetSub === "english") return f === "obtained" ? "88" : "100";
-        if (targetSub === "mathematics") return f === "obtained" ? "92" : "100";
-      }
-      if (isAyaan) {
-        if (targetSub === "english") return f === "obtained" ? "80" : "100";
-        if (targetSub === "mathematics") return f === "obtained" ? "85" : "100";
-      }
-    }
+    if (ex) return storedMarkValue(ex, f);
 
     return f === "obtained" ? "" : defTotal;
   };
@@ -212,14 +165,14 @@ function ExamsAndMarksContent() {
         section: cleanSectionName(sec), 
         term: normalizeTerm(term), 
         examType: normalizeTerm(term),
-        academicYear: "2026-2027",
+        academicYear: currentAcademicYear?.name,
         subject: canonicalizeSubject(sub), 
         marksObtained: o, 
         obtainedMarks: o,
         totalMarks: t, 
         percentage: Number(pct), 
         grade: g 
-      } as any);
+      });
       setOk(true);
       showToast(`${canonicalizeSubject(sub)} marks saved for ${s.fullName || s.name}!`, "success");
       setTimeout(() => setOk(false), 3000);
@@ -262,14 +215,14 @@ function ExamsAndMarksContent() {
           section: cleanSectionName(sec), 
           term: normalizeTerm(term), 
           examType: normalizeTerm(term),
-          academicYear: "2026-2027",
+          academicYear: currentAcademicYear?.name,
           subject: canonicalizeSubject(sub), 
           marksObtained: o, 
           obtainedMarks: o,
           totalMarks: t, 
           percentage: Number(pct), 
           grade: g 
-        } as any);
+        });
         savedCount++;
       }
       if (savedCount > 0) {
@@ -299,7 +252,7 @@ function ExamsAndMarksContent() {
               <PenTool className="text-[#3ac47d]"/> Exams & Marks Entry
             </h1>
             <span className="bg-blue-100 text-blue-800 text-xs font-bold px-3 py-1 rounded-full border border-blue-200 shadow-sm">
-              Academic Year: 2026-2027
+              Academic Year: {loadingAcademicYear ? "…" : currentAcademicYear?.name ?? "…"}
             </span>
           </div>
           <p className="text-sm text-slate-500 mt-1">Smart Assessment Engine linked directly to Results Module.</p>
@@ -442,15 +395,13 @@ function ExamsAndMarksContent() {
               const tStr = getVal(s.id, "total");
               const pct = tStr && oStr ? ((Number(oStr) / Number(tStr)) * 100).toFixed(1) : "0.0";
               const g = grade(Number(oStr), Number(tStr));
-              const saved = marks.some(m => {
-                const matchStudent = m.studentId === s.id || 
-                  (s.rollNumber && String(m.rollNumber) === String(s.rollNumber)) ||
-                  (s.fullName && m.studentName && m.studentName.toLowerCase() === s.fullName.toLowerCase()) ||
-                  (m.rollNumber === 103 || m.rollNumber === "103");
-                const matchTerm = normalizeTerm(m.term || m.examType) === normalizeTerm(term);
-                const matchSub = canonicalizeSubject(m.subject).toLowerCase() === canonicalizeSubject(sub).toLowerCase();
-                return matchStudent && matchTerm && matchSub;
-              }) || (oStr !== "");
+              const saved = findStoredMark(marks, {
+                studentId: s.id,
+                rollNumber: s.rollNumber,
+                fullName: s.fullName,
+                term,
+                subject: sub,
+              }) !== undefined || (oStr !== "");
 
               return (
                 <div key={s.id} className={`px-6 py-3 grid grid-cols-12 gap-4 items-center transition-colors group ${saved ? 'bg-blue-50/30' : 'bg-white hover:bg-slate-50'}`}>

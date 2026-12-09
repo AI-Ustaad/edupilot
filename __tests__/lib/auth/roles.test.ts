@@ -99,4 +99,30 @@ describe('ROLE_PERMISSIONS', () => {
     expect(ROLE_PERMISSIONS[role]).not.toContain('adjustments.view');
     expect(ROLE_PERMISSIONS[role]).not.toContain('adjustments.manage');
   });
+
+  // F5 (Dec 2026, Top 10 #5): live verification found no GPA anywhere and
+  // no certificates/ID-cards module reachable. The code existed — the
+  // /transcripts page, TranscriptService, CertificateService and
+  // IdCardService plus their API routes — but no role held
+  // transcripts.view / certificates.generate / idCards.generate, so the
+  // page rendered blank (RequirePermission fallback) and every download
+  // 403'd for every role including admin (same bug class as B11/syllabus).
+  test.each(['admin', 'schoolAdmin', 'superAdmin', 'super_admin'])(
+    '%s can view transcripts and generate certificates and ID cards (F5)',
+    (role) => {
+      expect(ROLE_PERMISSIONS[role]).toContain('transcripts.view');
+      expect(ROLE_PERMISSIONS[role]).toContain('certificates.generate');
+      expect(ROLE_PERMISSIONS[role]).toContain('idCards.generate');
+      expect(hasAnyPermission(role, ['transcripts.view'])).toBe(true);
+      expect(hasAnyPermission(role, ['certificates.generate'])).toBe(true);
+      expect(hasAnyPermission(role, ['idCards.generate'])).toBe(true);
+    }
+  );
+
+  // Certificate / ID-card generation stays admin-only; other roles must
+  // not gain it via this fix.
+  test.each(['teacher', 'student', 'parent', 'accountant'])('%s does NOT receive certificate or ID-card generation (F5)', (role) => {
+    expect(ROLE_PERMISSIONS[role]).not.toContain('certificates.generate');
+    expect(ROLE_PERMISSIONS[role]).not.toContain('idCards.generate');
+  });
 });

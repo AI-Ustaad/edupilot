@@ -3,7 +3,8 @@ export const dynamic = 'force-dynamic';
 // function the full Hobby budget so the client-side 60 s timeout — not the
 // platform — is the limiting factor (rows 20 + 59, 6 Dec).
 export const maxDuration = 60;
-import { withAuth, withTenant, withErrorHandler } from "@/route-helpers";
+import { withAuth, withTenant, withErrorHandler, withOriginCheck, withRateLimit } from "@/route-helpers";
+import { aiRateLimit } from "@/lib/ratelimit";
 import { createSuccessResponse, createErrorResponse } from "@/lib/api/response";
 import { TimetableService } from "@/services/ai/timetable.service";
 import { StaffRepository } from "@/repositories/staff.repository";
@@ -13,7 +14,7 @@ import type { TenantContext } from "@/types/api";
 
 const timetableService = new TimetableService();
 
-export const POST = withErrorHandler(
+const postHandler = withErrorHandler(
   withAuth(
     withTenant(async (req: Request, { tenantId, user }: TenantContext) => {
       // AI Quota & Burst Rate Limit Guard
@@ -38,10 +39,10 @@ export const POST = withErrorHandler(
       try {
         const staff = await new StaffRepository().findAll(tenantId);
         for (const member of staff || []) {
-          const name = String((member as any).fullName || "").trim();
+          const name = String(member.fullName || "").trim();
           if (!name) continue;
           rosterNames.push(name);
-          const subs = (((member as any).subjects || []) as string[])
+          const subs = ((member.subjects || []) as string[])
             .map((s) => canonicalizeSubject(s))
             .filter(Boolean);
           if (subs.length > 0) {
@@ -107,3 +108,6 @@ export const POST = withErrorHandler(
     })
   )
 );
+
+// T9: CSRF origin check, then per-IP AI burst limit (10/min).
+export const POST = withOriginCheck(withRateLimit(aiRateLimit)(postHandler));

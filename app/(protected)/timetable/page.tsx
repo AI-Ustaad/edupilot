@@ -7,11 +7,12 @@ import { PERMISSIONS } from "@/lib/auth/permissions";
 
 // 🚀 Layered Architecture Hooks
 import { useClasses } from "@/hooks/useClasses";
+import { useSections } from "@/hooks/useSections";
 import { useSettings } from "@/hooks/useSettings";
 import { useStaff } from "@/hooks/useStaff";
 import { useTimetable, useCreateTimetableEntry, useDeleteTimetableEntry } from "@/hooks/useTimetable";
 import { TableSkeleton } from "@/components/Skeletons";
-import { formatClassLabel, cleanSectionName, extractUniqueClasses } from "@/lib/utils/formatClassLabel";
+import { formatClassLabel, normalizeSectionName, extractUniqueClasses } from "@/lib/utils/formatClassLabel";
 
 const FALLBACK_SUBJECTS = [
   "English", 
@@ -52,18 +53,15 @@ export default function TimetablePage() {
     return ["Class 1", "Class 2", "Class 3", "Class 4", "Class 5", "Class 6", "Class 7", "Class 8", "Class 9", "Class 10"];
   }, [classes]);
 
-  // Available sections based on selected class
-  const availableSections = useMemo(() => {
-    if (!form.classGrade) return ["A", "B", "C"];
-    const normTarget = formatClassLabel(form.classGrade);
-    const matched = classes.filter((c: any) => formatClassLabel(c.classGrade || c.name) === normTarget);
-    const secs = new Set<string>();
-    matched.forEach((c: any) => {
-      const s = cleanSectionName(c.sectionName || c.section);
-      if (s) secs.add(s);
-    });
-    return secs.size > 0 ? Array.from(secs).sort() : ["A", "B", "C"];
-  }, [classes, form.classGrade]);
+  // T8: sections come from the tenant's sections collection (for the
+  // selected class) or the published config — never the literal
+  // ["A","B","C"]. sectionsAreDefault is true only when the tenant has no
+  // section data at all, in which case the UI shows the neutral default.
+  const { sections: availableSections, isDefault: sectionsAreDefault } = useSections(form.classGrade || undefined);
+
+  // T8: filter options are the tenant's sections (all classes), not a
+  // hardcoded A/B/C list.
+  const { sections: filterSections } = useSections();
 
   // Teachers list from staff
   const teachers = useMemo(() => {
@@ -79,7 +77,9 @@ export default function TimetablePage() {
       if (filterClass !== "all" && formatClassLabel(e.classGrade || e.class) !== formatClassLabel(filterClass)) {
         return false;
       }
-      if (filterSection !== "all" && cleanSectionName(e.section) !== cleanSectionName(filterSection)) {
+      // T8: compare with the preserving normalizer so custom names
+      // ("Blue") match instead of being reduced to a single letter.
+      if (filterSection !== "all" && normalizeSectionName(e.section) !== normalizeSectionName(filterSection)) {
         return false;
       }
       return true;
@@ -118,7 +118,7 @@ export default function TimetablePage() {
         </Link>
       </div>
 
-      <RequirePermission permissions={["timetable.create" as any]}>
+      <RequirePermission permissions={["timetable.create"]}>
         <div className="bg-white border border-gray-200 rounded-2xl p-6 mb-8 shadow-sm">
           <h2 className="text-lg font-bold text-gray-900 mb-4">Add Entry</h2>
           <form onSubmit={addEntry} className="grid grid-cols-1 sm:grid-cols-3 gap-4">
@@ -145,6 +145,9 @@ export default function TimetablePage() {
               <option value="">Select Section</option>
               {availableSections.map((sec: string) => <option key={sec} value={sec}>Section {sec}</option>)}
             </select>
+            {sectionsAreDefault && (
+              <p className="text-xs text-gray-500 col-span-full">Showing default section A — configure sections in School Setup.</p>
+            )}
 
             {/* Teacher: select from staff or enter custom */}
             {teachers.length > 0 ? (
@@ -193,9 +196,7 @@ export default function TimetablePage() {
             className="border border-gray-300 rounded-xl px-3 py-2 text-sm bg-gray-50 font-medium outline-none"
           >
             <option value="all">All Sections</option>
-            <option value="A">Section A</option>
-            <option value="B">Section B</option>
-            <option value="C">Section C</option>
+            {filterSections.map((sec: string) => <option key={sec} value={sec}>Section {sec}</option>)}
           </select>
           {(filterClass !== "all" || filterSection !== "all") && (
             <button
@@ -231,7 +232,7 @@ export default function TimetablePage() {
                   <td className="p-4 font-medium text-gray-700">{e.period}</td>
                   <td className="p-4 text-gray-700">{e.subject}</td>
                   <td className="p-4 font-medium text-blue-600">{formatClassLabel(e.classGrade || e.class)}</td>
-                  <td className="p-4 font-bold text-gray-800">{cleanSectionName(e.section)}</td>
+                  <td className="p-4 font-bold text-gray-800">{normalizeSectionName(e.section) || "A"}</td>
                   <td className="p-4 text-gray-700">{e.teacher}</td>
                   <td className="p-4">
                     {e.meetingLink ? <a href={e.meetingLink} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:bg-blue-50 px-3 py-1.5 rounded-lg inline-flex items-center gap-1 text-sm font-bold transition"><Video size={16} /> Join</a> : <span className="text-gray-400">—</span>}

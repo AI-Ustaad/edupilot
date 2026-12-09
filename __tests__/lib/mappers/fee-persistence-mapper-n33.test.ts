@@ -82,3 +82,26 @@ describe("FeePersistenceMapper.fromFirestore — N33 stale receipt", () => {
     expect(entity.receiptNumber).toBeUndefined();
   });
 });
+
+describe("FeePersistenceMapper.fromFirestore — T5 legacy `month` alias", () => {
+  test("a legacy doc storing the billing month only in `month` keeps it as feeMonth", () => {
+    const { feeMonth, ...withoutFeeMonth } = baseDoc as any;
+    const entity = FeePersistenceMapper.fromFirestore({
+      ...withoutFeeMonth,
+      month: "November 2026",
+      status: "paid",
+      amountPaid: 5000,
+      amountDue: 0,
+    });
+    expect(entity.feeMonth).toBe("November 2026");
+    expect(entity.financial.feeMonth).toBe("November 2026");
+  });
+
+  test("`feeMonth` still wins over `month` when both are present", () => {
+    const entity = FeePersistenceMapper.fromFirestore({
+      ...baseDoc,
+      month: "October 2026",
+    });
+    expect(entity.feeMonth).toBe("November 2026");
+  });
+});

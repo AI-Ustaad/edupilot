@@ -1,13 +1,66 @@
 // repositories/fees.repository.ts
 import { BaseRepository } from "./base.repository";
 import type { FeeDocument } from "@/documents/FeeDocument";
-import type { IFeesRepository } from "@/interfaces/IFeesRepository";
+import type { IFeesRepository, FeeBatchOperation } from "@/interfaces/IFeesRepository";
 import type { PaginatedResult } from "@/types/api";
 import { RepositoryException } from "@/errors/AppError";
 
 export class FeesRepository extends BaseRepository<FeeDocument> implements IFeesRepository {
   constructor() {
     super("fees");
+  }
+
+  /**
+   * T11: raw fee documents for one tenant (tenantId-only query, no
+   * schoolId merge — exactly what FeesService.reconcileTenantFees used
+   * to read via adminDb). Returned docs carry their Firestore id.
+   */
+  async listRawByTenant(tenantId: string): Promise<(FeeDocument & { id: string })[]> {
+    const snapshot = await this.db
+      .collection(this.collectionName)
+      .where("tenantId", "==", tenantId)
+      .get();
+    return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as FeeDocument & { id: string }));
+  }
+
+  /**
+   * T11: all fee documents for one student of one tenant — the
+   * duplicate-prune read FeesService.createFee used to do via adminDb.
+   */
+  async findByTenantAndStudent(
+    tenantId: string,
+    studentId: string
+  ): Promise<(FeeDocument & { id: string })[]> {
+    const snapshot = await this.db
+      .collection(this.collectionName)
+      .where("tenantId", "==", tenantId)
+      .where("studentId", "==", studentId)
+      .get();
+    return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as FeeDocument & { id: string }));
+  }
+
+  /**
+   * T11: apply a collected set of fee writes as one Firestore batch.
+   * The caller (FeesService.reconcileTenantFees) computes every op from
+   * a single snapshot first, then commits once — the same shape as the
+   * old inline batch, minus the adminDb access. Ops apply in order, so
+   * an update followed by a delete of the same doc still deletes it.
+   * A commit failure propagates; reconcile treats it as non-fatal.
+   */
+  async applyBatch(tenantId: string, ops: FeeBatchOperation[]): Promise<void> {
+    if (ops.length === 0) return;
+    const batch = this.db.batch();
+    for (const op of ops) {
+      const ref = this.db.collection(this.collectionName).doc(op.id);
+      if (op.op === "set") {
+        batch.set(ref, { ...op.data, tenantId });
+      } else if (op.op === "update") {
+        batch.update(ref, op.data);
+      } else {
+        batch.delete(ref);
+      }
+    }
+    await batch.commit();
   }
 
   async findByStudent(

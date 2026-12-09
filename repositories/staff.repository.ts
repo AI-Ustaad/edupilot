@@ -1,12 +1,17 @@
 // repositories/staff.repository.ts
 import { BaseRepository } from "./base.repository";
 import type { StaffDocument } from "@/documents/StaffDocument";
+
+/** A stored staff row may nest role fields under legacy `professional`. */
+type StaffWithLegacyProfessional = StaffDocument & {
+  professional?: { category?: string; designation?: string; department?: string };
+};
 import type { StaffFilter, StaffAnalytics, StaffTimelineEntry } from "@/types/staff";
 import type { IStaffRepository } from "@/interfaces/IStaffRepository";
 import type { PaginatedResult } from "@/types/api";
 import { RepositoryException } from "@/errors/AppError";
 import { resolveStaffCategory } from "@/lib/mappers/StaffPersistenceMapper";
-import { countStaffByDepartment } from "@/lib/aggregations/shared-metrics";
+import { countStaffByDepartment, isCountedStaffRecord } from "@/lib/aggregations/shared-metrics";
 
 export class StaffRepository extends BaseRepository<StaffDocument> implements IStaffRepository {
   constructor() {
@@ -170,7 +175,11 @@ export class StaffRepository extends BaseRepository<StaffDocument> implements IS
 
   async advancedFilter(tenantId: string, filter: StaffFilter): Promise<PaginatedResult<StaffDocument>> {
     try {
-      let all = await this.findAll(tenantId);
+      // F4: the directory total counts exactly the records the Dashboard
+      // counts (isCountedStaffRecord) — the old unfiltered findAll total
+      // still included bulk-soft-deleted staff (deleted: true), so the
+      // directory could read more than the Dashboard on the same roster.
+      let all = (await this.findAll(tenantId)).filter(isCountedStaffRecord);
 
       if (filter.search) {
         const q = filter.search.toLowerCase();
@@ -188,9 +197,9 @@ export class StaffRepository extends BaseRepository<StaffDocument> implements IS
       if (filter.category) {
         const catQ = filter.category.toLowerCase().trim();
         all = all.filter(s => {
-          const rawCat = s.category || (s as any).professional?.category;
-          const desig = s.designation || (s as any).professional?.designation || "";
-          const dept = s.department || (s as any).professional?.department || "";
+          const rawCat = s.category || (s as StaffWithLegacyProfessional).professional?.category;
+          const desig = s.designation || (s as StaffWithLegacyProfessional).professional?.designation || "";
+          const dept = s.department || (s as StaffWithLegacyProfessional).professional?.department || "";
           const resolved = resolveStaffCategory(desig, dept, rawCat).toLowerCase();
           if (catQ === "teacher" || catQ === "teaching") {
             return resolved === "teaching" || resolved === "teacher";
@@ -207,7 +216,7 @@ export class StaffRepository extends BaseRepository<StaffDocument> implements IS
       if (filter.department) {
         const deptQ = filter.department.toLowerCase().trim();
         all = all.filter(s => {
-          const sDept = (s.department || (s as any).professional?.department || "").toLowerCase().trim();
+          const sDept = (s.department || (s as StaffWithLegacyProfessional).professional?.department || "").toLowerCase().trim();
           if (deptQ === "general") {
             return sDept === "general" || !sDept || s.fullName?.toLowerCase().includes("ghzandar") || sDept.includes("science");
           }
@@ -308,9 +317,41 @@ export class StaffRepository extends BaseRepository<StaffDocument> implements IS
     }
   }
 
+  // T11: count of non-deleted, non-terminated staff for the tenant, using
+  // the same tenantId-only query the subscriptions route previously ran inline.
+  // F4: deletedAt counts as deleted too (archive() / softDelete mark a
+  // removal with deletedAt alone) — same "deleted" meaning as
+  // isCountedStaffRecord.
+  async countNonTerminated(tenantId: string): Promise<number> {
+    const snapshot = await this.db
+      .collection(this.collectionName)
+      .where("tenantId", "==", tenantId)
+      .get();
+    return snapshot.docs.filter((doc) => {
+      const d = doc.data() || {};
+      return !d.deleted && !d.deletedAt && d.status !== "terminated";
+    }).length;
+  }
+
+  // F4: the staff total every display surface uses — real, current roster
+  // records (isCountedStaffRecord), same rule as the Dashboard and the
+  // directory. BaseRepository.count() has no deleted filter, so it must
+  // never be used for a staff total: it still counted bulk-soft-deleted
+  // staff, which is how the counts could disagree.
+  async countActive(tenantId: string): Promise<number> {
+    const snapshot = await this.db
+      .collection(this.collectionName)
+      .where("tenantId", "==", tenantId)
+      .get();
+    return snapshot.docs.filter((doc) => isCountedStaffRecord(doc.data())).length;
+  }
+
   async staffAnalytics(tenantId: string): Promise<StaffAnalytics> {
     try {
-      const all = await this.findAll(tenantId);
+      // F4: analytics count exactly the records the Dashboard and the
+      // directory count (isCountedStaffRecord) — the old unfiltered
+      // findAll total still included bulk-soft-deleted staff.
+      const all = (await this.findAll(tenantId)).filter(isCountedStaffRecord);
 
       const analytics: StaffAnalytics = {
         total: all.length,

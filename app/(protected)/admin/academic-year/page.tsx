@@ -5,6 +5,7 @@ import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useAcademicYears, useSaveAcademicYear } from "@/hooks/useAdmin";
 import { TableSkeleton } from "@/components/Skeletons";
+import { deriveAcademicYearName } from "@/lib/utils/academic-year";
 
 export default function AcademicYearPage() {
   const { data: years = [], isLoading } = useAcademicYears();
@@ -33,7 +34,7 @@ export default function AcademicYearPage() {
               <label htmlFor="ay-name" className="block text-xs font-bold text-slate-700 uppercase mb-1">Academic Year</label>
               <input 
                 id="ay-name" 
-                placeholder="Year Name (e.g., 2025-2026)" 
+                placeholder={`Year Name (e.g., ${deriveAcademicYearName(new Date())})`} 
                 value={form.name} 
                 onChange={(e) => setForm({ ...form, name: e.target.value })} 
                 className="w-full border border-gray-300 rounded-xl p-3 focus:ring-2 focus:ring-blue-500" 
@@ -103,7 +104,7 @@ export default function AcademicYearPage() {
                   <td className="p-4">
                     {year.isCurrent ? (
                       <span className="bg-green-100 text-green-700 px-3 py-1 rounded-full text-xs font-bold border border-green-200">Current</span>
-                    ) : year.name === "2025-2026" || year.status === "Completed" || (year as any).status === "completed" ? (
+                    ) : year.status === "Completed" || year.status === "completed" ? (
                       <span className="bg-blue-50 text-blue-700 px-3 py-1 rounded-full text-xs font-bold border border-blue-200">Completed</span>
                     ) : (
                       <span className="text-gray-400 text-xs font-bold">Inactive</span>

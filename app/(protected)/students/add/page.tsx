@@ -9,8 +9,9 @@ import apiClient from "@/lib/api/client";
 import { extractErrorMessage } from "@/lib/api/errorMessage";
 import toast from "react-hot-toast";
 import { useClasses } from "@/hooks/useClasses";
+import { useSections } from "@/hooks/useSections";
 import { useCreateStudent } from "@/hooks/useStudents";
-import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
+import { formatClassLabel, normalizeSectionName } from "@/lib/utils/formatClassLabel";
 import { validateContactField, validateGuardianEmail } from "@/lib/validation/contact";
 
 export default function AddStudentPage() {
@@ -100,16 +101,11 @@ export default function AddStudentPage() {
     return () => { cancelled = true; };
   }, []);
 
-  // Canonical section list derived for the selected class
-  const availableSections = useMemo(() => {
-    const matching = classesData
-      .filter((c: any) => !form.classGrade || formatClassLabel(c.classGrade || c.name) === form.classGrade)
-      .map((c: any) => cleanSectionName(c.sectionName || c.section))
-      .filter(Boolean);
-    const set = Array.from(new Set(matching));
-    if (set.length > 0) return set;
-    return ["A", "B", "C"];
-  }, [classesData, form.classGrade]);
+  // T8: sections come from the tenant's sections collection (for the
+  // selected class) or the published config — never the literal
+  // ["A","B","C"]. sectionsAreDefault is true only when the tenant has no
+  // section data at all, in which case the UI shows the neutral default.
+  const { sections: availableSections, isDefault: sectionsAreDefault } = useSections(form.classGrade || undefined);
 
   const handleChange = (field: string, value: any) => {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -193,7 +189,9 @@ export default function AddStudentPage() {
       const firstName = nameParts[0];
       const lastName = nameParts.slice(1).join(" ") || undefined;
       const normalizedClass = formatClassLabel(form.classGrade);
-      const normalizedSection = cleanSectionName(form.section || "A");
+      // T8: preserving normalizer — a "Blue" section must be stored as
+      // "Blue", not reduced to a single letter by cleanSectionName.
+      const normalizedSection = normalizeSectionName(form.section) || "A";
       const feeNum = Number(form.monthlyFee) || 5000;
 
       // 🚀 ENTERPRISE DOMAIN AGGREGATE PAYLOAD
@@ -367,6 +365,7 @@ export default function AddStudentPage() {
                 <option key={sec} value={sec}>{sec}</option>
               ))}
             </select>
+            {sectionsAreDefault && <p className="text-[11px] text-gray-500 mt-1">Default section — configure sections in School Setup.</p>}
           </div>
 
           <Input label="Monthly Fee (Rs)" type="number" value={form.monthlyFee} onChange={e => handleChange("monthlyFee", Number(e.target.value) || 0)} placeholder="5000" />

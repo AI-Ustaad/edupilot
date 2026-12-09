@@ -1,13 +1,17 @@
 export const dynamic = 'force-dynamic';
-import { withAuth, withTenant, withErrorHandler } from "@/route-helpers";
+import { withAuth, withTenant, withErrorHandler, withOriginCheck, withRateLimit } from "@/route-helpers";
+import { aiRateLimit } from "@/lib/ratelimit";
 import { createSuccessResponse, createErrorResponse } from "@/lib/api/response";
 import { agentRegistry } from "@/lib/ai/agents/AgentRegistry";
 import { enforceAiQuota, createAiErrorResponse, recordAiTelemetry } from "@/lib/ai/ai-quota-guard";
 import { getTenantContextSnapshot, getStaffRosterSummary, getEnrollmentSummary, getFeeFigures, formatEnrollmentLine, formatFeeLine, formatFeeShort, findClassBreakdown } from "@/lib/ai/tenant-snapshot";
 import type { EnrollmentSummary, FeeFigures } from "@/lib/ai/tenant-snapshot";
+import { AcademicYearService } from "@/services/academic-year.service";
+import { deriveAcademicYearName } from "@/lib/utils/academic-year";
+import { resolveSchoolDisplay } from "@/lib/tenant/tenant-display";
 import type { TenantContext } from "@/types/api";
 
-export const POST = withErrorHandler(
+const postHandler = withErrorHandler(
   withAuth(
     withTenant(async (req: Request, { tenantId, user }: TenantContext) => {
       // AI Quota & Burst Rate Limit Guard
@@ -77,6 +81,17 @@ export const POST = withErrorHandler(
               monthLabel: null,
             }) as FeeFigures
         );
+        // T2: the year in fallback answers comes from the tenant's current
+        // academic year (record, else derived) — never a literal. A failed
+        // lookup falls back to the pure derivation from today.
+        const academicYearName = await new AcademicYearService()
+          .getCurrentAcademicYear(tenantId)
+          .then((y) => y.name)
+          .catch(() => deriveAcademicYearName(new Date()));
+        // T6: the school name in fallback answers comes from the tenant's
+        // own stored data (neutral "Your School" when unconfigured) —
+        // never a hardcoded school, and never an invented enrolment/year.
+        const schoolName = (await resolveSchoolDisplay(tenantId)).name;
         let fallbackAnswer = "";
         const qLower = String(question).toLowerCase();
 
@@ -95,20 +110,20 @@ export const POST = withErrorHandler(
             fallbackAnswer =
               enrollment.total === null
                 ? `The live student list could not be loaded, so I cannot report current enrollment.`
-                : `Government High School Sahiwal — ${formatEnrollmentLine(enrollment)} Academic year 2026-2027 is active.`;
+                : `${schoolName} — ${formatEnrollmentLine(enrollment)} Academic year ${academicYearName} is active.`;
           }
         } else if (qLower.includes("fee") || qLower.includes("collect") || qLower.includes("pending") || qLower.includes("revenue")) {
           fallbackAnswer = formatFeeLine(feeFigures);
         } else if (qLower.includes("teacher") || qLower.includes("staff")) {
           fallbackAnswer = staffAnswer;
         } else if (qLower.includes("year") || qLower.includes("academic") || qLower.includes("term")) {
-          fallbackAnswer = `The active academic year across all modules is 2026-2027. Previous academic year 2025-2026 has been marked as Completed.`;
+          fallbackAnswer = `The active academic year across all modules is ${academicYearName}.`;
         } else {
           const enrollmentShort =
             enrollment.total === null
               ? `an enrollment count that could not be loaded`
               : `${enrollment.total} students`;
-          fallbackAnswer = `Welcome to Government High School Sahiwal management assistant. Academic year 2026-2027 is active with ${enrollmentShort} and ${staffShort}. ${formatFeeShort(feeFigures)} How can I assist you further?`;
+          fallbackAnswer = `Welcome to ${schoolName} management assistant. Academic year ${academicYearName} is active with ${enrollmentShort} and ${staffShort}. ${formatFeeShort(feeFigures)} How can I assist you further?`;
         }
 
         await recordAiTelemetry({
@@ -124,3 +139,6 @@ export const POST = withErrorHandler(
     })
   )
 );
+
+// T9: CSRF origin check, then per-IP AI burst limit (10/min).
+export const POST = withOriginCheck(withRateLimit(aiRateLimit)(postHandler));

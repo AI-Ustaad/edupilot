@@ -23,7 +23,7 @@ export const PAKISTANI_PHONE_MESSAGE =
   "Phone must be in 11-digit Pakistani format: 03XXXXXXXXX";
 
 export const PLACEHOLDER_EMAIL_MESSAGE =
-  "Please use a realistic school email domain (e.g. @ghssahiwal.edu.pk)";
+  "Please use a realistic school email domain (e.g. @yourschool.edu.pk)";
 
 /**
  * Normalise a Pakistani mobile number to canonical 11-digit form

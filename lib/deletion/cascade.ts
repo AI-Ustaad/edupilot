@@ -32,28 +32,24 @@ export interface CascadeDeleteResult {
   [collection: string]: number;
 }
 
-interface CascadeDocRef {
-  delete(): Promise<unknown>;
-  update(data: Record<string, unknown>): Promise<unknown>;
-}
-
-interface CascadeDocSnapshot {
+/**
+ * T11: the minimal store surface the cascade needs, as a repository
+ * interface — NOT a Firestore handle. Services pass a
+ * FirestoreCascadeStore (repositories/cascade-store.repository.ts);
+ * the cascade itself never imports adminDb and never sees a db object.
+ * (The old CascadeDb shape — collection().where().get() + doc refs —
+ * is gone; tests now fake this interface instead.)
+ */
+export interface CascadeDoc {
   id: string;
-  data(): Record<string, any>;
-  ref: CascadeDocRef;
+  data: Record<string, any>;
 }
 
-interface CascadeQuery {
-  get(): Promise<{ docs: CascadeDocSnapshot[] }>;
-}
-
-interface CascadeCollection {
-  where(field: string, op: string, value: unknown): CascadeQuery;
-}
-
-/** Minimal Firestore surface the cascade needs (adminDb satisfies it). */
-export interface CascadeDb {
-  collection(name: string): CascadeCollection;
+export interface CascadeStore {
+  /** All docs of one collection for one tenant (single-field query). */
+  listByTenant(collection: string, tenantId: string): Promise<CascadeDoc[]>;
+  deleteDoc(collection: string, id: string): Promise<void>;
+  updateDoc(collection: string, id: string, data: Record<string, unknown>): Promise<void>;
 }
 
 function normalizeName(value: unknown): string {
@@ -62,13 +58,12 @@ function normalizeName(value: unknown): string {
 
 /** All docs of one collection for one tenant (single-field query: no composite index needed). */
 async function listTenantDocs(
-  db: CascadeDb,
+  store: CascadeStore,
   collection: string,
   tenantId: string
-): Promise<CascadeDocSnapshot[]> {
+): Promise<CascadeDoc[]> {
   try {
-    const snap = await db.collection(collection).where("tenantId", "==", tenantId).get();
-    return snap?.docs ?? [];
+    return (await store.listByTenant(collection, tenantId)) ?? [];
   } catch (err) {
     logger.warn("[CascadeDelete] Could not list tenant docs", {
       metadata: { collection, tenantId, err },
@@ -79,23 +74,18 @@ async function listTenantDocs(
 
 /** Delete every tenant doc in `collection` whose data matches `predicate`. Returns how many were deleted. */
 async function deleteMatchingDocs(
-  db: CascadeDb,
+  store: CascadeStore,
   collection: string,
   tenantId: string,
   predicate: (data: Record<string, any>) => boolean
 ): Promise<number> {
-  const docs = await listTenantDocs(db, collection, tenantId);
+  const docs = await listTenantDocs(store, collection, tenantId);
   let removed = 0;
   for (const doc of docs) {
-    let data: Record<string, any>;
-    try {
-      data = doc.data() || {};
-    } catch {
-      continue;
-    }
+    const data: Record<string, any> = doc.data || {};
     if (!predicate(data)) continue;
     try {
-      await doc.ref.delete();
+      await store.deleteDoc(collection, doc.id);
       removed += 1;
     } catch (err) {
       logger.warn("[CascadeDelete] Could not delete dependent doc", {
@@ -108,24 +98,19 @@ async function deleteMatchingDocs(
 
 /** Update every tenant doc in `collection` whose data matches `predicate`. Returns how many were updated. */
 async function updateMatchingDocs(
-  db: CascadeDb,
+  store: CascadeStore,
   collection: string,
   tenantId: string,
   predicate: (data: Record<string, any>) => boolean,
   patch: (data: Record<string, any>) => Record<string, unknown>
 ): Promise<number> {
-  const docs = await listTenantDocs(db, collection, tenantId);
+  const docs = await listTenantDocs(store, collection, tenantId);
   let updated = 0;
   for (const doc of docs) {
-    let data: Record<string, any>;
-    try {
-      data = doc.data() || {};
-    } catch {
-      continue;
-    }
+    const data: Record<string, any> = doc.data || {};
     if (!predicate(data)) continue;
     try {
-      await doc.ref.update(patch(data));
+      await store.updateDoc(collection, doc.id, patch(data));
       updated += 1;
     } catch (err) {
       logger.warn("[CascadeDelete] Could not update dependent doc", {
@@ -143,7 +128,7 @@ async function updateMatchingDocs(
  * guardian record only when the student was its last linked child.
  */
 export async function cascadeDeleteStudent(
-  db: CascadeDb,
+  store: CascadeStore,
   tenantId: string,
   studentId: string
 ): Promise<CascadeDeleteResult> {
@@ -162,31 +147,26 @@ export async function cascadeDeleteStudent(
     ["leave_requests", "studentId"],
   ];
   for (const [collection, field] of linked) {
-    removed[collection] = await deleteMatchingDocs(db, collection, tenantId, (d) => d[field] === studentId);
+    removed[collection] = await deleteMatchingDocs(store, collection, tenantId, (d) => d[field] === studentId);
   }
 
   // Guardian link: parent docs carry studentIds: string[]. Unlink the
   // student; delete the parent record only when no child remains, so a
   // guardian shared by siblings survives for the other children.
-  const parents = await listTenantDocs(db, "parents", tenantId);
+  const parents = await listTenantDocs(store, "parents", tenantId);
   let unlinked = 0;
   let parentsRemoved = 0;
   for (const doc of parents) {
-    let data: Record<string, any>;
-    try {
-      data = doc.data() || {};
-    } catch {
-      continue;
-    }
+    const data: Record<string, any> = doc.data || {};
     const studentIds = Array.isArray(data.studentIds) ? data.studentIds : [];
     if (!studentIds.includes(studentId)) continue;
     const remaining = studentIds.filter((id: unknown) => id !== studentId);
     try {
       if (remaining.length === 0) {
-        await doc.ref.delete();
+        await store.deleteDoc("parents", doc.id);
         parentsRemoved += 1;
       } else {
-        await doc.ref.update({ studentIds: remaining, updatedAt: new Date().toISOString() });
+        await store.updateDoc("parents", doc.id, { studentIds: remaining, updatedAt: new Date().toISOString() });
         unlinked += 1;
       }
     } catch (err) {
@@ -209,7 +189,7 @@ export async function cascadeDeleteStudent(
  * The section itself is kept — only the link to the deleted person is cut.
  */
 export async function cascadeDeleteStaff(
-  db: CascadeDb,
+  store: CascadeStore,
   tenantId: string,
   staffId: string,
   staffFullName?: string
@@ -217,7 +197,7 @@ export async function cascadeDeleteStaff(
   const removed: CascadeDeleteResult = {};
 
   removed.leave_requests = await deleteMatchingDocs(
-    db,
+    store,
     "leave_requests",
     tenantId,
     (d) => d.teacherId === staffId
@@ -226,21 +206,21 @@ export async function cascadeDeleteStaff(
   // A leave owned by another teacher must survive — only the substitute
   // reference to the deleted person is cleared.
   removed.leave_substitute_cleared = await updateMatchingDocs(
-    db,
+    store,
     "leave_requests",
     tenantId,
     (d) => d.substituteTeacherId === staffId,
     () => ({ substituteTeacherId: null, updatedAt: new Date().toISOString() })
   );
 
-  removed.payroll = await deleteMatchingDocs(db, "payroll", tenantId, (d) => d.staffId === staffId);
+  removed.payroll = await deleteMatchingDocs(store, "payroll", tenantId, (d) => d.staffId === staffId);
 
   // Timetable entries store the teacher as a free-text name; match it
   // case-insensitively (and teacherId when a doc carries one).
   const name = normalizeName(staffFullName);
   removed.timetable_entries = name
     ? await deleteMatchingDocs(
-        db,
+        store,
         "timetable_entries",
         tenantId,
         (d) => d.teacherId === staffId || normalizeName(d.teacher) === name
@@ -248,7 +228,7 @@ export async function cascadeDeleteStaff(
     : 0;
 
   removed.sections_cleared = await updateMatchingDocs(
-    db,
+    store,
     "sections",
     tenantId,
     (d) => d.classTeacherId === staffId,
@@ -261,7 +241,7 @@ export async function cascadeDeleteStaff(
   );
 
   // Linked login account: a deleted staff member must not keep a sign-in.
-  removed.users = await deleteMatchingDocs(db, "users", tenantId, (d) => d.staffId === staffId);
+  removed.users = await deleteMatchingDocs(store, "users", tenantId, (d) => d.staffId === staffId);
 
   return removed;
 }

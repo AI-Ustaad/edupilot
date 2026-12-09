@@ -6,18 +6,30 @@ import { withPermission } from "@/lib/auth/rbac";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { createSuccessResponse, createErrorResponse } from "@/lib/api/response";
 import { SubscriptionService } from "@/services/subscription.service";
-import { adminDb } from "@/lib/firebase-admin";
+import { resolveAiQuotaLimit } from "@/lib/ai/ai-quota-guard";
+import { StudentRepository } from "@/repositories/student.repository";
+import { StaffRepository } from "@/repositories/staff.repository";
+import { AiUsageRepository } from "@/repositories/ai-usage.repository";
 import type { TenantContext } from "@/types/api";
 
 const FREE_PLAN_ID = "free";
 
+const studentRepo = new StudentRepository();
+const staffRepo = new StaffRepository();
+const aiUsageRepo = new AiUsageRepository();
+
 export const GET = withErrorHandler(
   withAuth(
     withTenant(
-      withPermission(PERMISSIONS.subscriptions.view)(async (_req: Request, { tenantId, user }: TenantContext) => {
+      withPermission(PERMISSIONS.subscriptions.view)(async (_req: Request, { tenantId }: TenantContext) => {
         const service = new SubscriptionService();
         const subscription = await service.getSubscription(tenantId);
-        const plan = PLANS[(subscription as any).planId as keyof typeof PLANS] || PLANS.free;
+        // Subscription interface, so it is read via this narrow shape.
+        const subDoc = subscription as unknown as {
+          planId?: string;
+          limits?: { aiMonthlyQuota?: number; maxAiQuota?: number };
+        };
+        const plan = PLANS[(subDoc.planId || "free") as keyof typeof PLANS] || PLANS.free;
 
         let studentCount = 0;
         let staffCount = 0;
@@ -28,25 +40,35 @@ export const GET = withErrorHandler(
           startOfMonth.setUTCDate(1);
           startOfMonth.setUTCHours(0, 0, 0, 0);
 
-          const [studentsSnap, staffSnap, aiSnap] = await Promise.all([
-            adminDb.collection("students").where("tenantId", "==", tenantId).get().catch(() => ({ docs: [] } as any)),
-            adminDb.collection("staff").where("tenantId", "==", tenantId).get().catch(() => ({ docs: [] } as any)),
-            adminDb.collection("ai_usage").where("tenantId", "==", tenantId).get().catch(() => ({ docs: [] } as any)),
+          // T11: usage counts come from the repositories, not adminDb.
+          // Each call falls back independently (as the old per-query
+          // .catch(() => empty) did), so one failing count zeroes only itself.
+          const safe = async <T>(promise: Promise<T>, fallback: T): Promise<T> => {
+            try {
+              return await promise;
+            } catch {
+              return fallback;
+            }
+          };
+          const [studentCountResult, staffCountResult, rawAiDocs] = await Promise.all([
+            safe(studentRepo.countNonDeleted(tenantId), 0),
+            safe(staffRepo.countNonTerminated(tenantId), 0),
+            safe(aiUsageRepo.findByTenant(tenantId), []),
           ]);
+          studentCount = studentCountResult;
+          staffCount = staffCountResult;
 
-          studentCount = (studentsSnap.docs || []).filter((d: any) => !d.data()?.deleted).length;
-          staffCount = (staffSnap.docs || []).filter((d: any) => !d.data()?.deleted && d.data()?.status !== "terminated").length;
-          
           // Reconcile current calendar month successful AI calls
-          const rawAiDocs = aiSnap.docs || [];
-          const currentMonthDocs = rawAiDocs.filter((d: any) => {
-            const data = d.data() || {};
+          const currentMonthDocs = rawAiDocs.filter((data) => {
             if (data.success === false) return false;
             let dateVal: Date | null = null;
             if (data.createdAt?.toDate) dateVal = data.createdAt.toDate();
             else if (data.createdAt) dateVal = new Date(data.createdAt);
-            else if (data.timestamp?.toDate) dateVal = data.timestamp.toDate();
-            else if (data.timestamp) dateVal = new Date(data.timestamp);
+            else if ((data.timestamp as { toDate?: () => Date } | undefined)?.toDate) {
+              dateVal = (data.timestamp as { toDate: () => Date }).toDate();
+            } else if (typeof data.timestamp === "string" || data.timestamp instanceof Date) {
+              dateVal = new Date(data.timestamp);
+            }
             if (!dateVal || isNaN(dateVal.getTime())) return true;
             return dateVal >= startOfMonth;
           });
@@ -57,15 +79,14 @@ export const GET = withErrorHandler(
           aiCalls = 0;
         }
 
-        const isDemoSchool =
-          tenantId === "tenant_ghs_sahiwal" ||
-          tenantId?.includes("ghs_sahiwal") ||
-          tenantId === "default" ||
-          (user?.email && user.email.includes("ghssahiwal"));
+        // T6: quota comes strictly from the plan or the subscription's
+        // explicit custom limit — never from a tenant/email string match.
+        // `limits` is a stored document field not present on the
+        const planId = subDoc.planId || "free";
         const resolvedLimits = {
-          ...(subscription as any)?.limits,
-          aiMonthlyQuota: isDemoSchool ? 500 : ((subscription as any)?.limits?.aiMonthlyQuota || plan.maxAiQuota || 50),
-          maxAiQuota: isDemoSchool ? 500 : ((subscription as any)?.limits?.maxAiQuota || plan.maxAiQuota || 50),
+          ...subDoc.limits,
+          aiMonthlyQuota: resolveAiQuotaLimit(planId, subDoc.limits?.aiMonthlyQuota ?? subDoc.limits?.maxAiQuota),
+          maxAiQuota: resolveAiQuotaLimit(planId, subDoc.limits?.maxAiQuota ?? subDoc.limits?.aiMonthlyQuota),
         };
 
         return createSuccessResponse({

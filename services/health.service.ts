@@ -23,11 +23,13 @@ import { AuditService } from "./AuditService";
 import { ValidationService } from "./ValidationService";
 import { UpsertHealthSchema } from "@/validators/health";
 import { HealthPersistenceMapper } from "@/lib/mappers/HealthPersistenceMapper";
+import { SUPER_ADMIN_ROLES } from "@/lib/auth/rbac-guard";
 import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
 import { invalidateCache } from "@/lib/cache";
 import type { IHealthRepository } from "@/interfaces/IHealthRepository";
 import type { IHealthService } from "@/interfaces/IHealthService";
 import type { StudentDocument } from "@/documents/StudentDocument";
+import type { StaffDocument } from "@/documents/StaffDocument";
 import type {
   HealthDirectoryEntry,
   HealthRecord,
@@ -35,7 +37,7 @@ import type {
   TeacherHealthEntry,
 } from "@/types/health";
 
-const ADMIN_ROLES = new Set(["admin", "schoolAdmin", "superAdmin", "super_admin"]);
+const ADMIN_ROLES = new Set(["admin", "schoolAdmin", ...SUPER_ADMIN_ROLES]);
 
 export class HealthService implements IHealthService {
   private audit: AuditService;
@@ -73,7 +75,7 @@ export class HealthService implements IHealthService {
     const records = await this.repo.listByTenant(tenantId);
     const byStudent = new Map(records.map((r) => [r.studentId, r]));
     const entries: HealthDirectoryEntry[] = students
-      .filter((s) => !(s as any).deleted)
+      .filter((s) => !s.deleted)
       .map((s) => {
         const doc = byStudent.get(s.id);
         const record = doc
@@ -248,12 +250,12 @@ export class HealthService implements IHealthService {
   /** Same lookup as ParentsService.isParentOf: parent doc ID is the Auth UID. */
   async isParentOf(userId: string, studentId: string, tenantId: string): Promise<boolean> {
     const parent = await this.parentsRepo.findById(userId, tenantId);
-    return (parent as any)?.studentIds?.includes(studentId) ?? false;
+    return parent?.studentIds?.includes(studentId) ?? false;
   }
 
   async getChildIds(userId: string, tenantId: string): Promise<string[]> {
     const parent = await this.parentsRepo.findById(userId, tenantId);
-    return (parent as any)?.studentIds || [];
+    return parent?.studentIds || [];
   }
 
   /** Students in the teacher's assigned classes (empty when unassigned). */
@@ -263,14 +265,18 @@ export class HealthService implements IHealthService {
   ): Promise<(StudentDocument & { id: string })[]> {
     const staff = await this.staffRepo.findByEmail(tenantId, teacherEmail);
     if (!staff) return [];
-    const assigned: string[] = (staff as any)?.academic?.classesAssigned ||
-      (staff as any)?.classesAssigned ||
+    const staffWithLegacyAcademic = staff as StaffDocument & {
+      academic?: { classesAssigned?: string[] };
+    };
+    const assigned: string[] =
+      staffWithLegacyAcademic.academic?.classesAssigned ||
+      staffWithLegacyAcademic.classesAssigned ||
       [];
     if (assigned.length === 0) return [];
     const students = (await this.studentRepo.findAll(tenantId)) as unknown as (StudentDocument & {
       id: string;
     })[];
-    return students.filter((s) => !(s as any).deleted && this.studentInAssignedClasses(s, assigned));
+    return students.filter((s) => !s.deleted && this.studentInAssignedClasses(s, assigned));
   }
 
   /**

@@ -17,13 +17,14 @@ export function SmartConfigurationWizard({ onGenerated, initialConfig }: { onGen
   const [countryId, setCountryId] = useState(initialConfig?.school?.country?.toLowerCase() || "pk");
   const [currency, setCurrency] = useState(initialConfig?.currency || "PKR");
   
-  // 🚀 Manual Inputs
+  // 🚀 Manual Inputs — T8: the pre-filled value is the neutral default
+  // ["A"] only; the tenant types their real sections here.
   const [sections, setSections] = useState(
     Array.isArray(initialConfig?.academic?.sectionNames)
       ? initialConfig.academic.sectionNames.join(", ")
       : (Array.isArray(initialConfig?.sectionNames)
           ? initialConfig.sectionNames.join(", ")
-          : (initialConfig?.sections?.join(", ") || "A, B, C"))
+          : (initialConfig?.sections?.join(", ") || "A"))
   ); 
   const [facilities, setFacilities] = useState(""); // For Grounds, Rooms, etc.
   
@@ -132,7 +133,7 @@ export function SmartConfigurationWizard({ onGenerated, initialConfig }: { onGen
         curriculumId: systemId || initialConfig?.school?.curriculumId || "custom",
         boardName: authorities.find((a: any) => a.id === authorityId)?.name || initialConfig?.school?.boardName || "Custom Board",
         country: countryId.toUpperCase(),
-        sections: parsedSections.length ? parsedSections : ["A", "B", "C"]
+        sections: parsedSections.length ? parsedSections : ["A"]
       },
       academicStructure: {
         ...baseStructure,

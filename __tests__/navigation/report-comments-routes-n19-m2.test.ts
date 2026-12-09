@@ -35,7 +35,13 @@ describe("N19 — Report Comments page exists and is wired", () => {
   });
 
   it("the sidebar and menu config link to the teacher page (zero-404 guard)", () => {
-    expect(readFileSync(SIDEBAR, "utf8")).toContain("/teacher/report-comments");
+    // F3: the sidebar no longer keeps a private menu copy — it renders the
+    // canonical menu config through the shared filter rule, so the link
+    // lives in the config (asserted below) and the sidebar is asserted to
+    // consume that config rather than its own list of paths.
+    expect(readFileSync(SIDEBAR, "utf8")).toContain("getFilteredMenu");
+    expect(readFileSync(SIDEBAR, "utf8")).toContain("lib/config/menu.config");
+    expect(readFileSync(SIDEBAR, "utf8")).not.toContain("const MENU_GROUPS");
     expect(readFileSync(MENU_CONFIG, "utf8")).toContain("/teacher/report-comments");
   });
 });

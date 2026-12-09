@@ -2,6 +2,7 @@
 
 import { useAuth } from "@/context/AuthContext";
 import { ROLE_PERMISSIONS, Role } from "@/lib/auth/roles";
+import { isSuperAdmin } from "@/lib/auth/rbac-guard";
 import { Permission } from "@/lib/auth/permissions";
 
 export const usePermission = () => {
@@ -34,6 +35,6 @@ export const usePermission = () => {
     hasPermission, 
     hasAllPermissions, 
     role: user?.role as Role | undefined,
-    isSuperAdmin: user?.role === "superAdmin"
+    isSuperAdmin: isSuperAdmin(user?.role)
   };
 };

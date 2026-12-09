@@ -2,6 +2,7 @@ import { CreateFeeSchema } from "@/dto/CreateFeeDTO";
 import { normalizeBillingMonth } from "@/services/fees.service";
 import { getTenantContextSnapshot } from "@/lib/ai/tenant-snapshot";
 import { StudentRepository } from "@/repositories/student.repository";
+import { TenantRepository } from "@/repositories/tenant.repository";
 import { stripMarkdown } from "@/components/ui/FormattedAiText";
 
 jest.mock("@/repositories/student.repository");
@@ -122,7 +123,15 @@ describe("Phase 18 Batch 2 - Final Closure Remediation QA Test Suite", () => {
         { classGrade: "Class 1", section: "B" },
         { classGrade: "Class 2", section: "A" },
       ]);
+      // T6: the school name in the snapshot comes from the tenant's own
+      // stored document — not from a hardcoded fallback. Seed the tenant
+      // doc with the school's name so this test still asserts the
+      // data-driven path (previously it asserted the removed fallback).
+      const findByIdSpy = jest
+        .spyOn(TenantRepository.prototype, "findById")
+        .mockResolvedValue({ id: "tenant_ghs_sahiwal", name: "Government High School Sahiwal" } as any);
       const snapshot = await getTenantContextSnapshot("tenant_ghs_sahiwal");
+      findByIdSpy.mockRestore();
       expect(snapshot).toContain("Government High School Sahiwal");
       expect(snapshot).toContain("2026-2027");
       expect(snapshot).toContain("Class 1: 3 students");
