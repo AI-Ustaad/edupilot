@@ -11,10 +11,14 @@ export interface Assignment {
   section: string;
   subject: string;
   dueDate?: string | null;
+  /** Total marks the assignment is graded out of. Defaults to 100. */
+  totalMarks?: number;
   createdBy: string;
   createdAt: Date;
   updatedAt?: Date;
 }
+
+export type AssignmentSubmissionStatus = "assigned" | "submitted" | "graded";
 
 export interface AssignmentSubmission {
   id: string;
@@ -24,6 +28,17 @@ export interface AssignmentSubmission {
   studentName: string;
   fileUrl: string;
   fileName: string;
+  /** Text submission (alternative to a file). */
+  textContent?: string;
+  /** assigned → submitted → graded; teacher `reopen` resets to assigned. */
+  status?: AssignmentSubmissionStatus;
+  submittedAt?: Date | string | null;
+  /** True when submitted after the assignment due date. */
+  late?: boolean;
+  marksObtained?: number | null;
+  feedback?: string;
+  gradedBy?: string | null;
+  gradedAt?: Date | string | null;
   submittedBy: string;
   createdAt: Date;
 }

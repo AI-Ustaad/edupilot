@@ -119,6 +119,38 @@ export const useParentTranscripts = (studentId?: string, term?: string) => {
   });
 };
 
+// 🔄 Fetch Child Assignments with per-assignment status (LMS #6)
+export const useParentAssignments = (studentId?: string) => {
+  const { user } = useAuth();
+  const tenantId = user?.tenantId || "unknown";
+
+  return useQuery({
+    queryKey: ["parents", tenantId, "assignments", studentId || "all"],
+    queryFn: async () => {
+      const qs = studentId ? `?studentId=${studentId}` : "";
+      const res = await apiClient.get(`/parents/assignments${qs}`);
+      return safeArray(res);
+    },
+    enabled: !!tenantId && tenantId !== "unknown" && user?.role === 'parent',
+  });
+};
+
+// 🔄 Fetch Child Online Exams with attempt + submission status (LMS #6)
+export const useParentExams = (studentId?: string) => {
+  const { user } = useAuth();
+  const tenantId = user?.tenantId || "unknown";
+
+  return useQuery({
+    queryKey: ["parents", tenantId, "exams", studentId || "all"],
+    queryFn: async () => {
+      const qs = studentId ? `?studentId=${studentId}` : "";
+      const res = await apiClient.get(`/parents/exams${qs}`);
+      return safeArray(res);
+    },
+    enabled: !!tenantId && tenantId !== "unknown" && user?.role === 'parent',
+  });
+};
+
 // 🔄 Fetch All Parents (Admin)
 export const useParents = () => {
   const { user } = useAuth();
