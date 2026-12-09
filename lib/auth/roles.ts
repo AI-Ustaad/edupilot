@@ -19,6 +19,10 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
     "audit.view",
     "ledger.view",
     "buses.view", "buses.create", "buses.update", "buses.delete",
+    // Transport (Dec 2026, feature #8): routes / drivers / boarding.
+    // Same bug class as B11/syllabus — the Transport admin page and its
+    // API routes gate on these, so the role must hold them.
+    "transport.view", "transport.create", "transport.update", "transport.delete", "transport.mark", "transport.manage",
     "homework.create", "homework.view", "homework.delete",
     "assignments.view", "assignments.create", "assignments.grade", "assignments.delete",
     "quizzes.view", "quizzes.create", "quizzes.grade", "quizzes.delete",
