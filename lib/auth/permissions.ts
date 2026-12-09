@@ -65,6 +65,8 @@ const BASE_PERMISSIONS = {
   // Additional modules
   promotions: makeActions("promotions"),
   certificates: makeActions("certificates"),
+  transcripts: makeActions("transcripts"),
+  idCards: makeActions("idCards"),
   notices: makeActions("notices"),
   notifications: makeActions("notifications"),
   results: makeActions("results"),
