@@ -8,6 +8,7 @@ const PUBLIC_PATHS = [
   "/signup",
   "/callback",
   "/onboarding",
+  "/admissions",
   "/api/auth/login",
   "/api/auth/register-user",
   "/api/auth/parent-login",
@@ -16,6 +17,8 @@ const PUBLIC_PATHS = [
   "/api/v1/auth/parent-login",
   "/api/v1/auth/session",
   "/api/v1/auth/logout",
+  "/api/v1/admissions/public/config",
+  "/api/v1/admissions/public/applications",
   "/api/v1/stripe/webhook",
   "/api/webhooks/qstash",
   "/api/health",
@@ -31,6 +34,7 @@ const PUBLIC_PREFIXES = [
   "/api/v1/auth/parent-login",
   "/api/v1/auth/session",
   "/api/v1/auth/logout",
+  "/api/v1/admissions/public/",
 ];
 
 /**
