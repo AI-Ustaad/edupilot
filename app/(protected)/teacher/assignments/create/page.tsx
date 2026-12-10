@@ -5,9 +5,10 @@ import { Loader2, Plus, Calendar } from "lucide-react";
 import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useClasses } from "@/hooks/useClasses";
+import { useSections } from "@/hooks/useSections";
 import { useSettings } from "@/hooks/useSettings";
 import { useCreateAssignment } from "@/hooks/useTeacher";
-import { formatClassLabel, cleanSectionName, extractUniqueClasses } from "@/lib/utils/formatClassLabel";
+import { extractUniqueClasses } from "@/lib/utils/formatClassLabel";
 
 export default function CreateAssignmentPage() {
   const router = useRouter();
@@ -20,17 +21,11 @@ export default function CreateAssignmentPage() {
   const [form, setForm] = useState({ title: "", description: "", classGrade: "", section: "", subject: "", dueDate: "", totalMarks: 100 });
   const [error, setError] = useState("");
 
-  const availableSections = useMemo(() => {
-    if (!form.classGrade) return [];
-    const norm = formatClassLabel(form.classGrade);
-    const matched = classes.filter((c: any) => formatClassLabel(c.classGrade || c.name) === norm);
-    const set = new Set<string>();
-    matched.forEach((c: any) => {
-      const s = cleanSectionName(c.sectionName || c.section);
-      if (s) set.add(s);
-    });
-    return set.size > 0 ? Array.from(set).sort() : ["A", "B", "C"];
-  }, [classes, form.classGrade]);
+  // T8: sections from tenant data (sections collection for the selected
+  // class, else the published config), never the literal ["A","B","C"].
+  // Empty until a class is picked, as before.
+  const { sections: classSections, isDefault: sectionsAreDefault } = useSections(form.classGrade || undefined);
+  const availableSections = form.classGrade ? classSections : [];
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -70,6 +65,7 @@ export default function CreateAssignmentPage() {
                 <option value="">Select Section</option>
                 {availableSections.map((sec: string) => <option key={sec} value={sec}>{sec}</option>)}
               </select>
+              {sectionsAreDefault && form.classGrade && <p className="text-[11px] text-gray-500 mt-1">Default section — configure sections in School Setup.</p>}
             </div>
             <div>
               <label className="text-sm font-bold text-gray-700 block mb-1">Subject *</label>

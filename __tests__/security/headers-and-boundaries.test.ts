@@ -41,10 +41,10 @@ describe('Phase 9 — Production Security Headers & Error Boundaries Verificatio
       expect(header?.value).toBe('strict-origin-when-cross-origin');
     });
 
-    it('enforces Permissions-Policy allowing self camera and blocking unauthorized sensors', () => {
+    it('enforces Permissions-Policy blocking camera, microphone and geolocation (T9: none are used — no getUserMedia in app/components/lib)', () => {
       const header = headersList.find((h) => h.key === 'Permissions-Policy');
       expect(header).toBeDefined();
-      expect(header?.value).toBe('camera=(self), microphone=(), geolocation=()');
+      expect(header?.value).toBe('camera=(), microphone=(), geolocation=()');
     });
 
     it('enforces Strict-Transport-Security (HSTS) with 2-year max-age, includeSubDomains, and preload', () => {

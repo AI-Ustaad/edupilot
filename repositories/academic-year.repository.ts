@@ -38,6 +38,19 @@ export class AcademicYearRepository extends BaseRepository<AcademicYear> impleme
     }
   }
 
+  /** The tenant's current academic year (isCurrent === true), or null. */
+  async findCurrent(tenantId: string): Promise<(AcademicYear & { id: string }) | null> {
+    const snapshot = await this.db
+      .collection(this.collectionName)
+      .where("tenantId", "==", tenantId)
+      .where("isCurrent", "==", true)
+      .limit(1)
+      .get();
+    if (snapshot.empty) return null;
+    const doc = snapshot.docs[0];
+    return { id: doc.id, ...doc.data() } as AcademicYear & { id: string };
+  }
+
   async createIfAbsentByName(
     name: string,
     data: { startDate: string; endDate: string; isCurrent: boolean; tenantId: string; createdBy?: string },

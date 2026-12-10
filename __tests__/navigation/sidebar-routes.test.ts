@@ -71,25 +71,20 @@ describe("Navigation Route Verification (DEF-004 - 100% Zero-404 Guarantee)", ()
     expect(brokenRoutes).toEqual([]);
   });
 
-  it("verifies all route paths extracted from SidebarLayout.tsx correspond to a real page.tsx on disk", () => {
+  it("SidebarLayout renders the single canonical menu (F3 drift guard) — no private menu copy", () => {
+    // F3: SidebarLayout used to keep a private ~185-line MENU_GROUPS copy
+    // that disagreed with lib/config/menu.config.ts (different Finance
+    // labels, extra/missing items, different grouping). It now renders the
+    // canonical config through the shared filter rule, so there is exactly
+    // one menu definition and the route-existence guarantee for it lives
+    // in the test above (menu.config.ts). This test guards the unification
+    // itself: it fails if a private menu copy is reintroduced.
     const sidebarFilePath = path.resolve(process.cwd(), "components/SidebarLayout.tsx");
     const content = fs.readFileSync(sidebarFilePath, "utf8");
 
-    // Extract path: "..." or path: '...'
-    const matches = Array.from(content.matchAll(/path:\s*["']([^"']+)["']/g));
-    const paths = Array.from(new Set(matches.map(m => m[1])));
-
-    expect(paths.length).toBeGreaterThan(0);
-    const brokenRoutes: string[] = [];
-
-    for (const routePath of paths) {
-      const exists = pageExistsForRoute(routePath);
-      if (!exists) {
-        brokenRoutes.push(routePath);
-      }
-    }
-
-    expect(brokenRoutes).toEqual([]);
+    expect(content).not.toContain("const MENU_GROUPS");
+    expect(content).toContain("getFilteredMenu");
+    expect(content).toContain("lib/config/menu.config");
   });
 });
 

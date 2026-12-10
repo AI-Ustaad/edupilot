@@ -9,6 +9,7 @@ export interface IStudentRepository {
   count(...args: any[]): Promise<any>;
   countByClass(...args: any[]): Promise<any>;
   countByClassAndSection(...args: any[]): Promise<any>;
+  countNonDeleted(tenantId: string): Promise<number>;
   create(...args: any[]): Promise<any>;
   delete(...args: any[]): Promise<any>;
   exists(...args: any[]): Promise<any>;
@@ -36,4 +37,6 @@ export interface IStudentRepository {
   studentAnalytics(...args: any[]): Promise<any>;
   timeline(...args: any[]): Promise<any>;
   update(...args: any[]): Promise<any>;
+  /** T11: raw student documents for one tenant (tenantId-only query). */
+  listRawByTenant(tenantId: string): Promise<any>;
 }

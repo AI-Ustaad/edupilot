@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic';
 import { withAuth, withTenant, withErrorHandler } from "@/route-helpers";
 import { withPermission } from "@/lib/auth/rbac";
+import { isSuperAdmin } from "@/lib/auth/rbac-guard";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { createSuccessResponse, createErrorResponse, createApiResponse } from "@/lib/api/response";
 import { ChatService } from "@/services/chat.service";
@@ -13,7 +14,7 @@ export async function resolveParentChatAdmin(tenantId: string): Promise<string |
   const userRepo = new UserRepository();
   const users = await userRepo.findAllByTenant(tenantId);
   const admin = users.find((u: any) =>
-    ["admin", "schoolAdmin", "superAdmin", "super_admin"].includes(u.role)
+    ["admin", "schoolAdmin"].includes(u.role) || isSuperAdmin(u.role)
   );
   return admin?.uid || null;
 }

@@ -27,8 +27,8 @@ import { useParents, useCreateParent, useDeleteParent } from "@/hooks/useParents
 import { TableSkeleton } from "@/components/ui/skeleton/TableSkeleton";
 import { useToast } from "@/components/ToastProvider";
 import {
-  resolvePhoneForCreate,
   resolvePhoneForEdit,
+  resolvePhoneForParentCreate,
   isPlaceholderEmail,
   isValidEmailAddress,
   PLACEHOLDER_EMAIL_MESSAGE,
@@ -58,13 +58,28 @@ export default function ManageParents() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     // B21 shared validation: a freshly typed phone must normalise to a
-    // valid 11-digit number and is stored canonical; a pre-filled guardian
-    // phone is judged by the edit rule so an unchanged legacy number never
-    // blocks creating the portal account; placeholder emails are rejected.
+    // valid 11-digit number and is stored canonical — EXCEPT when it is
+    // the stored guardian phone of a linked student (the number exactly
+    // as recorded in the directory, e.g. legacy 10-digit 0303341057):
+    // that number is already on file, so it passes through unchanged by
+    // the edit rule and never blocks creating the portal account. A
+    // pre-filled guardian phone is judged by the edit rule; placeholder
+    // emails are rejected.
+    const linkedGuardianPhones = form.studentIds
+      .map((id) => students.find((s: any) => s.id === id))
+      .map(
+        (s: any) =>
+          s?.guardianPhone ||
+          s?.guardian?.phone ||
+          s?.phone ||
+          s?.emergencyContactPhone ||
+          "",
+      )
+      .filter(Boolean);
     const phoneResult =
       prefilledPhone !== null
         ? resolvePhoneForEdit(form.phone, prefilledPhone)
-        : resolvePhoneForCreate(form.phone);
+        : resolvePhoneForParentCreate(form.phone, linkedGuardianPhones);
     if ("error" in phoneResult) {
       showToast(phoneResult.error, "error");
       return;
@@ -109,8 +124,9 @@ export default function ManageParents() {
   const handleInviteGuardian = (parent: any) => {
     const studentIds = (parent.students || []).map((s: any) => s.id);
     const cleanName = parent.fullName || "Parent";
-    const safeSlug = cleanName.toLowerCase().replace(/[^a-z0-9]/g, "");
-    const defaultEmail = parent.email && parent.email !== "—" ? parent.email : `parent.${safeSlug || "contact"}@ghssahiwal.edu.pk`;
+    // T6: never invent a login email for a guardian. When none is on
+    // file the field is left blank for the admin to enter.
+    const defaultEmail = parent.email && parent.email !== "—" ? parent.email : "";
     const defaultPhone = parent.phone && parent.phone !== "—" ? parent.phone : "";
     setForm({
       fullName: cleanName,
@@ -240,7 +256,7 @@ export default function ManageParents() {
                   <label className="text-xs font-bold text-gray-700 block mb-1">Login Email *</label>
                   <input 
                     type="email" 
-                    placeholder="parent@ghssahiwal.edu.pk" 
+                    placeholder="parent@yourschool.edu.pk" 
                     value={form.email} 
                     onChange={e => setForm({...form, email: e.target.value})} 
                     className="w-full border border-gray-300 rounded-xl p-3 focus:ring-2 focus:ring-blue-500 bg-gray-50 text-sm outline-none" 

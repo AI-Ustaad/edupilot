@@ -45,8 +45,8 @@ export default function PayrollPage() {
   const queryClient = useQueryClient();
   const { data: settings } = useSettings();
 
-  const schoolName = settings?.schoolName || (settings as any)?.school?.name || "Government High School Sahiwal";
-  const subtitle = settings?.affiliation || "Punjab Education Department • Government of the Punjab";
+  const schoolName = settings?.schoolName || settings?.school?.name || "Your School";
+  const subtitle = settings?.affiliation || "";
 
   const [selectedMonth, setSelectedMonth] = useState("November 2026");
   const [searchTerm, setSearchTerm] = useState("");

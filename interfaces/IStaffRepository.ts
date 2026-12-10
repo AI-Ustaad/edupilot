@@ -6,6 +6,8 @@ export interface IStaffRepository {
   bulkDelete(...args: any[]): Promise<any>;
   bulkUpdate(...args: any[]): Promise<any>;
   count(...args: any[]): Promise<any>;
+  countActive(tenantId: string): Promise<number>;
+  countNonTerminated(tenantId: string): Promise<number>;
   create(...args: any[]): Promise<any>;
   delete(...args: any[]): Promise<any>;
   exists(...args: any[]): Promise<any>;

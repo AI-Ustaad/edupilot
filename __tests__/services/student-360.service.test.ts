@@ -110,7 +110,7 @@ describe('StudentService.update', () => {
       section: 'A',
       admissionDate: '2025-04-01',
       phone: '111',
-      email: 'ada@example.test',
+      email: 'guardian.ada@school.edu.pk',
       address: 'Existing address',
       guardianName: 'Existing guardian',
       guardianRelation: 'Parent',
@@ -131,7 +131,7 @@ describe('StudentService.update', () => {
     const service = new StudentService(repository);
 
     await service.update('tenant-a', 'student-1', {
-      contacts: { phone: '999', email: 'ada@example.test', address: 'Existing address' },
+      contacts: { phone: '999', email: 'guardian.ada@school.edu.pk', address: 'Existing address' },
     } as any, 'admin-1');
 
     expect(repository.update).toHaveBeenCalledWith('student-1', expect.objectContaining({

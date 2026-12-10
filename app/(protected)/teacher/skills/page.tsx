@@ -3,9 +3,10 @@ import { useState, useMemo } from "react";
 import { Loader2, UserCheck, Star, History } from "lucide-react";
 import RequirePermission from "@/components/RequirePermission";
 import { useClasses } from "@/hooks/useClasses";
+import { useSections } from "@/hooks/useSections";
 import { useStudents } from "@/hooks/useStudents";
 import { useRecordSkill, useSkills } from "@/hooks/useTeacher";
-import { formatClassLabel, cleanSectionName, extractUniqueClasses, CANONICAL_SUBJECTS } from "@/lib/utils/formatClassLabel";
+import { extractUniqueClasses, CANONICAL_SUBJECTS } from "@/lib/utils/formatClassLabel";
 
 // Same term list as the Exams page — skills are stored per student/term/subject.
 const EXAM_TERMS = ["Final Exams", "1st Term", "2nd Term", "Monthly Test", "Mock Exams", "SBA"];
@@ -43,17 +44,11 @@ export default function SkillsPage() {
     return rows;
   }, [skillsData]);
 
-  const availableSections = useMemo(() => {
-    if (!classGrade) return [];
-    const norm = formatClassLabel(classGrade);
-    const matched = classesData.filter((c: any) => formatClassLabel(c.classGrade || c.name) === norm);
-    const set = new Set<string>();
-    matched.forEach((c: any) => {
-      const s = cleanSectionName(c.sectionName || c.section);
-      if (s) set.add(s);
-    });
-    return set.size > 0 ? Array.from(set).sort() : ["A", "B", "C"];
-  }, [classesData, classGrade]);
+  // T8: sections from tenant data (sections collection for the selected
+  // class, else the published config), never the literal ["A","B","C"].
+  // Empty until a class is picked, as before.
+  const { sections: classSections, isDefault: sectionsAreDefault } = useSections(classGrade || undefined);
+  const availableSections = classGrade ? classSections : [];
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -68,7 +63,7 @@ export default function SkillsPage() {
   };
 
   return (
-    <RequirePermission permissions={["skills.create" as any]}>
+    <RequirePermission permissions={["skills.create"]}>
       <div className="max-w-2xl mx-auto p-6 space-y-6">
         <h1 className="text-2xl font-black text-gray-900 flex items-center gap-2 border-b pb-4">
           <Star className="text-yellow-500" /> Student Skills & Achievements
@@ -90,6 +85,7 @@ export default function SkillsPage() {
                 <option value="">Select Section</option>
                 {availableSections.map((s: string) => <option key={s} value={s}>{s}</option>)}
               </select>
+              {sectionsAreDefault && classGrade && <p className="text-[11px] text-gray-500 mt-1">Default section — configure sections in School Setup.</p>}
             </div>
           </div>
 

@@ -22,6 +22,9 @@ function makeRepository(overrides: Record<string, unknown> = {}) {
 
 function nestedInput(rollNumber?: string | number) {
   return {
+    // Guardian email is required on create (feature #2, 8 Dec 2026);
+    // the fixture supplies a real non-placeholder address.
+    guardianEmail: "guardian@school.edu.pk",
     identity: { admissionNumber: "ADM-TEST-1", rollNumber },
     personal: { firstName: "Test", lastName: "Student", gender: "Male" },
     academic: {
@@ -90,6 +93,9 @@ describe("StudentService roll numbers (B23)", () => {
       fullName: "No Roll Student",
       classGrade: "Class 1",
       section: "A",
+      // Stored record already carries a guardian email, so the update
+      // path does not demand a new one (feature #2).
+      guardianEmail: "guardian@school.edu.pk",
       metadata: {},
       // no rollNumber — the record that renders as "N/A" in the list
     };
@@ -116,6 +122,7 @@ describe("StudentService roll numbers (B23)", () => {
       classGrade: "Class 1",
       section: "A",
       rollNumber: "46",
+      guardianEmail: "guardian@school.edu.pk",
       metadata: {},
     };
     const repository = makeRepository({

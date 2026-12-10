@@ -99,6 +99,24 @@ function getStartOfMonth(): Date {
 }
 
 /**
+ * Resolves a tenant's monthly AI call quota strictly from its plan or an
+ * explicit custom limit stored on the subscription.
+ *
+ * T6: there is deliberately NO demo-tenant bypass here. Quota must never
+ * depend on a string match against the tenantId or a user's email — any
+ * demo allowance belongs on the tenant/subscription document as
+ * `limits.aiMonthlyQuota` / `limits.maxAiQuota` (the `customQuota`
+ * argument), never in code.
+ */
+export function resolveAiQuotaLimit(planId: string, customQuota?: number): number {
+  if (typeof customQuota === "number" && Number.isFinite(customQuota) && customQuota >= 0) {
+    return customQuota;
+  }
+  const plan = PLANS[planId] || PLANS.free;
+  return plan.maxAiQuota ?? 50;
+}
+
+/**
  * Validates tenant subscription status and monthly AI usage limit.
  */
 export async function checkTenantAiQuota(
@@ -144,11 +162,9 @@ export async function checkTenantAiQuota(
       };
     }
 
-    // 2. Resolve quota ceiling (demo school tenant gets standard 500 AI monthly allowance)
-    const isDemoSchool = tenantId === "tenant_ghs_sahiwal" || tenantId?.includes("ghs_sahiwal");
-    const plan = PLANS[planId] || PLANS.free;
-    const defaultQuota = isDemoSchool ? 500 : (plan.maxAiQuota ?? 50);
-    const maxQuota = typeof customQuota === "number" ? customQuota : defaultQuota;
+    // 2. Resolve quota ceiling from the plan or the subscription's
+    // explicit custom limit — never from a tenant/email string match.
+    const maxQuota = resolveAiQuotaLimit(planId, customQuota);
 
     // 3. Count billable invocations for current calendar month (only successful AI calls count)
     const startOfMonth = getStartOfMonth();

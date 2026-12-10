@@ -6,7 +6,6 @@ import { FeeStructureRepository } from "@/repositories/fee-structure.repository"
 import { createSuccessResponse, createApiResponse, createErrorResponse } from "@/lib/api/response";
 import { validateFeeStructureAmounts } from "@/lib/validation/fee-structure";
 import { invalidateCache } from "@/lib/cache";
-import { adminDb } from "@/lib/firebase-admin";
 
 const feeStructureRepo = new FeeStructureRepository();
 
@@ -98,59 +97,66 @@ export const POST = withErrorHandler(
         return createErrorResponse(400, validationError);
       }
 
-      const db = adminDb;
-      const batch = db.batch();
+      // T11: the batch write lives in FeeStructureRepository. The document
+      // shapes and ids below are unchanged from the adminDb version.
+      const entries: Array<{ id: string; data: any }> = [];
 
       // Upsert class monthly fees
       for (const cf of classFees) {
         const docId = `fee_struct_${tenantId}_${cf.classGrade.replace(/\s+/g, "_").toLowerCase()}`;
-        const ref = db.collection("fee_structures").doc(docId);
-        batch.set(ref, {
+        entries.push({
           id: docId,
-          name: `${cf.classGrade} Tuition Fee`,
-          feeType: "Tuition",
-          classGrade: cf.classGrade,
-          classId: cf.classGrade,
-          amount: Number(cf.amount),
-          frequency: "Monthly",
-          tenantId,
-          deleted: false,
-          updatedBy: userId,
-          updatedAt: new Date().toISOString(),
-        }, { merge: true });
+          data: {
+            id: docId,
+            name: `${cf.classGrade} Tuition Fee`,
+            feeType: "Tuition",
+            classGrade: cf.classGrade,
+            classId: cf.classGrade,
+            amount: Number(cf.amount),
+            frequency: "Monthly",
+            tenantId,
+            deleted: false,
+            updatedBy: userId,
+            updatedAt: new Date().toISOString(),
+          },
+        });
       }
 
       // Upsert fee categories
       for (const cat of categories) {
         const docId = `fee_cat_${tenantId}_${cat.name.replace(/\s+/g, "_").toLowerCase()}`;
-        const ref = db.collection("fee_structures").doc(docId);
-        batch.set(ref, {
+        entries.push({
           id: docId,
-          name: cat.name,
-          feeType: cat.feeType || "Other",
-          amount: Number(cat.amount),
-          frequency: cat.frequency || "Monthly",
-          tenantId,
-          deleted: false,
-          updatedBy: userId,
-          updatedAt: new Date().toISOString(),
-        }, { merge: true });
+          data: {
+            id: docId,
+            name: cat.name,
+            feeType: cat.feeType || "Other",
+            amount: Number(cat.amount),
+            frequency: cat.frequency || "Monthly",
+            tenantId,
+            deleted: false,
+            updatedBy: userId,
+            updatedAt: new Date().toISOString(),
+          },
+        });
       }
 
       // Save discounts configuration
       const discDocId = `fee_disc_${tenantId}`;
-      const discRef = db.collection("fee_structures").doc(discDocId);
-      batch.set(discRef, {
+      entries.push({
         id: discDocId,
-        name: "discounts_config",
-        discounts,
-        tenantId,
-        deleted: false,
-        updatedBy: userId,
-        updatedAt: new Date().toISOString(),
-      }, { merge: true });
+        data: {
+          id: discDocId,
+          name: "discounts_config",
+          discounts,
+          tenantId,
+          deleted: false,
+          updatedBy: userId,
+          updatedAt: new Date().toISOString(),
+        },
+      });
 
-      await batch.commit();
+      await feeStructureRepo.upsertFeeStructures(entries);
       await invalidateCache(`fees:structure:${tenantId}`);
 
       return createApiResponse(200, { classFees, categories, discounts }, "Fee structure updated successfully");

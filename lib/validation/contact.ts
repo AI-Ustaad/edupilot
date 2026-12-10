@@ -23,7 +23,7 @@ export const PAKISTANI_PHONE_MESSAGE =
   "Phone must be in 11-digit Pakistani format: 03XXXXXXXXX";
 
 export const PLACEHOLDER_EMAIL_MESSAGE =
-  "Please use a realistic school email domain (e.g. @ghssahiwal.edu.pk)";
+  "Please use a realistic school email domain (e.g. @yourschool.edu.pk)";
 
 /**
  * Normalise a Pakistani mobile number to canonical 11-digit form
@@ -102,6 +102,43 @@ export function resolvePhoneForEdit(
   const raw = value === null || value === undefined ? "" : String(value);
   const orig = original === null || original === undefined ? "" : String(original);
   if (raw === orig) return { value: raw };
+  return resolvePhoneForCreate(raw);
+}
+
+/**
+ * Resolve a phone typed into the parent CREATE form (fresh "Add Parent
+ * Portal Account" — not pre-filled via "Invite to Portal").
+ *
+ * The admin normally types the guardian's phone exactly as it appears in
+ * the Parents Directory — and every real guardian phone on file is a
+ * legacy 10-digit number (e.g. 0303341057). Creating the portal account
+ * does not create a new phone number, so when the typed value matches
+ * the stored guardian phone of one of the linked students (digits
+ * compared, so spaces/dashes do not matter) it passes through
+ * unchanged — the B21 edit rule — even when it is legacy. A number that
+ * matches no linked student is a genuinely new value and must normalise
+ * to a valid 11-digit number, exactly as resolvePhoneForCreate requires.
+ * Nothing is invented: a legacy number is never rewritten, and an
+ * unmatched legacy number is still rejected. Empty is allowed (phone is
+ * optional on parent creation; login is email-based).
+ */
+export function resolvePhoneForParentCreate(
+  value: unknown,
+  linkedGuardianPhones: unknown[],
+): PhoneResolution {
+  const raw = value === null || value === undefined ? "" : String(value).trim();
+  if (!raw) return { value: "" };
+  const typedDigits = raw.replace(/\D/g, "");
+  if (typedDigits) {
+    for (const stored of linkedGuardianPhones) {
+      const storedRaw =
+        stored === null || stored === undefined ? "" : String(stored).trim();
+      if (!storedRaw) continue;
+      if (storedRaw.replace(/\D/g, "") === typedDigits) {
+        return { value: storedRaw };
+      }
+    }
+  }
   return resolvePhoneForCreate(raw);
 }
 

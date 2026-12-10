@@ -10,8 +10,10 @@ import { useClasses } from "@/hooks/useClasses";
 import { useStudents } from "@/hooks/useStudents";
 import { useSettings } from "@/hooks/useSettings";
 import { useMarks, useSaveMarks } from "@/hooks/useExams";
+import { useCurrentAcademicYear } from "@/hooks/useCurrentAcademicYear";
 import { useToast } from "@/components/ToastProvider";
 import { calculateGrade as getUnifiedGrade } from "@/lib/utils/grading";
+import { findStoredMark, storedMarkValue } from "@/lib/marks/entry-values";
 import { formatClassLabel, cleanSectionName, extractUniqueClasses, CANONICAL_SUBJECTS, canonicalizeSubject, deduplicateSubjects, normalizeTerm } from "@/lib/utils/formatClassLabel";
 
 const EXAM_TERMS = ["Final Exams", "1st Term", "2nd Term"];
@@ -43,12 +45,29 @@ export default function MarksEntryPage() {
   }, [classesData, selectedClass]);
   
   const { data: settings } = useSettings();
+  // T2: the year saved with a mark comes from the tenant's current academic
+  // year — never a literal. While the hook loads, the payload omits the year
+  // and the server defaults it the same way.
+  const { academicYear: currentAcademicYear } = useCurrentAcademicYear();
   const subjects = useMemo(() => {
     return deduplicateSubjects(settings?.subjects);
   }, [settings?.subjects]);
 
   const { data: studentsData = [], isLoading: loadingStudents } = useStudents();
   const { data: allMarks = [], isLoading: loadingMarks, isFetching: fetchingMarks } = useMarks(selectedClass, selectedSection, selectedTerm);
+  // Typed view of the marks rows (T12: replaces explicit-any casts).
+  // A stored mark may carry legacy `examType` / `obtainedMarks` fields.
+  const marksList = allMarks as Array<{
+    studentId?: string;
+    studentName?: string;
+    rollNumber?: string | number;
+    term?: string;
+    examType?: string;
+    subject?: string;
+    marksObtained?: number;
+    obtainedMarks?: number;
+    totalMarks?: number;
+  }>;
   const saveMarkMutation = useSaveMarks();
 
   useEffect(() => {
@@ -72,52 +91,19 @@ export default function MarksEntryPage() {
 
   const getInputValue = (studentId: string, field: "obtained" | "total") => {
     if (marksEntry[studentId] && marksEntry[studentId][field] !== undefined) return marksEntry[studentId][field];
-    const targetSub = canonicalizeSubject(selectedSubject).toLowerCase();
-    const targetTerm = normalizeTerm(selectedTerm);
     const student = filteredStudents.find(s => s.id === studentId);
 
-    const existing = (allMarks as any[]).find((m: any) => {
-      const matchStudent = m.studentId === studentId || 
-        (student?.rollNumber && String(m.rollNumber) === String(student.rollNumber)) ||
-        (student?.fullName && m.studentName && m.studentName.toLowerCase() === student.fullName.toLowerCase());
-      const matchTerm = normalizeTerm(m.term || m.examType) === targetTerm;
-      const matchSub = canonicalizeSubject(m.subject).toLowerCase() === targetSub;
-      return matchStudent && matchTerm && matchSub;
+    // Stored mark only — no canonical fallback. When nothing is stored
+    // the input stays blank (obtained) / keeps the neutral default total,
+    // never an invented obtained value.
+    const existing = findStoredMark(marksList, {
+      studentId,
+      rollNumber: student?.rollNumber,
+      fullName: student?.fullName,
+      term: selectedTerm,
+      subject: selectedSubject,
     });
-
-    if (existing) {
-      if (field === 'obtained') {
-        const val = existing.marksObtained !== undefined ? existing.marksObtained : existing.obtainedMarks;
-        return val !== undefined && val !== null ? String(val) : "";
-      } else {
-        const val = existing.totalMarks !== undefined ? existing.totalMarks : 100;
-        return String(val);
-      }
-    }
-
-    // Canonical fallback for Class 10 Section A Imran Haider ONLY under Final Exams
-    if (targetTerm === "Final Exams" && norm(selectedClass).replace(/^class\s*/i, "") === "10" && norm(selectedSection).replace(/^section\s*/i, "") === "a" && (studentId === "103" || student?.rollNumber === 103 || student?.rollNumber === "103")) {
-      if (targetSub === "mathematics") return field === 'obtained' ? "90" : "100";
-      if (targetSub === "english") return field === 'obtained' ? "85" : "100";
-      if (targetSub === "general science") return field === 'obtained' ? "88" : "100";
-    }
-
-    // Canonical fallback for Class 1 Section A 1st Term (Ahmed Shah & Ayaan Shah)
-    if (targetTerm === "1st Term" && norm(selectedClass).replace(/^class\s*/i, "") === "1" && norm(selectedSection).replace(/^section\s*/i, "") === "a") {
-      const sName = (student?.fullName || "").toLowerCase();
-      const sRoll = String(student?.rollNumber || "");
-      const isAhmed = sRoll === "1" || sName.includes("ahmed shah") || studentId.includes("ahmed");
-      const isAyaan = sRoll === "2" || sName.includes("ayaan shah") || studentId.includes("ayaan");
-
-      if (isAhmed) {
-        if (targetSub === "english") return field === 'obtained' ? "88" : "100";
-        if (targetSub === "mathematics") return field === 'obtained' ? "92" : "100";
-      }
-      if (isAyaan) {
-        if (targetSub === "english") return field === 'obtained' ? "80" : "100";
-        if (targetSub === "mathematics") return field === 'obtained' ? "85" : "100";
-      }
-    }
+    if (existing) return storedMarkValue(existing, field);
 
     return field === 'obtained' ? "" : globalTotalMarks;
   };
@@ -175,14 +161,14 @@ export default function MarksEntryPage() {
         section: cleanSectionName(selectedSection), 
         term: normalizeTerm(selectedTerm), 
         examType: normalizeTerm(selectedTerm),
-        academicYear: "2025-2026",
+        academicYear: currentAcademicYear?.name,
         subject: canonicalizeSubject(selectedSubject),
         marksObtained: obtainedNum, 
         obtainedMarks: obtainedNum,
         totalMarks: totalNum, 
         percentage: Number(percentage), 
         grade: grade,
-      } as any);
+      });
       showToast(`${canonicalizeSubject(selectedSubject)} marks saved for ${student.name || student.fullName}!`, "success");
     } catch {
       setErrorMsg("Failed to save mark.");
@@ -224,14 +210,14 @@ export default function MarksEntryPage() {
           section: cleanSectionName(selectedSection),
           term: normalizeTerm(selectedTerm),
           examType: normalizeTerm(selectedTerm),
-          academicYear: "2025-2026",
+          academicYear: currentAcademicYear?.name,
           subject: canonicalizeSubject(selectedSubject),
           marksObtained: obtainedNum,
           obtainedMarks: obtainedNum,
           totalMarks: totalNum,
           percentage: Number(percentage),
           grade: grade,
-        } as any);
+        });
         savedCount++;
       }
       if (savedCount > 0) {
@@ -389,13 +375,16 @@ export default function MarksEntryPage() {
               const obtainedStr = getInputValue(student.id, "obtained");
               const totalStr = getInputValue(student.id, "total");
               const grade = calculateGrade(Number(obtainedStr), Number(totalStr));
-              const targetTerm = normalizeTerm(selectedTerm);
-              const targetSub = canonicalizeSubject(selectedSubject).toLowerCase();
-              const isSavedInDB = (allMarks as any[]).some((m: any) => 
-                (m.studentId === student.id || (student.rollNumber && String(m.rollNumber) === String(student.rollNumber))) && 
-                normalizeTerm(m.term || m.examType) === targetTerm && 
-                canonicalizeSubject(m.subject).toLowerCase() === targetSub
-              ) || (targetTerm === "Final Exams" && norm(selectedClass).replace(/^class\s*/i, "") === "10" && norm(selectedSection).replace(/^section\s*/i, "") === "a" && (student.id === "103" || student.rollNumber === 103 || student.rollNumber === "103") && ["mathematics", "english", "general science"].includes(targetSub));
+              // SAVED badge reflects a real stored mark only — the old
+              // clause also marked the Class 10-A Final Exams roll-103
+              // student SAVED with nothing stored. (T1-followup)
+              const isSavedInDB = findStoredMark(marksList, {
+                studentId: student.id,
+                rollNumber: student.rollNumber,
+                fullName: student.fullName,
+                term: selectedTerm,
+                subject: selectedSubject,
+              }) !== undefined;
 
               return (
                 <div key={student.id} className={`px-6 py-3 grid grid-cols-12 gap-4 items-center transition-colors ${isSavedInDB ? 'bg-blue-50/30' : 'bg-white hover:bg-slate-50'}`}>

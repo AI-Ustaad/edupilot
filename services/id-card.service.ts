@@ -8,7 +8,12 @@
 import { StudentRepository } from "@/repositories/student.repository";
 import type { IStudentRepository } from "@/interfaces/IStudentRepository";
 import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
+import { resolveSchoolDisplay } from "@/lib/tenant/tenant-display";
 import jsPDF from "jspdf";
+import type { StudentDocument } from "@/documents/StudentDocument";
+
+/** A student row as rendered on an ID card (legacy rows may use `className` / `sectionName`). */
+type IdCardStudent = StudentDocument & { id?: string; className?: string; sectionName?: string };
 
 const CARD_W = 85.6;
 const CARD_H = 54;
@@ -20,15 +25,18 @@ export class IdCardService {
     this.studentRepo = studentRepo ?? new StudentRepository();
   }
 
-  async generateIdCard(tenantId: string, studentId: string, schoolName?: string): Promise<Buffer> {
+  async generateIdCard(tenantId: string, studentId: string, schoolName?: string, academicYear?: string): Promise<Buffer> {
     const studentData = await this.studentRepo.findById(studentId, tenantId);
     if (!studentData) {
       throw new Error("Student not found");
     }
+    // T6: when the caller supplies no school name, resolve it from the
+    // tenant's stored data (neutral "Your School" when unconfigured).
+    const resolvedName = schoolName ?? (await resolveSchoolDisplay(tenantId)).name;
     const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: [CARD_W, CARD_H] });
-    renderIdCardFront(doc, studentData as any, schoolName);
+    renderIdCardFront(doc, studentData, resolvedName, academicYear);
     doc.addPage([CARD_W, CARD_H], "landscape");
-    renderIdCardBack(doc, studentData as any, schoolName);
+    renderIdCardBack(doc, studentData, resolvedName);
     return Buffer.from(doc.output("arraybuffer"));
   }
 
@@ -36,25 +44,27 @@ export class IdCardService {
     tenantId: string,
     classGrade: string,
     section: string,
-    schoolName?: string
+    schoolName?: string,
+    academicYear?: string
   ): Promise<Buffer> {
     const students = await this.studentRepo.findBySection(classGrade, section, tenantId);
     if (students.length === 0) {
       throw new Error("No students found");
     }
+    const resolvedName = schoolName ?? (await resolveSchoolDisplay(tenantId)).name;
     const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: [CARD_W, CARD_H] });
-    students.forEach((student: any, i: number) => {
+    students.forEach((student: IdCardStudent, i: number) => {
       if (i > 0) doc.addPage([CARD_W, CARD_H], "landscape");
-      renderIdCardFront(doc, student, schoolName);
+      renderIdCardFront(doc, student, resolvedName, academicYear);
       doc.addPage([CARD_W, CARD_H], "landscape");
-      renderIdCardBack(doc, student, schoolName);
+      renderIdCardBack(doc, student, resolvedName);
     });
     return Buffer.from(doc.output("arraybuffer"));
   }
 }
 
-function renderIdCardFront(doc: jsPDF, student: any, schoolName?: string): void {
-  const school = schoolName || "Government High School Sahiwal";
+function renderIdCardFront(doc: jsPDF, student: IdCardStudent, schoolName?: string, academicYear?: string): void {
+  const school = schoolName || "Your School";
   doc.setFillColor(30, 58, 138);
   doc.rect(0, 0, CARD_W, 14, "F");
   doc.setTextColor(255, 255, 255);
@@ -79,11 +89,13 @@ function renderIdCardFront(doc: jsPDF, student: any, schoolName?: string): void 
   doc.text(`Student ID: ${student?.id || "N/A"}`, 5, 40);
   doc.setFontSize(7);
   doc.setTextColor(100, 116, 139);
-  doc.text(`Issued: ${new Date().toLocaleDateString("en-GB")}  •  Session 2026-2027`, 5, 49);
+  // T2: the session year is received via parameter — never a literal. With
+  // none supplied the line omits the session rather than inventing one.
+  doc.text(`Issued: ${new Date().toLocaleDateString("en-GB")}${academicYear ? `  •  Session ${academicYear}` : ""}`, 5, 49);
 }
 
-function renderIdCardBack(doc: jsPDF, student: any, schoolName?: string): void {
-  const school = schoolName || "Government High School Sahiwal";
+function renderIdCardBack(doc: jsPDF, student: IdCardStudent, schoolName?: string): void {
+  const school = schoolName || "Your School";
   doc.setTextColor(15, 23, 42);
   doc.setFont("helvetica", "bold");
   doc.setFontSize(8);

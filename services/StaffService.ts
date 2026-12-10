@@ -22,9 +22,23 @@ import { EVENTS } from "@/lib/events/event-types";
 import { GeminiProvider } from "@/lib/ai/providers/GeminiProvider";
 import { StaffPersistenceMapper } from "@/lib/mappers/StaffPersistenceMapper";
 import { normalizePersonName } from "@/lib/utils/normalization";
-import { adminDb } from "@/lib/firebase-admin";
 import { invalidateCache } from "@/lib/cache";
 import { cascadeDeleteStaff } from "@/lib/deletion/cascade";
+import type { CascadeStore } from "@/lib/deletion/cascade";
+import { FirestoreCascadeStore } from "@/repositories/cascade-store.repository";
+import { SectionRepository } from "@/repositories/section.repository";
+import { UserRepository } from "@/repositories/user.repository";
+
+/**
+ * T11: cross-module repositories StaffService reaches through instead
+ * of adminDb. All optional with real defaults, so existing callers
+ * (and tests that construct with fewer args) are unaffected.
+ */
+export interface StaffCrossModuleDeps {
+  sections: Pick<SectionRepository, "listRawByTenant" | "update">;
+  users: Pick<UserRepository, "listRawByTenant" | "update">;
+  cascadeStore: CascadeStore;
+}
 
 function normalizeStaffInput(data: any): any {
   const result: any = { ...data };
@@ -81,13 +95,19 @@ export class StaffService implements IStaffService {
   private audit: AuditService;
   private attendanceRepo: AttendanceRepository;
   private aiProvider: GeminiProvider;
+  private readonly crossModule: StaffCrossModuleDeps;
 
-  constructor(repository?: IStaffRepository) {
+  constructor(repository?: IStaffRepository, crossModule?: Partial<StaffCrossModuleDeps>) {
     this.repository = repository ?? new StaffRepository();
     this.validation = new ValidationService();
     this.audit = new AuditService();
     this.attendanceRepo = new AttendanceRepository();
     this.aiProvider = new GeminiProvider();
+    this.crossModule = {
+      sections: crossModule?.sections ?? new SectionRepository(),
+      users: crossModule?.users ?? new UserRepository(),
+      cascadeStore: crossModule?.cascadeStore ?? new FirestoreCascadeStore(),
+    };
   }
 
   reconcileStaffEntities(docs: any[], tenantId: string): StaffEntity[] {
@@ -418,48 +438,41 @@ export class StaffService implements IStaffService {
       sectionAssignment?: string;
     }
   ): Promise<void> {
-    const db = (this.repository as any).db || adminDb;
-    if (!db) return;
+    // T11: sections and users come from repositories, never adminDb.
+    // One tenant-only read each, filtered in JS (no composite index
+    // needed) — the same rows the old per-class queries returned.
+    let sections: any[] = [];
+    try {
+      sections = await this.crossModule.sections.listRawByTenant(tenantId);
+    } catch (err) {
+      logger.warn("[StaffService] Could not list sections for teacher cascade", { metadata: { teacherId, err } });
+    }
 
     // 1. Sync Section / Classes teacher assignment
     try {
-      const secSnap = await db.collection("sections")
-        .where("tenantId", "==", tenantId)
-        .get();
-      
-      if (secSnap?.docs?.length) {
-        for (const doc of secSnap.docs) {
-          const d = doc.data();
-          const isAssigned = d.classTeacherId === teacherId || d.inchargeId === teacherId || d.incharge === teacherId || d.classTeacherName === updates.fullName;
-          if (isAssigned && updates.fullName) {
-            if (typeof doc.ref?.update === "function") {
-              await doc.ref.update({
-                classTeacherName: updates.fullName,
-                incharge: updates.fullName,
-                updatedAt: new Date().toISOString(),
-              });
-            }
-          }
+      for (const doc of sections) {
+        const d = doc as any;
+        const isAssigned = d.classTeacherId === teacherId || d.inchargeId === teacherId || d.incharge === teacherId || d.classTeacherName === updates.fullName;
+        if (isAssigned && updates.fullName) {
+          await this.crossModule.sections.update(doc.id, {
+            classTeacherName: updates.fullName,
+            incharge: updates.fullName,
+            updatedAt: new Date().toISOString(),
+          } as any, tenantId);
         }
       }
 
       // If specific classes are assigned, ensure those classes link this teacher
       if (updates.classesAssigned && updates.classesAssigned.length > 0) {
         for (const clsName of updates.classesAssigned) {
-          const clsSnap = await db.collection("sections")
-            .where("tenantId", "==", tenantId)
-            .where("classGrade", "==", clsName)
-            .get();
-          if (clsSnap?.docs?.length) {
-            for (const doc of clsSnap.docs) {
-              if (typeof doc.ref?.update === "function") {
-                await doc.ref.update({
-                  classTeacherId: teacherId,
-                  classTeacherName: updates.fullName || "Teacher",
-                  incharge: updates.fullName || "Teacher",
-                  updatedAt: new Date().toISOString(),
-                });
-              }
+          for (const doc of sections) {
+            if ((doc as any).classGrade === clsName) {
+              await this.crossModule.sections.update(doc.id, {
+                classTeacherId: teacherId,
+                classTeacherName: updates.fullName || "Teacher",
+                incharge: updates.fullName || "Teacher",
+                updatedAt: new Date().toISOString(),
+              } as any, tenantId);
             }
           }
         }
@@ -470,21 +483,15 @@ export class StaffService implements IStaffService {
 
     // 2. Sync linked User account in 'users' collection
     try {
-      const usersSnap = await db.collection("users")
-        .where("tenantId", "==", tenantId)
-        .get();
-      if (usersSnap?.docs?.length) {
-        for (const doc of usersSnap.docs) {
-          const u = doc.data();
-          const isMatch = u.staffId === teacherId || (updates.email && u.email?.toLowerCase() === updates.email.toLowerCase());
-          if (isMatch) {
-            const userPatch: Record<string, any> = { updatedAt: new Date().toISOString() };
-            if (updates.fullName) userPatch.displayName = updates.fullName;
-            if (updates.email) userPatch.email = updates.email;
-            if (typeof doc.ref?.update === "function") {
-              await doc.ref.update(userPatch);
-            }
-          }
+      const users = await this.crossModule.users.listRawByTenant(tenantId);
+      for (const doc of users) {
+        const u = doc as any;
+        const isMatch = u.staffId === teacherId || (updates.email && u.email?.toLowerCase() === updates.email.toLowerCase());
+        if (isMatch) {
+          const userPatch: Record<string, any> = { updatedAt: new Date().toISOString() };
+          if (updates.fullName) userPatch.displayName = updates.fullName;
+          if (updates.email) userPatch.email = updates.email;
+          await this.crossModule.users.update(doc.id, userPatch, tenantId);
         }
       }
     } catch (err) {
@@ -500,9 +507,9 @@ export class StaffService implements IStaffService {
     // their leave requests, payroll records and timetable assignments,
     // clear the class-teacher link and the linked login account (the
     // cascade never throws; a failing step only logs a warning and is
-    // visible in the returned counts).
-    const db = (this.repository as any).db || adminDb;
-    const cascade = await cascadeDeleteStaff(db, tenantId, id, staff?.personal?.fullName);
+    // visible in the returned counts). T11: the cascade runs against the
+    // injected CascadeStore, not a db handle.
+    const cascade = await cascadeDeleteStaff(this.crossModule.cascadeStore, tenantId, id, staff?.personal?.fullName);
     logger.info("[StaffService] Cascade delete completed", {
       metadata: { tenantId, staffId: id, cascade },
     });
@@ -527,8 +534,14 @@ export class StaffService implements IStaffService {
     }, tenantId);
   }
 
+  // F4: the staff total — real, current roster records only
+  // (StaffRepository.countActive / isCountedStaffRecord). The old
+  // BaseRepository.count() had no deleted filter, so it still counted
+  // bulk-soft-deleted staff and disagreed with the Dashboard and the
+  // directory. Used by rebuildStats and the staff quota checks: a
+  // deleted / archived member must not occupy a seat or inflate a total.
   async count(tenantId: string): Promise<number> {
-    return this.repository.count(tenantId);
+    return this.repository.countActive(tenantId);
   }
 
   async exists(id: string, tenantId: string): Promise<boolean> {

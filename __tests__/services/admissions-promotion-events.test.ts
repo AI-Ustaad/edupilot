@@ -133,6 +133,8 @@ describe("Student Admissions, Promotion & Creation Events (DEF-013, DEF-017, DEF
       const studentService = new StudentService(mockRepo);
       const result = await studentService.create(
         {
+          // Guardian email is required on create (feature #2, 8 Dec 2026).
+          guardianEmail: "guardian@school.edu.pk",
           identity: {
             rollNumber: "101",
           },

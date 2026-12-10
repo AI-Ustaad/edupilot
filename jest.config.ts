@@ -14,7 +14,20 @@ const config: Config.InitialOptions = {
         },
       },
     ],
+    // jose v6 is ESM-only (dist/webapi/*.js uses `import`); transform it to CJS
+    // so suites importing lib/auth/edge-session.ts can execute real assertions.
+    '^.+\\.jsx?$': [
+      'ts-jest',
+      {
+        tsconfig: {
+          jsx: 'react-jsx',
+          allowJs: true,
+        },
+      },
+    ],
   },
+  // Do not ignore jose in node_modules for transformation (default ignores all).
+  transformIgnorePatterns: ['/node_modules/(?!(jose)/)'],
   moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/$1',
   },

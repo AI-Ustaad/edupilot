@@ -26,6 +26,8 @@ function makeRepository(overrides: Record<string, unknown> = {}) {
 
 function nestedInput(firstName: string, lastName: string) {
   return {
+    // Guardian email is required on create (feature #2, 8 Dec 2026).
+    guardianEmail: "guardian@school.edu.pk",
     identity: { admissionNumber: "ADM-TEST-1", rollNumber: "45" },
     personal: { firstName, lastName, gender: "Male" },
     academic: {
@@ -46,6 +48,9 @@ const existingDoc = {
   classGrade: "Class 1",
   section: "A",
   status: "Active",
+  // Stored record already carries a guardian email, so the update
+  // path does not demand a new one (feature #2).
+  guardianEmail: "guardian@school.edu.pk",
   metadata: { version: 1, createdAt: "2026-11-01", updatedAt: "2026-11-01" },
 };
 

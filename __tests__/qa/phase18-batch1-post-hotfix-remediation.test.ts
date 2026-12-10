@@ -62,7 +62,7 @@ jest.mock("@/lib/firebase-admin", () => {
             return {
               empty: false,
               docs: [
-                { id: "fee_01", data: () => ({ id: "fee_01", studentId: "stu_1", tenantId: "tenant_ghs_sahiwal", status: "paid", amount: 5000, amountPaid: 5000, month: "November 2026" }) },
+                { id: "fee_01", data: () => ({ id: "fee_01", studentId: "stu_1", tenantId: "tenant_ghs_sahiwal", status: "paid", amount: 5000, amountPaid: 5000, month: "November 2026", paidAt: "2026-11-18T10:00:00.000Z" }) },
               ],
             };
           }
@@ -221,24 +221,49 @@ describe("Phase 18 Batch 1 Post-Hotfix Remediation QA Verification", () => {
   });
 
   describe("2. B1 & B2 (P0): Academic Year 2026-2027 & Unified /exams Marks Read Path", () => {
-    it("should return 2026-2027 as current and mark 2025-2026 as Completed", async () => {
+    // T2 (2026-12-09): rewritten — the old version asserted findAll() FORCED
+    // 2026-2027 to be current and marked 2025-2026 "Completed" for every
+    // tenant. findAll() is now a pure read: it returns the tenant's stored
+    // records exactly as stored and never injects or rewrites anything. The
+    // current year is resolved by getCurrentAcademicYear() instead.
+    it("should return stored academic years exactly as stored (no injection, no override)", async () => {
       const mockRepo: any = {
         findAllByTenant: jest.fn().mockResolvedValue([
           { id: "ay_1", name: "2025-2026", startDate: "2025-04-01", endDate: "2026-03-31", isCurrent: true, tenantId },
           { id: "ay_2", name: "2026-2027", startDate: "2026-04-01", endDate: "2027-03-31", isCurrent: false, tenantId },
         ]),
+        createIfAbsentByName: jest.fn(),
+        create: jest.fn(),
       };
       const ayService = new AcademicYearService(mockRepo);
       const years = await ayService.findAll(tenantId);
+      expect(years).toHaveLength(2);
       const current = years.find(y => y.isCurrent);
-      expect(current?.name).toBe("2026-2027");
+      expect(current?.name).toBe("2025-2026");
 
-      const completed = years.find(y => y.name === "2025-2026");
-      expect(completed?.isCurrent).toBe(false);
-      expect((completed as any)?.status).toBe("Completed");
+      const other = years.find(y => y.name === "2026-2027");
+      expect(other?.isCurrent).toBe(false);
+      expect((other as any)?.status).toBeUndefined();
+      expect(mockRepo.createIfAbsentByName).not.toHaveBeenCalled();
+      expect(mockRepo.create).not.toHaveBeenCalled();
+
+      // The stored current record is what getCurrentAcademicYear() reports.
+      const mockRepoWithCurrent: any = {
+        ...mockRepo,
+        findCurrent: jest.fn().mockResolvedValue(
+          { id: "ay_1", name: "2025-2026", startDate: "2025-04-01", endDate: "2026-03-31", isCurrent: true, tenantId },
+        ),
+      };
+      const currentYear = await new AcademicYearService(mockRepoWithCurrent).getCurrentAcademicYear(tenantId);
+      expect(currentYear.name).toBe("2025-2026");
+      expect(currentYear.source).toBe("record");
     });
 
-    it("should self-heal and return Class 1 Section A 1st Term marks for Ahmed Shah & Ayaan Shah", async () => {
+    // T1 (2026-12-09): the old "self-heal" seeded fabricated English /
+    // Mathematics marks for Ahmed Shah & Ayaan Shah on read. Reads are now
+    // pure reads: an empty store returns [] with no writes, and stored
+    // teacher-entered marks are returned exactly as stored.
+    it("should return [] (no writes) for Class 1 Section A 1st Term with an empty store, and return stored marks when present", async () => {
       const mockMarksRepo: any = {
         findWithFilters: jest.fn().mockResolvedValue([]),
         upsert: jest.fn().mockResolvedValue(undefined),
@@ -253,8 +278,19 @@ describe("Phase 18 Batch 1 Post-Hotfix Remediation QA Verification", () => {
       const marksService = new MarksService(mockMarksRepo, mockStudentRepo);
       const marks = await marksService.listMarks(tenantId, { classGrade: "Class 1", section: "A", term: "1st Term" });
 
-      // Upsert was called for English & Mathematics for both Ahmed and Ayaan (4 records)
-      expect(mockMarksRepo.upsert).toHaveBeenCalledTimes(4);
+      expect(marks).toEqual([]);
+      expect(mockMarksRepo.upsert).not.toHaveBeenCalled();
+      expect(mockStudentRepo.findAll).not.toHaveBeenCalled();
+
+      // Stored teacher-entered fixture marks are returned exactly as stored.
+      const stored = [
+        { id: "stu_1_1stTerm_English", studentId: "stu_1", studentName: "Ahmed Shah", rollNumber: 1, classGrade: "Class 1", section: "A", term: "1st Term", subject: "English", marksObtained: 74, totalMarks: 100 },
+        { id: "stu_1_1stTerm_Mathematics", studentId: "stu_1", studentName: "Ahmed Shah", rollNumber: 1, classGrade: "Class 1", section: "A", term: "1st Term", subject: "Mathematics", marksObtained: 69, totalMarks: 100 },
+      ];
+      mockMarksRepo.findWithFilters.mockResolvedValue(stored);
+      const storedMarks = await marksService.listMarks(tenantId, { classGrade: "Class 1", section: "A", term: "1st Term" });
+      expect(storedMarks).toEqual(stored);
+      expect(mockMarksRepo.upsert).not.toHaveBeenCalled();
     });
   });
 

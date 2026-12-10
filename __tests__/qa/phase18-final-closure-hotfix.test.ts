@@ -67,25 +67,38 @@ describe("Final Closure Hotfix for Phases 5, 6 & 7 QA Verification", () => {
   });
 
   describe("Part 2: Phase 6 Remaining Fixes (Academic Year 2026-2027 & Marks Entry)", () => {
-    it("should mark 2026-2027 as current (2026-04-01 to 2027-03-31) and 2025-2026 as inactive", async () => {
+    // T2 (2026-12-09): rewritten — the old version asserted findAll() FORCED
+    // 2026-2027 to be current. findAll() is now a pure read of the tenant's
+    // stored records; the current year is resolved by getCurrentAcademicYear().
+    it("should return stored academic years exactly as stored and resolve the stored current via getCurrentAcademicYear", async () => {
       const mockRepo: any = {
         findAllByTenant: jest.fn().mockResolvedValue([
           { id: "ay_2025_2026", name: "2025-2026", startDate: "2025-04-01", endDate: "2026-03-31", isCurrent: true, tenantId },
           { id: "ay_2026_2027", name: "2026-2027", startDate: "2026-04-01", endDate: "2027-03-31", isCurrent: false, tenantId },
         ]),
+        findCurrent: jest.fn().mockResolvedValue(
+          { id: "ay_2025_2026", name: "2025-2026", startDate: "2025-04-01", endDate: "2026-03-31", isCurrent: true, tenantId },
+        ),
+        createIfAbsentByName: jest.fn(),
+        create: jest.fn(),
       };
 
       const service = new AcademicYearService(mockRepo);
       const years = await service.findAll(tenantId);
 
       expect(years).toHaveLength(2);
-      const current = years.find(y => y.isCurrent);
-      expect(current?.name).toBe("2026-2027");
-      expect(current?.startDate).toBe("2026-04-01");
-      expect(current?.endDate).toBe("2027-03-31");
+      const storedCurrent = years.find(y => y.isCurrent);
+      expect(storedCurrent?.name).toBe("2025-2026");
 
-      const inactive = years.find(y => y.name === "2025-2026");
+      const inactive = years.find(y => y.name === "2026-2027");
       expect(inactive?.isCurrent).toBe(false);
+      expect(mockRepo.createIfAbsentByName).not.toHaveBeenCalled();
+
+      const current = await service.getCurrentAcademicYear(tenantId);
+      expect(current.name).toBe("2025-2026");
+      expect(current.startDate).toBe("2025-04-01");
+      expect(current.endDate).toBe("2026-03-31");
+      expect(current.source).toBe("record");
     });
 
     it("should verify Payroll is present in Staff menu group and tenant menu", async () => {

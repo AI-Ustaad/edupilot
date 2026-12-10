@@ -86,3 +86,13 @@ export function calculateGpa(gradePoints: (number | null | undefined)[]): number
   return Math.round(mean * 100) / 100;
 }
 
+/**
+ * GPA for a list of subject letter grades (mean of their grade points,
+ * 2dp; null when none grade-pointed). Shared by the /result ledger, the
+ * report-card modal and the A4 PDF so every surface shows the same GPA
+ * for the same marks (Top 10 #5 / F5).
+ */
+export function calculateGpaForGrades(grades: (string | undefined | null)[]): number | null {
+  return calculateGpa(grades.map((g) => gradeToGradePoint(g)));
+}
+

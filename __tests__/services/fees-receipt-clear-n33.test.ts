@@ -42,6 +42,10 @@ describe("FeesService receipt clearing — N33", () => {
     savedDoc = undefined;
     updatedPayload = undefined;
     mockFeesRepo = {
+      // T11: createFee's duplicate-prune read goes through the
+      // repository now; these fixtures carry no same-month duplicates
+      // for the student under test.
+      findByTenantAndStudent: jest.fn().mockResolvedValue([]),
       save: jest.fn().mockImplementation(async (doc: any) => {
         savedDoc = doc;
         return { id: doc.id, ...doc };

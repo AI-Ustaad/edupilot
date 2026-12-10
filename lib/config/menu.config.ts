@@ -1,5 +1,7 @@
 // lib/config/menu.config.ts
 import type { LucideIcon } from "lucide-react";
+import { isTenantAdmin } from "@/lib/auth/rbac-guard";
+import { ROLE_PERMISSIONS } from "@/lib/auth/roles";
 import {
   LayoutDashboard,
   Users,
@@ -36,6 +38,7 @@ import {
   Award,
   FileQuestion,
   BrainCircuit,
+  Mail,
   MessageSquare,
   ScanLine,
   Compass,
@@ -194,6 +197,17 @@ export const ALL_MENU_GROUPS: MenuGroupDef[] = [
         icon: Award,
         path: "/exams",
         requiredPermission: "exams.view",
+      },
+      {
+        // F5: the Transcripts, Certificates & ID Cards page existed (with
+        // GPA, certificate and ID-card downloads) but had no menu entry —
+        // it was unreachable from navigation, so live verification found
+        // no certificates/ID-cards module and no GPA anywhere.
+        id: "transcripts",
+        name: "Transcripts & Certificates",
+        icon: GraduationCap,
+        path: "/transcripts",
+        requiredPermission: "transcripts.view",
       },
       {
         id: "academic-year",
@@ -633,6 +647,17 @@ export const ALL_MENU_GROUPS: MenuGroupDef[] = [
         path: "/settings/addons",
         requiredPermission: "settings.manage",
       },
+      {
+        // F6 — the Email Alerts admin page (delivery log + test action for
+        // parent email alerts, Top 10 #2) existed but had no menu entry, so
+        // live verification (9 Dec 2026) found no email-alert settings UI
+        // anywhere: the page was reachable only by typing /admin/alerts.
+        id: "email-alerts",
+        name: "Email Alerts",
+        icon: Mail,
+        path: "/admin/alerts",
+        requiredPermission: "alerts.view",
+      },
     ],
   },
   // ── Super Admin ───────────────────────────
@@ -666,8 +691,11 @@ export function getFilteredMenu(
 ): MenuGroupDef[] {
   return ALL_MENU_GROUPS.map((group) => {
     const filteredItems = group.items.filter((item) => {
-      // 1. Super Admin Bypass
-      if (userRole === "superAdmin" || userRole === "super_admin" || userRole === "admin") {
+      // 1. Tenant-admin bypass — one RBAC rule for every admin spelling
+      // (admin, schoolAdmin, principal, superAdmin / super_admin /
+      // super-admin). Pages and APIs still enforce permissions; the menu
+      // only controls navigation visibility.
+      if (isTenantAdmin(userRole)) {
         return true;
       }
 
@@ -688,4 +716,96 @@ export function getFilteredMenu(
     });
     return { ...group, items: filteredItems };
   }).filter((group) => group.items.length > 0);
+}
+
+/**
+ * Canonical role spellings for menu resolution.
+ *
+ * The auth layer can surface the same administrator under several spellings
+ * ("admin", "schoolAdmin", "superAdmin", "super_admin", "super-admin") and
+ * an unresolved identity as "" / undefined / "guest" (see
+ * getSessionUser: users-doc role || token role claim || "guest"). A missing
+ * or unknown role must NEVER be silently coerced to a real role — the
+ * protected layout used to default it to "teacher" (restricted menu) while
+ * MenuService defaulted it to "superAdmin" (full menu), so the same
+ * signed-in user saw two different menus depending on which code path
+ * resolved the role. Normalizing here returns null for anything that is
+ * not a known role, and resolveMenuForUser refuses to render a menu for it.
+ */
+export function normalizeMenuRole(role: string | null | undefined): string | null {
+  if (!role) return null;
+  const trimmed = role.trim();
+  if (!trimmed) return null;
+  switch (trimmed) {
+    case "super-admin":
+    case "super_admin":
+      return "superAdmin";
+    case "superAdmin":
+    case "schoolAdmin":
+    case "admin":
+    case "principal":
+    case "teacher":
+    case "accountant":
+    case "parent":
+    case "student":
+      return trimmed;
+    default:
+      return null;
+  }
+}
+
+/** Single permission lookup for a (normalized) role. Unknown roles hold none. */
+export function permissionsForMenuRole(role: string | null | undefined): string[] {
+  const normalized = normalizeMenuRole(role);
+  if (!normalized) return [];
+  return ROLE_PERMISSIONS[normalized as keyof typeof ROLE_PERMISSIONS] || [];
+}
+
+export type MenuResolution =
+  | { status: "ready"; groups: MenuGroupDef[] }
+  | { status: "unresolved"; reason: "role" | "feature-flags" };
+
+/**
+ * The single menu-resolution entry point for every consumer (protected
+ * layout, SidebarLayout, MenuService).
+ *
+ * Deterministic for a given (role, permissions, featureFlags): the same
+ * inputs always yield the same item set. When the role is absent/unknown
+ * or the feature flags have not finished loading yet, it returns
+ * "unresolved" instead of guessing a menu — callers must render a loading
+ * or error state, never a fallback menu.
+ */
+export function resolveMenuForUser(input: {
+  role: string | null | undefined;
+  permissions?: string[];
+  featureFlags?: Record<string, boolean>;
+  featureFlagsLoaded: boolean;
+}): MenuResolution {
+  const normalizedRole = normalizeMenuRole(input.role);
+  if (!normalizedRole) {
+    return { status: "unresolved", reason: "role" };
+  }
+  if (!input.featureFlagsLoaded) {
+    return { status: "unresolved", reason: "feature-flags" };
+  }
+  const effectivePermissions =
+    input.permissions ?? permissionsForMenuRole(normalizedRole);
+  return {
+    status: "ready",
+    groups: getFilteredMenu(normalizedRole, effectivePermissions, input.featureFlags ?? {}),
+  };
+}
+
+/**
+ * Flatten the canonical grouped menu into the flat { id, label, path }
+ * items used by the Menu Manager defaults and the /api/v1/menu fallback.
+ * Derived from ALL_MENU_GROUPS so the flat copies can never drift from
+ * the live sidebar again.
+ */
+export function flattenMenuGroups(
+  groups: MenuGroupDef[] = ALL_MENU_GROUPS
+): { id: string; label: string; path: string }[] {
+  return groups.flatMap((group) =>
+    group.items.map((item) => ({ id: item.id, label: item.name, path: item.path }))
+  );
 }

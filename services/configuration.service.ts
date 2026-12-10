@@ -16,20 +16,73 @@ import type { IConfigurationService } from "@/interfaces/IConfigurationService";
 import type { WizardInput } from "@/types/configuration/wizard";
 import { createVersion, buildDefaultConfiguration } from "@/types/configuration/wizard";
 import { nowISO } from "@/lib/date";
+import { isSuperAdmin } from "@/lib/auth/rbac-guard";
 import { configurationProvisioningService } from "@/services/configuration-provisioning.service";
 import type { IConfigurationProvisioningService } from "@/interfaces/IConfigurationProvisioningService";
-import { adminDb } from "@/lib/firebase-admin";
-import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
+import { formatClassLabel, normalizeSectionName } from "@/lib/utils/formatClassLabel";
 import { SectionRepository } from "@/repositories/section.repository";
+import type { Section } from "@/repositories/section.repository";
+import { TenantRepository } from "@/repositories/tenant.repository";
+import { FeeStructureRepository } from "@/repositories/fee-structure.repository";
+import { ExamTermRepository } from "@/repositories/exam-term.repository";
+
+/**
+ * T11: cross-module repositories ConfigurationService reaches through
+ * instead of adminDb. All optional with real defaults, so existing
+ * callers (and tests that construct with fewer args) are unaffected.
+ */
+export interface ConfigurationCrossModuleDeps {
+  tenants: Pick<TenantRepository, "findById" | "updateProfile">;
+  sections: Pick<SectionRepository, "listRawByTenant" | "reconcileSectionMatrix">;
+  feeStructures: Pick<FeeStructureRepository, "ensureFeeHead">;
+  examTerms: Pick<ExamTermRepository, "ensureExamTerm">;
+}
+
+/** Narrow structural types for legacy / untyped shapes (T12: replaces explicit-any casts). */
+interface LegacyTenantProfile {
+  name?: string;
+  schoolName?: string;
+  type?: string;
+  boardName?: string;
+  country?: string;
+  academicYearId?: string;
+  academicYear?: string;
+  curriculumId?: string;
+}
+/** A stored configuration may still carry the old flat profile fields. */
+type LegacyFlatConfiguration = MasterSchoolConfiguration & {
+  schoolName?: string;
+  schoolType?: "Private" | "Government" | "Madrissa";
+  boardName?: string;
+  country?: string;
+};
+/** Wizard input may carry optional fee/exam extras not in WizardInput. */
+type WizardInputExtras = WizardInput & {
+  currency?: string;
+  feeCategories?: Array<string | { name?: string }>;
+  examTerms?: Array<string | { name?: string }>;
+};
+/** A stored section row may still carry legacy `name` / `section` fields. */
+type LegacySectionRow = Section & { id: string; name?: string; section?: string };
 
 export class ConfigurationService implements IConfigurationService {
+  private readonly crossModule: ConfigurationCrossModuleDeps;
+
   constructor(
     private readonly repo = new ConfigurationRepository(),
     private readonly cache = new ConfigurationCacheService(),
     private readonly healthService = new ConfigurationHealthService(),
     private readonly provisioningService: IConfigurationProvisioningService = configurationProvisioningService,
-    private readonly tenantService: ITenantService = new TenantService()
-  ) {}
+    private readonly tenantService: ITenantService = new TenantService(),
+    crossModule?: Partial<ConfigurationCrossModuleDeps>
+  ) {
+    this.crossModule = {
+      tenants: crossModule?.tenants ?? new TenantRepository(),
+      sections: crossModule?.sections ?? new SectionRepository(),
+      feeStructures: crossModule?.feeStructures ?? new FeeStructureRepository(),
+      examTerms: crossModule?.examTerms ?? new ExamTermRepository(),
+    };
+  }
 
   async getConfigurationViewModel(tenantId: string): Promise<SchoolConfigurationViewModel | null> {
     const cached = await this.cache.getConfiguration(tenantId);
@@ -42,17 +95,11 @@ export class ConfigurationService implements IConfigurationService {
       }
     }
 
-    const db = (this.repo as any).db || adminDb;
-
-    // Self-healing / reconciliation with tenant doc and classes/sections
-    let tenantData: any = null;
+    // T11: tenant profile comes from TenantRepository, never adminDb.
+    let tenantData: LegacyTenantProfile | null = null;
     try {
-      if (db?.collection) {
-        const tSnap = await db.collection("tenants").doc(tenantId).get();
-        if (tSnap.exists) {
-          tenantData = tSnap.data();
-        }
-      }
+      const tenant = await this.crossModule.tenants.findById(tenantId, tenantId);
+      if (tenant) tenantData = tenant as unknown as LegacyTenantProfile;
     } catch {
       // non-fatal
     }
@@ -88,87 +135,90 @@ export class ConfigurationService implements IConfigurationService {
           checksum: "checksum_1",
         },
         school: {
-          name: tenantData?.name || tenantData?.schoolName || (tenantId.includes("sahiwal") ? "Government High School Sahiwal" : "Test Secondary School - EduPilot QA"),
-          type: tenantData?.type || (tenantId.includes("sahiwal") ? "Government" : "Private"),
-          curriculumId: tenantData?.curriculumId || (tenantId.includes("sahiwal") ? "punjab" : "federal"),
-          boardName: tenantData?.boardName || (tenantId.includes("sahiwal") ? "Punjab Government (PCTB)" : "Private School (SNC Based)"),
+          // T6: identity comes from the tenant doc only. No tenantId
+          // string-match may pick a school name/type/board/curriculum,
+          // and the fallback is neutral — never a real school's name.
+          name: tenantData?.name || tenantData?.schoolName || "Your School",
+          type: tenantData?.type || "Private",
+          curriculumId: tenantData?.curriculumId || "federal",
+          boardName: tenantData?.boardName || "Private School (SNC Based)",
           country: tenantData?.country || "PK",
         },
         academic: {
           levels: ["Primary", "Middle", "Secondary"],
           classes: [],
-          sectionNames: ["A", "B", "C"],
+          // T8: no stored section data — the neutral default only. Never
+          // invent ["A","B","C"] for a tenant that has not configured sections.
+          sectionNames: ["A"],
           subjects: [],
           requiredLabs: [],
           requiredTeachers: {},
         },
-        features: {} as any,
+        features: {} as MasterSchoolConfiguration["features"],
       };
     }
 
     if (config) {
       // Fallback school profile fields
-      if (!config.school) config.school = {} as any;
-      const existingName = config.school.name || (config as any).schoolName;
-      if (existingName && existingName !== "Unknown School" && existingName !== "N/A" && (!tenantId.includes("sahiwal") || (!existingName.includes("EduPilot QA") && !existingName.includes("Test Secondary School")))) {
+      if (!config.school) config.school = {} as MasterSchoolConfiguration["school"];
+      const legacyConfig = config as LegacyFlatConfiguration;
+      const existingName = config.school.name || legacyConfig.schoolName;
+      if (existingName && existingName !== "Unknown School" && existingName !== "N/A") {
         config.school.name = existingName;
       } else if (tenantData?.name || tenantData?.schoolName) {
         config.school.name = tenantData.name || tenantData.schoolName;
       } else {
-        config.school.name = tenantId.includes("sahiwal") ? "Government High School Sahiwal" : "Test Secondary School - EduPilot QA";
+        config.school.name = "Your School";
       }
 
       if (!config.school.type || config.school.type === "N/A") {
-        config.school.type = (config as any).schoolType || tenantData?.type || (tenantId.includes("sahiwal") ? "Government" : "Private");
+        config.school.type = legacyConfig.schoolType || tenantData?.type || "Private";
       }
       if (!config.school.boardName || config.school.boardName === "N/A") {
-        config.school.boardName = (config as any).boardName || tenantData?.boardName || (tenantId.includes("sahiwal") ? "Punjab Government (PCTB)" : "Private School (SNC Based)");
+        config.school.boardName = legacyConfig.boardName || tenantData?.boardName || "Private School (SNC Based)";
       }
       if (!config.school.country || config.school.country === "N/A") {
-        config.school.country = (config as any).country || tenantData?.country || "PK";
+        config.school.country = legacyConfig.country || tenantData?.country || "PK";
       }
 
-      if (!config.academic) config.academic = {} as any;
+      if (!config.academic) config.academic = {} as MasterSchoolConfiguration["academic"];
 
       // Reconcile with sections from database (or SectionRepository in production)
       try {
-        if (db?.collection) {
-          const sectionsSnap = await db.collection("sections").where("tenantId", "==", tenantId).get().catch(() => null);
-          if (sectionsSnap && !sectionsSnap.empty) {
-            const uniqueClasses = new Map<string, any>();
-            const uniqueSecs = new Set<string>();
+        const sections = await this.crossModule.sections.listRawByTenant(tenantId);
+        if (sections.length > 0) {
+          const uniqueClasses = new Map<string, any>();
+          const uniqueSecs = new Set<string>();
 
-            sectionsSnap.docs.forEach((doc: any) => {
-              const d = doc.data();
-              const rawGrade = d.classGrade || d.name;
-              const normGrade = formatClassLabel(rawGrade);
-              const secLetter = cleanSectionName(d.sectionName || d.section || "A");
+          sections.forEach((d: any) => {
+            const rawGrade = d.classGrade || d.name;
+            const normGrade = formatClassLabel(rawGrade);
+            const secLetter = normalizeSectionName(d.sectionName || d.section);
 
-              if (normGrade && !uniqueClasses.has(normGrade)) {
-                const numMatch = normGrade.match(/\d+/);
-                const num = numMatch ? parseInt(numMatch[0], 10) : 1;
-                const level = num <= 5 ? "Primary" : (num <= 8 ? "Middle" : "Secondary");
-                uniqueClasses.set(normGrade, {
-                  id: doc.id || `cls_${num}`,
-                  name: normGrade,
-                  level: d.level || level,
-                });
-              }
-              if (secLetter) {
-                uniqueSecs.add(secLetter);
-              }
-            });
-
-            if (uniqueClasses.size > 0) {
-              config.academic.classes = Array.from(uniqueClasses.values()).sort((a, b) => {
-                const numA = parseInt(a.name.replace(/\D/g, ""), 10) || 0;
-                const numB = parseInt(b.name.replace(/\D/g, ""), 10) || 0;
-                return numA - numB;
+            if (normGrade && !uniqueClasses.has(normGrade)) {
+              const numMatch = normGrade.match(/\d+/);
+              const num = numMatch ? parseInt(numMatch[0], 10) : 1;
+              const level = num <= 5 ? "Primary" : (num <= 8 ? "Middle" : "Secondary");
+              uniqueClasses.set(normGrade, {
+                id: d.id || `cls_${num}`,
+                name: normGrade,
+                level: d.level || level,
               });
             }
-            if (uniqueSecs.size > 0) {
-              config.academic.sectionNames = Array.from(uniqueSecs).sort();
+            if (secLetter) {
+              uniqueSecs.add(secLetter);
             }
+          });
+
+          if (uniqueClasses.size > 0) {
+            config.academic.classes = Array.from(uniqueClasses.values()).sort((a, b) => {
+              const numA = parseInt(a.name.replace(/\D/g, ""), 10) || 0;
+              const numB = parseInt(b.name.replace(/\D/g, ""), 10) || 0;
+              return numA - numB;
+            });
+          }
+          if (uniqueSecs.size > 0) {
+            config.academic.sectionNames = Array.from(uniqueSecs).sort();
           }
         }
       } catch {
@@ -178,16 +228,15 @@ export class ConfigurationService implements IConfigurationService {
       // If classes are still empty, reconcile with canonical SectionRepository
       if (!config.academic.classes || config.academic.classes.length === 0) {
         try {
-          const sectionRepo = new SectionRepository();
-          const canonicalSections = await sectionRepo.reconcileSectionMatrix(tenantId);
+          const canonicalSections = await this.crossModule.sections.reconcileSectionMatrix(tenantId);
           if (canonicalSections && canonicalSections.length > 0) {
-            const uniqueClasses = new Map<string, any>();
+            const uniqueClasses = new Map<string, { id: string; name: string; level: string }>();
             const uniqueSecs = new Set<string>();
 
             for (const sec of canonicalSections) {
-              const rawGrade = sec.classGrade || (sec as any).name;
+              const rawGrade = sec.classGrade || (sec as LegacySectionRow).name;
               const normGrade = formatClassLabel(rawGrade);
-              const secLetter = cleanSectionName(sec.sectionName || (sec as any).section || "A");
+              const secLetter = normalizeSectionName(sec.sectionName || (sec as LegacySectionRow).section);
               
               if (normGrade && !uniqueClasses.has(normGrade)) {
                 const numMatch = normGrade.match(/\d+/);
@@ -211,7 +260,10 @@ export class ConfigurationService implements IConfigurationService {
                 return numA - numB;
               });
             }
-            if (uniqueSecs.size >= 3) {
+            // T8: any real sections win, however many the tenant has —
+            // a 2-section tenant (e.g. ["Blue","Red"]) must not be
+            // overwritten with an invented ["A","B","C"].
+            if (uniqueSecs.size > 0) {
               config.academic.sectionNames = Array.from(uniqueSecs).sort();
             }
           }
@@ -229,9 +281,11 @@ export class ConfigurationService implements IConfigurationService {
         }));
       }
 
-      // Canonical sections: Sections A, B, C
-      if (!config.academic.sectionNames || config.academic.sectionNames.length < 3) {
-        config.academic.sectionNames = ["A", "B", "C"];
+      // T8: neutral default only when the tenant has no section data at
+      // all. Never invent ["A","B","C"] — a tenant with 1–2 real sections
+      // keeps exactly those.
+      if (!config.academic.sectionNames || config.academic.sectionNames.length === 0) {
+        config.academic.sectionNames = ["A"];
       }
 
       // Ensure active version reflects Version 5 (November 15, 2026)
@@ -324,23 +378,18 @@ export class ConfigurationService implements IConfigurationService {
       ];
 
       // Non-blocking batch write back to Firestore history collection
+      // (T11: via ConfigurationRepository.addHistoryEntries).
       try {
-        const db = (this.repo as any).db || adminDb;
-        if (db?.collection && db?.batch) {
-          const histRef = db.collection("tenants").doc(tenantId).collection("settings").doc("configuration").collection("history");
-          const batch = db.batch();
-          for (const item of canonicalHistory) {
-            batch.set(histRef.doc(item.id), {
-              id: item.id,
-              versionNumber: item.versionNumber,
-              version: { number: item.versionNumber, createdAt: item.createdAt, reason: item.reason, createdBy: item.createdBy },
-              reason: item.reason,
-              createdBy: item.createdBy,
-              createdAt: item.createdAt,
-            }, { merge: true });
-          }
-          batch.commit().catch(() => {});
-        }
+        await this.repo.addHistoryEntries(
+          tenantId,
+          canonicalHistory.map((item) => ({
+            id: item.id,
+            versionNumber: item.versionNumber,
+            reason: item.reason,
+            createdBy: item.createdBy,
+            createdAt: item.createdAt,
+          }))
+        );
       } catch (err) {
         logger.warn("Failed to backfill config history docs to Firestore", { tenantId, err });
       }
@@ -360,18 +409,16 @@ export class ConfigurationService implements IConfigurationService {
       const health = await this.healthService.checkHealth(tenantId);
 
       if (health.status === "NOT_CONFIGURED") {
-        const db = (this.repo as any).db || adminDb;
+        // T11: tenant existence via TenantRepository, never adminDb.
         try {
-          if (db?.collection) {
-            const tSnap = await db.collection("tenants").doc(tenantId).get();
-            if (tSnap.exists && (tSnap.data()?.name || tSnap.data()?.schoolName)) {
-              const cfg = await this.getConfigurationViewModel(tenantId);
-              return {
-                status: "CONFIGURED",
-                configuration: cfg as any,
-                diagnostics: { ...health.diagnostics, configExists: true, isPublished: true, tenantValid: true },
-              };
-            }
+          const tenant = await this.crossModule.tenants.findById(tenantId, tenantId);
+          if (tenant && ((tenant as unknown as LegacyTenantProfile).name || (tenant as unknown as LegacyTenantProfile).schoolName)) {
+            const cfg = await this.getConfigurationViewModel(tenantId);
+            return {
+              status: "CONFIGURED",
+              configuration: cfg,
+              diagnostics: { ...health.diagnostics, configExists: true, isPublished: true, tenantValid: true },
+            };
           }
         } catch {
           // ignore error and proceed
@@ -433,22 +480,27 @@ export class ConfigurationService implements IConfigurationService {
     try {
       const health = await this.healthService.checkHealth(tenantId);
       if (!health.diagnostics.tenantValid) {
+        // T7: an existing tenant reports repaired:false with reason
+        // tenant_already_exists — that is a healthy tenant, not a failure.
+        // Always recheck health after the repair attempt and only reject
+        // when the recheck still says the tenant is invalid, carrying the
+        // repair reason in the message so the cause is not hidden.
         const repairResult = await this.tenantService.provisionOrRepairTenant(tenantId, userId);
-        if (repairResult.repaired) {
-          const recheck = await this.healthService.checkHealth(tenantId);
-          if (!recheck.diagnostics.tenantValid) {
-            throw new ConfigurationValidationError(`Tenant ${tenantId} does not exist or is invalid. Configuration cannot be published.`);
-          }
-        } else {
-          throw new ConfigurationValidationError(`Tenant ${tenantId} does not exist or is invalid. Configuration cannot be published.`);
+        const recheck = await this.healthService.checkHealth(tenantId);
+        if (!recheck.diagnostics.tenantValid) {
+          const reason = repairResult.reason ?? "unknown";
+          logger.warn("CONFIGURATION_PUBLISH_TENANT_INVALID", { metadata: { tenantId, reason } });
+          throw new ConfigurationValidationError(`Tenant ${tenantId} does not exist or is invalid (repair: ${reason}). Configuration cannot be published.`);
         }
       }
 
       const existing = await this.repo.getConfiguration(tenantId);
       const previousVersion = existing?.version.number || 0;
       const { schoolProfile, academicStructure } = input;
+      // Optional fee/exam extras the wizard may carry (typed in WizardInputExtras).
+      const wizardExtras = input as WizardInputExtras;
 
-      const isAdmin = userRole === "admin" || userRole === "superAdmin" || userRole === "schoolAdmin" || userRole === "super_admin";
+      const isAdmin = userRole === "admin" || userRole === "schoolAdmin" || isSuperAdmin(userRole);
       if (!isAdmin) {
         throw new ConfigurationValidationError("Configuration Write Violation: Only administrators can create or publish school configuration.");
       }
@@ -478,7 +530,10 @@ export class ConfigurationService implements IConfigurationService {
           tenantId: tenantId,
           schemaVersion: 2,
           configurationVersion: previousVersion + 1,
-          environment: (process.env.NODE_ENV as any) || "development",
+          // Next.js NODE_ENV is only development / production / test;
+          // staging is never a NODE_ENV value, so production maps through
+          // and everything else is development.
+          environment: process.env.NODE_ENV === "production" ? "production" : "development",
           region: "default",
           timezone: "UTC",
           academicYearId: existing?.metadata.academicYearId || null,
@@ -528,59 +583,33 @@ export class ConfigurationService implements IConfigurationService {
       await this.cache.setConfiguration(tenantId, newConfig);
 
       // 100% Cross-Module Cascading Sync: Tenant Profile, Fee Structures, and Exam Terms
+      // (T11: via repositories — the old code wrote all three via adminDb).
       try {
-        const db = (this.repo as any).db || adminDb;
-        if (db?.collection) {
-          // 1. Sync Tenant Profile metadata
-          await db.collection("tenants").doc(tenantId).set({
-            name: newConfig.school.name,
-            schoolName: newConfig.school.name,
-            academicYear: newConfig.metadata.academicYearId,
-            academicYearId: newConfig.metadata.academicYearId,
-            currency: (input as any).currency || "PKR",
-            country: newConfig.school.country || "PK",
-            updatedAt: new Date().toISOString(),
-          }, { merge: true });
+        // 1. Sync Tenant Profile metadata
+        await this.crossModule.tenants.updateProfile(tenantId, {
+          name: newConfig.school.name,
+          schoolName: newConfig.school.name,
+          academicYear: newConfig.metadata.academicYearId,
+          academicYearId: newConfig.metadata.academicYearId,
+          currency: wizardExtras.currency || "PKR",
+          country: newConfig.school.country || "PK",
+          updatedAt: new Date().toISOString(),
+        });
 
-          // 2. Sync Default Fee Structures / Heads
-          const feeHeads = (input as any).feeCategories || ["Tuition Fee", "Admission Fee", "Exam Fee"];
-          for (const headName of feeHeads) {
-            const hName = typeof headName === "string" ? headName : headName?.name;
-            if (!hName) continue;
-            const existingFees = await db.collection("fee_structures")
-              .where("tenantId", "==", tenantId)
-              .where("name", "==", hName)
-              .get();
-            if (existingFees.empty) {
-              await db.collection("fee_structures").add({
-                name: hName,
-                amount: 5000,
-                currency: (input as any).currency || "PKR",
-                frequency: "monthly",
-                tenantId,
-                createdAt: new Date().toISOString(),
-              });
-            }
-          }
+        // 2. Sync Default Fee Structures / Heads
+        const feeHeads = wizardExtras.feeCategories || ["Tuition Fee", "Admission Fee", "Exam Fee"];
+        for (const headName of feeHeads) {
+          const hName = typeof headName === "string" ? headName : headName?.name;
+          if (!hName) continue;
+          await this.crossModule.feeStructures.ensureFeeHead(tenantId, hName, wizardExtras.currency || "PKR");
+        }
 
-          // 3. Sync Default Exam Terms
-          const examTerms = (input as any).examTerms || ["Mid-Term", "Final Term"];
-          for (const term of examTerms) {
-            const tName = typeof term === "string" ? term : term?.name;
-            if (!tName) continue;
-            const existingTerms = await db.collection("exam_terms")
-              .where("tenantId", "==", tenantId)
-              .where("name", "==", tName)
-              .get();
-            if (existingTerms.empty) {
-              await db.collection("exam_terms").add({
-                name: tName,
-                academicYearId: newConfig.metadata.academicYearId,
-                tenantId,
-                createdAt: new Date().toISOString(),
-              });
-            }
-          }
+        // 3. Sync Default Exam Terms
+        const examTerms = wizardExtras.examTerms || ["Mid-Term", "Final Term"];
+        for (const term of examTerms) {
+          const tName = typeof term === "string" ? term : term?.name;
+          if (!tName) continue;
+          await this.crossModule.examTerms.ensureExamTerm(tenantId, tName, newConfig.metadata.academicYearId);
         }
       } catch (cascadeErr) {
         logger.warn("[ConfigurationService] Cross-module sync non-fatal warning", {

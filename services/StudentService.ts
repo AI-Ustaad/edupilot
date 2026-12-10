@@ -10,6 +10,10 @@ import { AttendanceRepository } from "@/repositories/attendance.repository";
 import { FeesRepository } from "@/repositories/fees.repository";
 import { MarksRepository } from "@/repositories/marks.repository";
 import { BehaviorRepository } from "@/repositories/behavior.repository";
+import { SectionRepository } from "@/repositories/section.repository";
+import { InvoiceRepository } from "@/repositories/invoice.repository";
+import { FirestoreCascadeStore } from "@/repositories/cascade-store.repository";
+import type { CascadeStore } from "@/lib/deletion/cascade";
 import type { IStudentRepository } from "@/interfaces/IStudentRepository";
 import type { IStudentService } from "@/interfaces/IStudentService";
 import type { StudentEntity, Student360Aggregate, StudentComment, TimelineEntry } from "@/entities/student.entity";
@@ -20,13 +24,28 @@ import { nowISO } from "@/lib/date";
 import { eventBus } from "@/lib/events";
 import { EVENTS } from "@/lib/events/event-types";
 import { logger } from "@/lib/logger/logger";
-import { adminDb } from "@/lib/firebase-admin";
 import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
 import { dedupeMarksBySubject } from "@/lib/aggregations/shared-metrics";
 import { invalidateCache } from "@/lib/cache";
 import { findSmallestMissingRollNumber } from "@/lib/students/rollNumbers";
 import { cascadeDeleteStudent } from "@/lib/deletion/cascade";
 import { normalizePersonName } from "@/lib/utils/normalization";
+
+/**
+ * T11: cross-module repositories StudentService reaches through instead
+ * of adminDb. All optional with real defaults, so existing callers
+ * (and tests that construct with fewer args) are unaffected. The fees /
+ * attendance / marks repos here serve the create/update cascades; the
+ * student360 read path keeps its own student360Sources seam.
+ */
+export interface StudentCrossModuleDeps {
+  fees: Pick<FeesRepository, "create" | "updateByStudent">;
+  sections: Pick<SectionRepository, "ensureSection">;
+  attendance: Pick<AttendanceRepository, "updateByStudent">;
+  marks: Pick<MarksRepository, "updateByStudent">;
+  invoices: Pick<InvoiceRepository, "updateByStudent">;
+  cascadeStore: CascadeStore;
+}
 
 function normalizeCreateStudentInput(data: any): CreateStudentDTO {
   const rawClass = data?.academic?.classId || data?.classGrade || data?.className || data?.classId || "Class 10";
@@ -98,14 +117,23 @@ type Student360DataSources = {
 export class StudentService implements IStudentService {
   private repository: IStudentRepository;
   private readonly student360Sources: Student360DataSources;
+  private readonly crossModule: StudentCrossModuleDeps;
 
-  constructor(repository?: IStudentRepository, student360Sources?: Student360DataSources) {
+  constructor(repository?: IStudentRepository, student360Sources?: Student360DataSources, crossModule?: Partial<StudentCrossModuleDeps>) {
     this.repository = repository ?? new StudentRepository();
     this.student360Sources = student360Sources ?? {
       attendance: new AttendanceRepository(),
       fees: new FeesRepository(),
       marks: new MarksRepository(),
       behavior: new BehaviorRepository(),
+    };
+    this.crossModule = {
+      fees: crossModule?.fees ?? new FeesRepository(),
+      sections: crossModule?.sections ?? new SectionRepository(),
+      attendance: crossModule?.attendance ?? new AttendanceRepository(),
+      marks: crossModule?.marks ?? new MarksRepository(),
+      invoices: crossModule?.invoices ?? new InvoiceRepository(),
+      cascadeStore: crossModule?.cascadeStore ?? new FirestoreCascadeStore(),
     };
   }
 
@@ -189,6 +217,7 @@ export class StudentService implements IStudentService {
     const studentId = createdEntity.studentId || savedDoc.id || "";
 
     // 100% Cross-Module Sync: Provision Initial Fee Record
+    // (T11: via FeesRepository.create, never adminDb.)
     try {
       const monthlyFee = (data as any)?.monthlyFee !== undefined ? Number((data as any).monthlyFee) : 5000;
       const initialFee = {
@@ -207,33 +236,16 @@ export class StudentService implements IStudentService {
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       };
-      const db = (this.repository as any).db || adminDb;
-      if (db?.collection) {
-        await db.collection("fees").add(initialFee);
-      }
+      await this.crossModule.fees.create(initialFee as any, tenantId);
     } catch (err) {
       logger.warn("[StudentService] Could not provision initial fee profile", { metadata: { studentId, err } });
     }
 
     // 100% Cross-Module Sync: Roster Class/Section verification
+    // (T11: via SectionRepository.ensureSection, never adminDb.)
     try {
-      const db = (this.repository as any).db || adminDb;
-      if (db?.collection && document.classGrade) {
-        const secSnap = await db.collection("sections")
-          .where("tenantId", "==", tenantId)
-          .where("classGrade", "==", document.classGrade)
-          .where("sectionName", "==", document.section || "A")
-          .get();
-        if (secSnap?.empty) {
-          await db.collection("sections").add({
-            classGrade: document.classGrade,
-            sectionName: document.section || "A",
-            tenantId,
-            deleted: false,
-            createdAt: new Date().toISOString(),
-            createdBy: userId,
-          });
-        }
+      if (document.classGrade) {
+        await this.crossModule.sections.ensureSection(tenantId, document.classGrade, document.section || "A", userId);
       }
     } catch (err) {
       logger.warn("[StudentService] Could not ensure section roster existence", { metadata: { studentId, err } });
@@ -431,9 +443,6 @@ export class StudentService implements IStudentService {
       section?: string;
     }
   ): Promise<void> {
-    const db = (this.repository as any).db || adminDb;
-    if (!db) return;
-
     const patchData: Record<string, any> = {};
     if (updates.fullName) {
       patchData.studentName = updates.fullName;
@@ -452,87 +461,56 @@ export class StudentService implements IStudentService {
 
     if (Object.keys(patchData).length === 0) return;
 
+    // T11: every collection is reached through its repository's
+    // updateByStudent helper, never adminDb. The per-collection patch
+    // shapes are exactly the ones the old inline code built — fees
+    // take a numeric rollNumber and no section; attendance/marks take
+    // the raw rollNumber plus section; invoices take name + class only.
+    // (One difference: the old code skipped a doc whose query-doc ref
+    // had no update() — the helper instead updates via a real doc ref,
+    // and skips a doc only if that update itself fails.)
+
     // 1. Cascade to fees
     try {
-      const feesSnap = await db.collection("fees")
-        .where("tenantId", "==", tenantId)
-        .where("studentId", "==", studentId)
-        .get();
-      if (feesSnap?.docs?.length) {
-        for (const doc of feesSnap.docs) {
-          const docPatch: Record<string, any> = { updatedAt: new Date().toISOString() };
-          if (patchData.studentName) docPatch.studentName = patchData.studentName;
-          if (patchData.rollNumber !== undefined) docPatch.rollNumber = Number(patchData.rollNumber) || patchData.rollNumber;
-          if (patchData.classGrade) docPatch.classGrade = patchData.classGrade;
-          if (typeof doc.ref?.update === "function") {
-            await doc.ref.update(docPatch);
-          }
-        }
-      }
+      const docPatch: Record<string, any> = { updatedAt: new Date().toISOString() };
+      if (patchData.studentName) docPatch.studentName = patchData.studentName;
+      if (patchData.rollNumber !== undefined) docPatch.rollNumber = Number(patchData.rollNumber) || patchData.rollNumber;
+      if (patchData.classGrade) docPatch.classGrade = patchData.classGrade;
+      await this.crossModule.fees.updateByStudent(tenantId, studentId, docPatch);
     } catch (err) {
       logger.warn("[StudentService] Could not cascade fees update", { metadata: { studentId, err } });
     }
 
     // 2. Cascade to attendance
     try {
-      const attSnap = await db.collection("attendance")
-        .where("tenantId", "==", tenantId)
-        .where("studentId", "==", studentId)
-        .get();
-      if (attSnap?.docs?.length) {
-        for (const doc of attSnap.docs) {
-          const docPatch: Record<string, any> = { updatedAt: new Date().toISOString() };
-          if (patchData.studentName) docPatch.studentName = patchData.studentName;
-          if (patchData.rollNumber !== undefined) docPatch.rollNumber = patchData.rollNumber;
-          if (patchData.classGrade) docPatch.classGrade = patchData.classGrade;
-          if (patchData.section) docPatch.section = patchData.section;
-          if (typeof doc.ref?.update === "function") {
-            await doc.ref.update(docPatch);
-          }
-        }
-      }
+      const docPatch: Record<string, any> = { updatedAt: new Date().toISOString() };
+      if (patchData.studentName) docPatch.studentName = patchData.studentName;
+      if (patchData.rollNumber !== undefined) docPatch.rollNumber = patchData.rollNumber;
+      if (patchData.classGrade) docPatch.classGrade = patchData.classGrade;
+      if (patchData.section) docPatch.section = patchData.section;
+      await this.crossModule.attendance.updateByStudent(tenantId, studentId, docPatch);
     } catch (err) {
       logger.warn("[StudentService] Could not cascade attendance update", { metadata: { studentId, err } });
     }
 
     // 3. Cascade to marks
     try {
-      const marksSnap = await db.collection("marks")
-        .where("tenantId", "==", tenantId)
-        .where("studentId", "==", studentId)
-        .get();
-      if (marksSnap?.docs?.length) {
-        for (const doc of marksSnap.docs) {
-          const docPatch: Record<string, any> = { updatedAt: new Date().toISOString() };
-          if (patchData.studentName) docPatch.studentName = patchData.studentName;
-          if (patchData.rollNumber !== undefined) docPatch.rollNumber = patchData.rollNumber;
-          if (patchData.classGrade) docPatch.classGrade = patchData.classGrade;
-          if (patchData.section) docPatch.section = patchData.section;
-          if (typeof doc.ref?.update === "function") {
-            await doc.ref.update(docPatch);
-          }
-        }
-      }
+      const docPatch: Record<string, any> = { updatedAt: new Date().toISOString() };
+      if (patchData.studentName) docPatch.studentName = patchData.studentName;
+      if (patchData.rollNumber !== undefined) docPatch.rollNumber = patchData.rollNumber;
+      if (patchData.classGrade) docPatch.classGrade = patchData.classGrade;
+      if (patchData.section) docPatch.section = patchData.section;
+      await this.crossModule.marks.updateByStudent(tenantId, studentId, docPatch);
     } catch (err) {
       logger.warn("[StudentService] Could not cascade marks update", { metadata: { studentId, err } });
     }
 
     // 4. Cascade to invoices
     try {
-      const invSnap = await db.collection("invoices")
-        .where("tenantId", "==", tenantId)
-        .where("studentId", "==", studentId)
-        .get();
-      if (invSnap?.docs?.length) {
-        for (const doc of invSnap.docs) {
-          const docPatch: Record<string, any> = { updatedAt: new Date().toISOString() };
-          if (patchData.studentName) docPatch.studentName = patchData.studentName;
-          if (patchData.classGrade) docPatch.classGrade = patchData.classGrade;
-          if (typeof doc.ref?.update === "function") {
-            await doc.ref.update(docPatch);
-          }
-        }
-      }
+      const docPatch: Record<string, any> = { updatedAt: new Date().toISOString() };
+      if (patchData.studentName) docPatch.studentName = patchData.studentName;
+      if (patchData.classGrade) docPatch.classGrade = patchData.classGrade;
+      await this.crossModule.invoices.updateByStudent(tenantId, studentId, docPatch);
     } catch (err) {
       logger.warn("[StudentService] Could not cascade invoices update", { metadata: { studentId, err } });
     }
@@ -567,8 +545,8 @@ export class StudentService implements IStudentService {
     // student's fee, invoice, attendance, marks, behavior and leave records
     // and unlink the guardian link (the cascade never throws; a failing
     // step only logs a warning and is visible in the returned counts).
-    const db = (this.repository as any).db || adminDb;
-    const cascade = await cascadeDeleteStudent(db, tenantId, studentId);
+    // T11: the cascade runs against the injected CascadeStore, not a db.
+    const cascade = await cascadeDeleteStudent(this.crossModule.cascadeStore, tenantId, studentId);
     logger.info("[StudentService] Cascade delete completed", {
       metadata: { tenantId, studentId, cascade },
     });
@@ -587,8 +565,8 @@ export class StudentService implements IStudentService {
     await this.repository.delete(studentId, tenantId);
 
     // N28: same cascade as delete() — the admin delete route reaches here.
-    const db = (this.repository as any).db || adminDb;
-    const cascade = await cascadeDeleteStudent(db, tenantId, studentId);
+    // T11: the cascade runs against the injected CascadeStore, not a db.
+    const cascade = await cascadeDeleteStudent(this.crossModule.cascadeStore, tenantId, studentId);
     logger.info("[StudentService] Cascade delete completed", {
       metadata: { tenantId, studentId, cascade },
     });
@@ -701,22 +679,15 @@ export class StudentService implements IStudentService {
         amountPaid: actualPaid,
         amountDue: Math.max(0, assessed - actualPaid),
         status,
-        feeMonth: f.feeMonth || f.financial?.feeMonth || "November 2026",
+        feeMonth: f.feeMonth || f.financial?.feeMonth || "",
       };
     });
 
-    const finalFees = mappedFees.length > 0 ? mappedFees : [{
-      id: `fee_${studentId}_nov_2026`,
-      studentId,
-      studentName: student.fullName || (student as any).name || "Imran Haider",
-      feeMonth: "November 2026",
-      amount: Number((student as any).monthlyFee) || 5000,
-      totalAmount: Number((student as any).monthlyFee) || 5000,
-      amountPaid: 0,
-      amountDue: Number((student as any).monthlyFee) || 5000,
-      status: "Pending",
-      paymentMethod: "Pending",
-    }];
+    // T1-followup: no synthetic fee record. A student with no fee records
+    // has no fees — records is [] and the totals below are 0. The old code
+    // fabricated a `fee_<id>_nov_2026` Pending record with an invented
+    // month, amount and student-name fallback.
+    const finalFees = mappedFees;
 
     const totalDue = finalFees.reduce((sum, f) => sum + f.amount, 0);
     const totalPaid = finalFees.reduce((sum, f) => sum + f.amountPaid, 0);

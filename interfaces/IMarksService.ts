@@ -3,7 +3,7 @@ import type { Mark } from "@/types/marks";
 
 export interface IMarksService {
   saveMark(data: unknown, tenantId: string, userId: string): Promise<{ id: string; message: string }>;
-  listMarks(tenantId: string, filters?: { classGrade?: string; section?: string; term?: string; subject?: string; studentId?: string }): Promise<(Mark & { id: string })[]>;
+  listMarks(tenantId: string, filters?: { classGrade?: string; section?: string; term?: string; subject?: string; studentId?: string; academicYear?: string }): Promise<(Mark & { id: string })[]>;
   findByStudent(tenantId: string, studentId: string): Promise<(Mark & { id: string })[]>;
   deleteMark(id: string, tenantId: string, userId: string): Promise<void>;
   saveSkills(data: unknown, tenantId: string, userId: string): Promise<void>;

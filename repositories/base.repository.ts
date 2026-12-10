@@ -220,6 +220,38 @@ export class BaseRepository<T> {
     );
   }
 
+  /**
+   * T11 — one batch-write helper for the per-student cascades (used by
+   * StudentService.cascadeStudentUpdates for fees, attendance, marks
+   * and invoices, which used to query + update each collection via
+   * adminDb). One tenant+student query, then a direct doc update per
+   * match with the caller's patch (the caller owns the per-collection
+   * patch shape). A doc that fails to update is skipped, never
+   * aborting the rest of the collection. Returns how many docs were
+   * actually updated.
+   */
+  async updateByStudent(
+    tenantId: string,
+    studentId: string,
+    patch: Record<string, unknown>
+  ): Promise<number> {
+    const snapshot = await this.db
+      .collection(this.collectionName)
+      .where("tenantId", "==", tenantId)
+      .where("studentId", "==", studentId)
+      .get();
+    let updated = 0;
+    for (const doc of snapshot.docs) {
+      try {
+        await this.db.collection(this.collectionName).doc(doc.id).update(patch);
+        updated += 1;
+      } catch {
+        // Skip a failing doc; the count reports what actually changed.
+      }
+    }
+    return updated;
+  }
+
   async bulkSetWithIds(
     entries: Array<{ id: string; data: Omit<T, 'id' | 'createdAt' | 'updatedAt'> }>,
     tenantId: string

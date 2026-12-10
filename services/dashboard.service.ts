@@ -1,41 +1,37 @@
-import { adminDb } from "@/lib/firebase-admin";
 import { StudentService } from "./StudentService";
 import { StaffService } from "./StaffService";
 import { FeesService, resolveLatestBillingMonth } from "./fees.service";
 import { AttendanceService } from "./attendance.service";
+import { DashboardDataRepository } from "@/repositories/dashboard-data.repository";
+import type { IDashboardDataRepository } from "@/interfaces/IDashboardDataRepository";
 import type { IDashboardService, DashboardData } from "@/interfaces/IDashboardService";
 import { formatClassLabel } from "@/lib/utils/formatClassLabel";
 import { resolveStaffCategory } from "@/lib/mappers/StaffPersistenceMapper";
-import { computeAttendanceTrend, computeClassDistribution, computeFeeSummary, computeTodayAttendancePercent, resolveFeeRecordAmounts, resolveStaffDepartment } from "@/lib/aggregations/shared-metrics";
+import { computeAttendanceTrend, computeClassDistribution, computeFeeSummary, computeTodayAttendancePercent, dedupeFeeRecordsByStudentMonth, filterFeesByMonth, isCountedStaffRecord, resolveFeeRecordAmounts, resolveStaffDepartment } from "@/lib/aggregations/shared-metrics";
 export class DashboardService implements IDashboardService {
   private studentService: StudentService;
   private staffService: StaffService;
   private feesService: FeesService;
   private attendanceService: AttendanceService;
+  private dashboardDataRepo: IDashboardDataRepository;
 
-  constructor() {
+  // T11: raw Firestore reads live in DashboardDataRepository (injectable
+  // for tests); the service keeps the aggregation logic.
+  constructor(dashboardDataRepo?: IDashboardDataRepository) {
     this.studentService = new StudentService();
-    this.staffService = new StaffService(); 
+    this.staffService = new StaffService();
     this.feesService = new FeesService();
     this.attendanceService = new AttendanceService();
+    this.dashboardDataRepo = dashboardDataRepo ?? new DashboardDataRepository();
   }
 
   async getDashboardData(tenantId: string, clientDate?: string): Promise<DashboardData> {
     const todayStr = clientDate || new Date().toISOString().slice(0, 10);
     try {
-      const db = adminDb;
-
-      const [studentsSnap, staffSnap, feesSnap, attendanceSnap] = await Promise.all([
-        db.collection("students").where("tenantId", "==", tenantId).get().catch(() => ({ docs: [] } as any)),
-        db.collection("staff").where("tenantId", "==", tenantId).get().catch(() => ({ docs: [] } as any)),
-        db.collection("fees").where("tenantId", "==", tenantId).get().catch(() => ({ docs: [] } as any)),
-        db.collection("attendance").where("tenantId", "==", tenantId).get().catch(() => ({ docs: [] } as any)),
-      ]);
+      const collections = await this.dashboardDataRepo.getRawCollections(tenantId);
 
       // 1. Students Aggregation — 100% Dynamic from Tenant's Firestore records
-      const rawStudents = studentsSnap.docs
-        .map((d: any) => ({ id: d.id, ...d.data() }))
-        .filter((s: any) => !s.deleted);
+      const rawStudents = collections.students.filter((s: any) => !s.deleted);
 
       const totalStudents = rawStudents.length;
       let activeStudents = 0;
@@ -68,9 +64,11 @@ export class DashboardService implements IDashboardService {
       const classDistribution = computeClassDistribution(rawStudents);
 
       // 2. Staff & Departments Aggregation — 100% Dynamic from Tenant's Firestore records
-      const rawStaff = staffSnap.docs
-        .map((d: any) => ({ id: d.id, ...d.data() }))
-        .filter((st: any) => !st.deleted);
+      // F4: one shared rule (isCountedStaffRecord) — the old `!st.deleted`
+      // still counted archived / soft-deleted staff (deletedAt set, no
+      // `deleted` flag), so the Dashboard could read more than the
+      // directory on the same roster.
+      const rawStaff = collections.staff.filter(isCountedStaffRecord);
 
       const totalStaff = rawStaff.length;
       let activeStaff = 0;
@@ -111,9 +109,7 @@ export class DashboardService implements IDashboardService {
         return st !== "archived" && st !== "suspended" && st !== "graduated" && st !== "transferred";
       });
 
-      const rawFees = feesSnap.docs
-        .map((d: any) => ({ id: d.id, ...d.data() }))
-        .filter((f: any) => !f.deleted);
+      const rawFees = collections.fees.filter((f: any) => !f.deleted);
 
       // N39: the billing month is derived from the data — the latest
       // feeMonth present among the tenant's fee records — falling back
@@ -124,7 +120,6 @@ export class DashboardService implements IDashboardService {
       // never agree again without this change).
       const targetBillingMonth = resolveLatestBillingMonth(rawFees);
       const targetMonthLabel = targetBillingMonth.label;
-      const targetMonthPrefix = targetBillingMonth.monthName.slice(0, 3).toLowerCase();
 
       // 3. Fees & Revenue Aggregation — N26: same fee source as the Fees page.
       // The Dashboard used to index fee records by studentId (one record per
@@ -137,10 +132,23 @@ export class DashboardService implements IDashboardService {
       // Rs 255,000 / Rs 245,000 for 51 records). Both pages now aggregate
       // the same record set with the same helper, so Collected + Pending
       // === Total on both, and the class rows sum to the headline totals.
-      const monthFeeRecords = rawFees.filter((f: any) => {
-        const m = (f.feeMonth || f.financial?.feeMonth || f.month || targetMonthLabel).toString().trim().toLowerCase();
-        return m.includes(targetMonthPrefix);
-      });
+      //
+      // F2: the record set itself is now canonical, not raw. The month
+      // filter used to be a 3-letter prefix match ("dec"), so a December
+      // 2025 record counted in December 2026 while Analytics excluded
+      // it — and the month's records were summed with duplicates
+      // included, while the Fees page counts one record per
+      // student+month (reconcile deletes the rest). The Dashboard total
+      // was therefore a function of unreconciled raw state and moved
+      // whenever a Fees/Analytics load reconciled between two Dashboard
+      // loads (live 9 Dec 2026: Gross 220,000 vs 220,213 vs 220,911).
+      // Both defects are fixed by construction here: filterFeesByMonth
+      // is the one shared canonical "Month YYYY" rule (same as
+      // Analytics and listFees), and dedupeFeeRecordsByStudentMonth
+      // collapses duplicates with the same winner rule reconcile uses,
+      // so the totals are identical before and after any reconcile run,
+      // in any Firestore return order.
+      const monthFeeRecords = dedupeFeeRecordsByStudentMonth(filterFeesByMonth(rawFees, targetMonthLabel));
 
       const feeSummary = computeFeeSummary(monthFeeRecords);
       const collectedFees = feeSummary.totalCollected;
@@ -200,7 +208,7 @@ export class DashboardService implements IDashboardService {
       });
 
       // 4. Attendance Aggregation — 100% Dynamic from Tenant's Firestore records
-      const allAtt = attendanceSnap.docs.map((d: any) => d.data());
+      const allAtt = collections.attendance;
 
       // Query and display viewer's current date (matching /attendance default date)
       // DO NOT fall back to historical dates (e.g. 2026-11-15) when today is unmarked!

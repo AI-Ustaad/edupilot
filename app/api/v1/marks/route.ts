@@ -24,6 +24,9 @@ export const GET = withErrorHandler(
           term: rawTerm ? normalizeTerm(rawTerm) : undefined,
           subject: searchParams.get("subject") || undefined,
           studentId: searchParams.get("studentId") || undefined,
+          // T2: only filter by academic year when the caller passes it
+          // explicitly — reads without it return marks from every year.
+          academicYear: searchParams.get("academicYear") || undefined,
         };
 
         const marks = await marksService.listMarks(tenantId, filters);

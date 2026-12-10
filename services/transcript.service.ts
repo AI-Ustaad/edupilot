@@ -14,7 +14,12 @@ import jsPDF from "jspdf";
 import { MarksService } from "@/services/marks.service";
 import { StudentRepository } from "@/repositories/student.repository";
 import { buildTranscript, type Transcript, type TranscriptStudentInfo } from "@/lib/utils/transcript";
+import type { StudentDocument } from "@/documents/StudentDocument";
+
+/** A stored student may carry legacy `name` / `className` / `sectionName` fields. */
+type StudentWithLegacyNames = StudentDocument & { id?: string; name?: string; className?: string; sectionName?: string };
 import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
+import { resolveSchoolDisplay } from "@/lib/tenant/tenant-display";
 import { NotFoundException } from "@/errors/AppError";
 
 export class TranscriptService {
@@ -31,7 +36,7 @@ export class TranscriptService {
     if (!studentData) {
       throw new NotFoundException("Student not found");
     }
-    const s = studentData as any;
+    const s = studentData as StudentWithLegacyNames;
     const student: TranscriptStudentInfo = {
       studentId,
       fullName: s.fullName || s.name || "N/A",
@@ -43,7 +48,7 @@ export class TranscriptService {
 
     // READ-ONLY: findByStudent is a plain Firestore read (no self-heal).
     const marks = await this.marksService.findByStudent(tenantId, studentId);
-    return buildTranscript(student, marks as any, term ? [term] : undefined);
+    return buildTranscript(student, marks, term ? [term] : undefined);
   }
 
   async getTranscriptPdf(
@@ -53,7 +58,10 @@ export class TranscriptService {
     schoolName?: string
   ): Promise<Buffer> {
     const transcript = await this.getTranscript(tenantId, studentId, term);
-    const doc = buildTranscriptPdfDoc(transcript, schoolName);
+    // T6: when the caller supplies no school name, resolve it from the
+    // tenant's stored data (neutral "Your School" when unconfigured).
+    const resolvedName = schoolName ?? (await resolveSchoolDisplay(tenantId)).name;
+    const doc = buildTranscriptPdfDoc(transcript, resolvedName);
     return Buffer.from(doc.output("arraybuffer"));
   }
 }
@@ -61,7 +69,7 @@ export class TranscriptService {
 /** Renders the transcript as an A4 jsPDF document (pure, unit-testable). */
 export function buildTranscriptPdfDoc(transcript: Transcript, schoolName?: string): jsPDF {
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
-  const school = schoolName || "Government High School Sahiwal";
+  const school = schoolName || "Your School";
   const s = transcript.student;
   const cls = formatClassLabel(s.classGrade || "");
   const sec = cleanSectionName(s.section || "A");

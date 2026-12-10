@@ -43,6 +43,15 @@ export class TenantRepository extends BaseRepository<Tenant> implements ITenantR
   /**
    * ✅ خودکار مرمت کے ساتھ ٹیننٹ کی موجودگی چیک کریں
    */
+  /**
+   * T11: merge-update the tenant profile document (the cross-module
+   * sync in ConfigurationService.saveAndPublishConfiguration used to
+   * set() it via adminDb). Only the supplied fields change.
+   */
+  async updateProfile(tenantId: string, data: Record<string, any>): Promise<void> {
+    await this.db.collection(this.collectionName).doc(tenantId).set(data, { merge: true });
+  }
+
   async verifyTenantExists(tenantId: string): Promise<boolean> {
     const doc = await this.db.collection(this.collectionName).doc(tenantId).get();
     if (doc.exists) {

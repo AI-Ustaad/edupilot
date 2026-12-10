@@ -1,5 +1,6 @@
 // app/api/v1/super-admin/telemetry/route.ts
 import { getSessionUser } from "@/lib/auth/auth-server";
+import { isSuperAdmin } from "@/lib/auth/rbac-guard";
 import { TelemetryService } from "@/services/telemetry.service";
 import * as Sentry from "@sentry/nextjs";
 import { logger } from "@/lib/logger/logger";
@@ -11,7 +12,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     const user = await getSessionUser();
-    if (!user || user.role !== "superAdmin") {
+    if (!user || !isSuperAdmin(user.role)) {
       return createErrorResponse(403, "Forbidden: Super Admin access required");
     }
 

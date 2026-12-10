@@ -21,7 +21,7 @@ import { ShiftRepository } from "@/repositories/shift.repository";
 import { GradingRepository } from "@/repositories/grading.repository";
 import { DepartmentRepository } from "@/repositories/department.repository";
 import { formatClassLabel } from "@/lib/utils/formatClassLabel";
-import { countStaffByDepartment } from "@/lib/aggregations/shared-metrics";
+import { countStaffByDepartment, isCountedStaffRecord } from "@/lib/aggregations/shared-metrics";
 import type {
   IConfigurationDashboardService,
   ConfigurationDashboardMetrics,
@@ -66,16 +66,13 @@ export class ConfigurationDashboardService
     );
 
     const rawSchool = config?.school;
+    // T6: the dashboard shows the tenant's own configured identity, or
+    // neutral placeholders when nothing is configured — never a real
+    // school's name, type or board as a fallback.
     const schoolInfo = {
-      name: (rawSchool?.name && !rawSchool.name.includes("EduPilot QA") && !rawSchool.name.includes("Test Secondary School"))
-        ? rawSchool.name
-        : "Government High School Sahiwal",
-      type: (rawSchool?.type && rawSchool.type !== "Private")
-        ? rawSchool.type
-        : "Government",
-      boardName: (rawSchool?.boardName && !rawSchool.boardName.includes("Private School"))
-        ? rawSchool.boardName
-        : "Punjab Government (PCTB)",
+      name: rawSchool?.name || "Your School",
+      type: rawSchool?.type || "",
+      boardName: rawSchool?.boardName || "",
       country: rawSchool?.country || "PK",
     };
 
@@ -167,7 +164,7 @@ export class ConfigurationDashboardService
       this.academicYearRepo.findAllByTenant(tenantId),
       this.classRepo.getAll(tenantId),
       this.sectionRepo.findAllActive(tenantId),
-      this.studentRepo.count(tenantId),
+      this.studentRepo.countNonDeleted(tenantId),
       this.staffRepo.findAll(tenantId),
       this.parentRepo.findAll(tenantId),
       this.roomRepo.getAll(tenantId),
@@ -183,6 +180,16 @@ export class ConfigurationDashboardService
       this.departmentRepo.getAll(tenantId),
     ]);
 
+    // F4-residual: findAll() is unfiltered, so the raw list length still
+    // counted bulk-soft-deleted (`deleted: true`) and archived
+    // (`deletedAt` only) staff. Filter with the one shared rule
+    // (isCountedStaffRecord) and derive staffDepartments from the same
+    // filtered list, so it keeps agreeing with staffAnalytics.byDepartment
+    // (N38) and the Departments page. Students come from
+    // countNonDeleted above (the Dashboard's `!deleted` rule), never the
+    // unfiltered BaseRepository.count().
+    const countedStaff = Array.isArray(staffList) ? staffList.filter(isCountedStaffRecord) : [];
+
     return {
       academicYear: academicYear.length,
       // The current operational model stores class/section pairs in the
@@ -193,7 +200,7 @@ export class ConfigurationDashboardService
         : 0,
       sections: Array.isArray(sections) ? sections.length : 0,
       students,
-      staff: Array.isArray(staffList) ? staffList.length : 0,
+      staff: countedStaff.length,
       parents: Array.isArray(parentsList) ? parentsList.length : 0,
       rooms: Array.isArray(rooms) ? rooms.length : 0,
       buildings: Array.isArray(buildings) ? buildings.length : 0,
@@ -207,12 +214,14 @@ export class ConfigurationDashboardService
       grading: Array.isArray(grading) ? grading.length : 0,
       departments: Array.isArray(departments) ? departments.length : 0,
       // N38: the Departments page lists staffAnalytics.byDepartment,
-      // which is countStaffByDepartment over this same staffList — so
-      // the Config dashboard reads the same count from the same list.
-      // (A school with 8 provisioned departments but staff in only 1
-      // reports 1 here, matching the page; the collection count above
-      // is a different question and stays out of the dashboard figure.)
-      staffDepartments: Object.keys(countStaffByDepartment(staffList)).length,
+      // which is countStaffByDepartment over the F4-filtered staff list
+      // — so the Config dashboard reads the same count from the same
+      // (filtered) list. (A school with 8 provisioned departments but
+      // staff in only 1 reports 1 here, matching the page; the collection
+      // count above is a different question and stays out of the dashboard
+      // figure.) Deleted/archived staff in a department of their own must
+      // not add a department here either.
+      staffDepartments: Object.keys(countStaffByDepartment(countedStaff)).length,
     };
   }
 

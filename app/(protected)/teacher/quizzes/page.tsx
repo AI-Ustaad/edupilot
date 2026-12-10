@@ -5,6 +5,7 @@ import Link from "next/link";
 import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useClasses } from "@/hooks/useClasses";
+import { useSections } from "@/hooks/useSections";
 import { useSettings } from "@/hooks/useSettings";
 import { useToast } from "@/components/ToastProvider";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
@@ -12,7 +13,7 @@ import apiClient from "@/lib/api/client";
 import { safeArray } from "@/lib/api/safeResponse";
 import { useAuth } from "@/context/AuthContext";
 import { TableSkeleton } from "@/components/Skeletons";
-import { formatClassLabel, cleanSectionName, extractUniqueClasses } from "@/lib/utils/formatClassLabel";
+import { extractUniqueClasses } from "@/lib/utils/formatClassLabel";
 import ConfirmDeleteModal from "@/components/ui/ConfirmDeleteModal";
 
 interface Question { question: string; options: string[]; correct: string | string[]; type?: "single" | "multi"; marks?: number; }
@@ -72,17 +73,11 @@ export default function TeacherQuizzesPage() {
     onError: () => showToast("Failed to delete quiz.", "error"),
   });
 
-  const availableSections = useMemo(() => {
-    if (!classGrade) return [];
-    const norm = formatClassLabel(classGrade);
-    const matched = classesData.filter((c: any) => formatClassLabel(c.classGrade || c.name) === norm);
-    const set = new Set<string>();
-    matched.forEach((c: any) => {
-      const s = cleanSectionName(c.sectionName || c.section);
-      if (s) set.add(s);
-    });
-    return set.size > 0 ? Array.from(set).sort() : ["A", "B", "C"];
-  }, [classesData, classGrade]);
+  // T8: sections from tenant data (sections collection for the selected
+  // class, else the published config), never the literal ["A","B","C"].
+  // Empty until a class is picked, as before.
+  const { sections: classSections, isDefault: sectionsAreDefault } = useSections(classGrade || undefined);
+  const availableSections = classGrade ? classSections : [];
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
@@ -116,10 +111,13 @@ export default function TeacherQuizzesPage() {
                 <option value="">Select Class</option>
                 {uniqueClasses.map((cls: string) => <option key={cls} value={cls}>{cls}</option>)}
               </select>
-              <select value={section} onChange={e => setSection(e.target.value)} className="border bg-gray-50 rounded-xl p-3 disabled:opacity-50" required disabled={!classGrade}>
-                <option value="">Select Section</option>
-                {availableSections.map((s: string) => <option key={s} value={s}>{s}</option>)}
-              </select>
+              <div>
+                <select value={section} onChange={e => setSection(e.target.value)} className="w-full border bg-gray-50 rounded-xl p-3 disabled:opacity-50" required disabled={!classGrade}>
+                  <option value="">Select Section</option>
+                  {availableSections.map((s: string) => <option key={s} value={s}>{s}</option>)}
+                </select>
+                {sectionsAreDefault && classGrade && <p className="text-[11px] text-gray-500 mt-1">Default section — configure sections in School Setup.</p>}
+              </div>
               <input type="text" placeholder="Subject" value={subject} onChange={e => setSubject(e.target.value)} list="subject-list" className="border bg-gray-50 rounded-xl p-3" required />
               <datalist id="subject-list">{subjects.map(s => <option key={s} value={s} />)}</datalist>
               <select value={mode} onChange={e => setMode(e.target.value as "quiz" | "exam")} className="border bg-gray-50 rounded-xl p-3" title="Quiz = untimed practice; Exam = timed, one attempt, auto-graded into marks">

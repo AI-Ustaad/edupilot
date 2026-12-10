@@ -1,5 +1,6 @@
 export const dynamic = 'force-dynamic';
-import { withAuth, withTenant, withErrorHandler } from "@/route-helpers";
+import { withAuth, withTenant, withErrorHandler, withOriginCheck, withRateLimit } from "@/route-helpers";
+import { standardRateLimit } from "@/lib/ratelimit";
 import { createSuccessResponse, createErrorResponse } from "@/lib/api/response";
 import { OnlinePaymentService } from "@/services/online-payment.service";
 import { withPermission } from '@/lib/auth/rbac';
@@ -11,7 +12,7 @@ import type { TenantContext } from "@/types/api";
 // Returns the gateway checkout URL + signed hidden form fields; the
 // parent page auto-submits them to the gateway. No money moves here —
 // the fee record is only updated by the verified gateway callback.
-export const POST = withErrorHandler(
+const payHandler = withErrorHandler(
   withAuth(
     withTenant(
       withPermission(PERMISSIONS.parents.view)(async (req: Request, { tenantId, user }: TenantContext) => {
@@ -49,3 +50,6 @@ export const POST = withErrorHandler(
     )
   )
 );
+
+// T9: CSRF origin check, then per-IP limit (30/min) on payment initiation.
+export const POST = withOriginCheck(withRateLimit(standardRateLimit)(payHandler));

@@ -41,7 +41,7 @@ export default function EnterpriseWhiteLabelPage() {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div>
                   <label className="block text-sm font-bold text-gray-700 mb-1">School Name</label>
-                  <input type="text" value={form.schoolName || ""} onChange={(e) => setForm({ ...form, schoolName: e.target.value })} className={inputClass} placeholder="e.g. Government High School Sahiwal" />
+                  <input type="text" value={form.schoolName || ""} onChange={(e) => setForm({ ...form, schoolName: e.target.value })} className={inputClass} placeholder="e.g. Your School Name" />
                 </div>
                 <div>
                   <label className="block text-sm font-bold text-gray-700 mb-1">Favicon URL</label>

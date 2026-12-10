@@ -16,4 +16,6 @@ export interface ITenantRepository {
   verifyTenantExists(tenantId: string): Promise<boolean>;
   restoreTenant(tenantId: string, data: Record<string, any>): Promise<void>;
   verifyUserTenantAssociation(userId: string, tenantId: string): Promise<boolean>;
+  /** T11: merge-update the tenant profile document. */
+  updateProfile(tenantId: string, data: Record<string, any>): Promise<void>;
 }

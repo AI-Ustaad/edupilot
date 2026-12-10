@@ -12,6 +12,10 @@ export interface AiUsage {
   totalTokens: number;
   cost: number;
   createdAt?: any;
+  // T11: the subscriptions usage count reads these two fields; they are
+  // present on stored documents but were missing from the interface.
+  success?: boolean;
+  timestamp?: { toDate?: () => Date } | string | Date;
 }
 
 export class AiUsageRepository extends BaseRepository<AiUsage> implements IAiUsageRepository {

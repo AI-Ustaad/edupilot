@@ -19,6 +19,7 @@ import {
   getDocs,
 } from "firebase/firestore";
 import * as Sentry from "@sentry/nextjs";
+import { logger } from "@/lib/logger/logger";
 
 export function mapAuthError(err: any): string {
   const code = err?.code || "";
@@ -113,7 +114,7 @@ async function syncUserRecord(user: User): Promise<any> {
       }
 
       userData = cleanUserData;
-      console.log("🔗 Email fallback: old role linked to new UID");
+      logger.info("Email fallback: old role linked to new UID");
     } else {
       userData = {
         email: user.email,
@@ -127,7 +128,7 @@ async function syncUserRecord(user: User): Promise<any> {
         updatedAt: serverTimestamp(),
       };
       await setDoc(userRef, userData);
-      console.log("🆕 New guest user created");
+      logger.info("New guest user created");
     }
   } else {
     userData = userSnap.data();

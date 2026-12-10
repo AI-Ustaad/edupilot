@@ -72,12 +72,11 @@ export function dedupeMarksBySubjectAndTerm<T extends Record<string, any>>(marks
  * Why the per-term dedupe above was not enough for Student 360: the 360
  * "Recent Marks" strip shows NO term at all (subject + score only), and the
  * aggregate has no term filter — it renders every marks doc for the student.
- * Ahmed Shah holds the same scores in more than one term ("1st Term" from the
- * Class 1-A reconciliation seed, "Final Exams" from the Exams/Marks ledger,
- * whose term dropdown defaults to "Final Exams"), so per-term dedupe kept
- * English 88 and Mathematics 92 twice each — four rows the user reads as
- * duplicates. A stronger term normalizer would not fix that either: the two
- * terms are genuinely different exams, not two spellings of one.
+ * A student can hold the same scores in more than one term ("1st Term"
+ * and "Final Exams" are genuinely different exams, not two spellings of
+ * one), so per-term dedupe kept English and Mathematics twice each — four
+ * rows the user reads as duplicates. A stronger term normalizer would not
+ * fix that either.
  *
  * So the 360 strip dedupes by canonical subject only: the most recently
  * updated mark per subject wins (updatedAt, then createdAt); ties keep the
@@ -114,8 +113,28 @@ export interface FeeSummary {
 }
 
 /**
- * Computes exact financial conservation invariants for a set of fee records.
- * Collected + Pending === Gross
+ * The ONE canonical per-record fee derivation (F2): every displayed total
+ * (Dashboard headline + per-class rows, Analytics, Fees page summary, AI
+ * tenant snapshot) goes through here via computeFeeSummary.
+ *
+ * Invariant: pending is ALWAYS derived as assessed − collected (floored
+ * at 0). The stored `amountDue` is never trusted: it is a denormalised
+ * field that can go stale — the PUT fee endpoint (updateFee,
+ * services/fees.service.ts) is a raw merge-update that writes
+ * amountPaid/amountDue/status independently with no recomputation
+ * (UpdateFeeSchema is CreateFeeSchema.partial()), and reconcile only
+ * heals amount <= 0 records, never a stale amountDue. Trusting it let
+ * a partial record with a stale full-month amountDue count
+ * collected + pending > assessed (e.g. Rs 2,000 paid + Rs 5,000 stale
+ * due on a Rs 5,000 fee = Rs 7,000 against Rs 5,000 assessed), and the
+ * old `due > 0 ? due : assessed` fallback counted a fully-paid-amount
+ * partial record (amountPaid == assessed, due 0) as pending the whole
+ * assessment again.
+ *
+ * The only way collected + pending can still exceed the assessed amount
+ * is a genuine overpayment (collected > assessed, e.g. Collect Fee on
+ * a stale due): that excess is real cash recorded as collected, not an
+ * invented value, so collected is not clamped.
  */
 export function resolveFeeRecordAmounts(record: any): { collected: number; pending: number } {
   const status = (record.status || record.financial?.status || "").toString().toLowerCase().trim();
@@ -128,14 +147,10 @@ export function resolveFeeRecordAmounts(record: any): { collected: number; pendi
 
   const collected = isPaid ? (rawPaid > 0 ? rawPaid : assessed) : Math.max(0, rawPaid);
 
-  // Resolve pending amount
-  const rawDue = Number(record.amountDue ?? record.financial?.amountDue ?? 0);
-  const due = isPaid ? 0 : (rawDue > 0 ? rawDue : Math.max(0, assessed - collected));
+  // Pending is derived, never read from the stored amountDue (see above).
+  const pending = isPaid ? 0 : Math.max(0, assessed - collected);
 
-  return {
-    collected,
-    pending: isPaid ? 0 : (due > 0 ? due : assessed),
-  };
+  return { collected, pending };
 }
 
 export function computeFeeSummary(records: any[]): FeeSummary {
@@ -151,23 +166,12 @@ export function computeFeeSummary(records: any[]): FeeSummary {
   let totalCollected = 0;
   let totalPending = 0;
 
+  // F2-residual: delegate to resolveFeeRecordAmounts. The derivation
+  // lived here as a second copy and drifted with it — one site now.
   for (const r of records) {
-    const status = (r.status || r.financial?.status || "").toString().toLowerCase().trim();
-    const isPaid = status === "paid";
-    
-    // Resolve collected amount (verified cash)
-    const rawPaid = Number(r.amountPaid ?? r.financial?.amountPaid ?? 0);
-    const rawAssessed = Number(r.amount ?? r.financial?.amount ?? r.paymentDetails?.amount ?? 0);
-    const assessed = rawAssessed > 0 ? rawAssessed : 5000;
-
-    const collected = isPaid ? (rawPaid > 0 ? rawPaid : assessed) : Math.max(0, rawPaid);
-
-    // Resolve pending amount
-    const rawDue = Number(r.amountDue ?? r.financial?.amountDue ?? 0);
-    const due = isPaid ? 0 : (rawDue > 0 ? rawDue : Math.max(0, assessed - collected));
-
+    const { collected, pending } = resolveFeeRecordAmounts(r);
     totalCollected += collected;
-    totalPending += (isPaid ? 0 : (due > 0 ? due : assessed));
+    totalPending += pending;
   }
 
   return {
@@ -252,7 +256,7 @@ export function computeDailyCollected(fees: any[]): DailyCollectedPoint[] {
  *
  * Default month rule: the latest month with any collection (money
  * actually moved), else the latest month with records. On live data
- * that is November 2026 (Ahmed Shah paid Rs 5,000 on 22 Nov; December
+ * that is November 2026 (a Rs 5,000 payment landed on 22 Nov; December
  * is all pending), so the page opens on the month with the payment —
  * and flips to December the day a December payment lands.
  */
@@ -323,22 +327,138 @@ export function resolveAnalyticsFeeMonth(records: any[]): string | null {
 }
 
 /**
- * Records belonging to the given "Month YYYY" label. Matches the
- * Dashboard / Fees page convention: the record's feeMonth must carry
- * the month's 3-letter prefix and (when the label has one) its year;
- * a record with no feeMonth at all is counted in the selected month,
- * exactly as the Dashboard does.
+ * Records belonging to the given "Month YYYY" label.
+ *
+ * F2 — ONE canonical month-membership rule for fee records, shared by
+ * the Dashboard, the Fees page (listFees) and Analytics. The Dashboard
+ * used to match a record by 3-letter prefix only ("dec"), so a
+ * December 2025 record counted in December 2026, while Analytics
+ * (prefix + year string) excluded it — and a legacy bare month
+ * ("November", no year) was counted by the Dashboard and the Fees page
+ * but excluded by Analytics. Three total paths, three month rules,
+ * three answers for the same month.
+ *
+ * The rule now: a record belongs to "Month YYYY" when its feeMonth
+ * canonicalizes to that label. A bare month canonicalizes with the
+ * same default year 2026 that normalizeBillingMonth /
+ * resolveLatestBillingMonth / parseFeeMonthLabel already use, so
+ * "November" is November 2026 everywhere. A record from another year
+ * ("December 2025") never belongs to "December 2026". A record with
+ * no parseable month at all is counted in the selected month — the
+ * long-standing Dashboard/Analytics convention for month-less rows.
  */
+export function feeRecordBelongsToMonth(record: any, monthLabel: string): boolean {
+  const target = canonicalFeeMonthLabel(monthLabel);
+  if (!target) return false;
+  const label = feeRecordMonthLabel(record);
+  if (!label) return true;
+  return label === target;
+}
+
 export function filterFeesByMonth(records: any[], monthLabel: string): any[] {
-  const parsed = parseFeeMonthLabel(monthLabel);
-  if (!parsed) return [];
-  const prefix = FEE_MONTH_NAMES[parsed.monthIdx - 1].slice(0, 3).toLowerCase();
-  return (records || []).filter((r) => {
-    const raw = (r?.feeMonth ?? r?.financial?.feeMonth ?? r?.month ?? "").toString().trim();
-    if (!raw) return true;
-    const lower = raw.toLowerCase();
-    return lower.includes(prefix) && lower.includes(parsed.year);
+  if (!canonicalFeeMonthLabel(monthLabel)) return [];
+  return (records || []).filter((r) => feeRecordBelongsToMonth(r, monthLabel));
+}
+
+/** Canonical "Month YYYY" label for a fee record's stored month, or null when it carries none / an unparseable one. Field order matches FeePersistenceMapper.fromFirestore (feeMonth, then paymentDetails.billingMonth, then financial.feeMonth, then month). */
+function feeRecordMonthLabel(record: any): string | null {
+  const raw = (record?.feeMonth ?? record?.paymentDetails?.billingMonth ?? record?.financial?.feeMonth ?? record?.month ?? "").toString().trim();
+  if (!raw) return null;
+  return canonicalFeeMonthLabel(raw);
+}
+
+/** The canonical `fee_<studentId>_<monthkey>` doc id for a record, or null when either half is unknown. */
+function feeRecordCanonicalDocId(record: any): string | null {
+  const studentId = (record?.studentId ?? record?.identity?.studentId ?? "").toString().trim();
+  const label = feeRecordMonthLabel(record);
+  if (!studentId || !label) return null;
+  const parsed = parseFeeMonthLabel(label);
+  if (!parsed) return null;
+  return `fee_${studentId}_${FEE_MONTH_NAMES[parsed.monthIdx - 1].slice(0, 3).toLowerCase()}${parsed.year}`;
+}
+
+function feeRecordIsPaid(record: any): boolean {
+  return (record?.status ?? record?.financial?.status ?? "").toString().toLowerCase().trim() === "paid";
+}
+
+function feeRecordRecency(record: any): number {
+  return Math.max(
+    markTimestamp(record?.updatedAt ?? record?.metadata?.updatedAt),
+    markTimestamp(record?.createdAt ?? record?.metadata?.createdAt)
+  );
+}
+
+/**
+ * Strict winner order between two records for the same student+month.
+ * Paid beats unpaid; the canonical `fee_<student>_<month>` doc beats a
+ * legacy duplicate; the most recently updated wins; an exact tie falls
+ * to the lowest doc id. A total order, so the winner never depends on
+ * the order Firestore happened to return the records in.
+ */
+function feeRecordBeats(a: any, b: any): boolean {
+  const aPaid = feeRecordIsPaid(a);
+  const bPaid = feeRecordIsPaid(b);
+  if (aPaid !== bPaid) return aPaid;
+  const aCanon = feeRecordCanonicalDocId(a);
+  const bCanon = feeRecordCanonicalDocId(b);
+  const aIsCanon = !!aCanon && String(a?.id ?? "") === aCanon;
+  const bIsCanon = !!bCanon && String(b?.id ?? "") === bCanon;
+  if (aIsCanon !== bIsCanon) return aIsCanon;
+  const aRec = feeRecordRecency(a);
+  const bRec = feeRecordRecency(b);
+  if (aRec !== bRec) return aRec > bRec;
+  return String(a?.id ?? "") < String(b?.id ?? "");
+}
+
+/** The single canonical record among records for ONE student+month, or null for an empty input. */
+export function pickCanonicalFeeRecord<T extends Record<string, any>>(records: T[]): T | null {
+  if (!Array.isArray(records) || records.length === 0) return null;
+  let winner = records[0];
+  for (let i = 1; i < records.length; i++) {
+    if (feeRecordBeats(records[i], winner)) winner = records[i];
+  }
+  return winner;
+}
+
+/**
+ * F2 — collapse fee records to ONE per student per billing month.
+ *
+ * The Dashboard used to sum every raw fee record for the month, so a
+ * duplicate row (same student, same month — a legacy re-seed, a stale
+ * pending copy of a paid record) inflated the totals by its own
+ * amount, while the Fees page (listFees -> reconcileTenantFees)
+ * counted one record per student+month. The Dashboard total was
+ * therefore a function of unreconciled raw state and moved whenever a
+ * Fees/Analytics load reconciled between two Dashboard loads — live:
+ * Gross 220,000 vs 220,213 vs 220,911. The same shared rule now
+ * picks the survivor in both places (Dashboard aggregation here,
+ * reconcile's survivor pick in FeesService), so the totals cannot
+ * move when reconcile runs.
+ *
+ * Grouping is by student + canonical month label ("November" and
+ * "November 2026" are the same group). Records with no student id
+ * cannot be proven to duplicate another row, so each is kept — the
+ * same rule dedupeMarksBySubjectAndTerm uses for subject-less marks.
+ * First-seen order is preserved.
+ */
+export function dedupeFeeRecordsByStudentMonth<T extends Record<string, any>>(records: T[]): T[] {
+  if (!Array.isArray(records) || records.length === 0) return [];
+  const groups = new Map<string, { record: T; firstIndex: number }[]>();
+  records.forEach((record, index) => {
+    if (!record) return;
+    const studentId = (record?.studentId ?? record?.identity?.studentId ?? "").toString().trim();
+    const label = feeRecordMonthLabel(record);
+    const key = studentId ? `${studentId}|||${label ?? "__no_month__"}` : `__no_student__${index}`;
+    const group = groups.get(key);
+    if (group) group.push({ record, firstIndex: index });
+    else groups.set(key, [{ record, firstIndex: index }]);
   });
+  const winners: { record: T; firstIndex: number }[] = [];
+  for (const group of groups.values()) {
+    const winner = pickCanonicalFeeRecord(group.map((g) => g.record));
+    if (winner) winners.push({ record: winner, firstIndex: Math.min(...group.map((g) => g.firstIndex)) });
+  }
+  return winners.sort((a, b) => a.firstIndex - b.firstIndex).map((w) => w.record);
 }
 
 export interface MarkedDayTrendPoint {
@@ -542,5 +662,31 @@ export function countStaffByDepartment(staffList: any[]): Record<string, number>
     byDepartment[dept] = (byDepartment[dept] || 0) + 1;
   }
   return byDepartment;
+}
+
+/**
+ * F4: the ONE rule for "how many staff". Every surface that shows a
+ * staff total — Dashboard, Analytics, Staff directory, staffAnalytics,
+ * rebuildStats, quota — must count exactly these records, so the pages
+ * can never disagree again (live 9 Dec 2026: Dashboard/Analytics showed
+ * 10 while the directory showed 9).
+ *
+ * A record counts iff it is a real, current roster record:
+ * - `deleted: true` is out (StaffRepository.bulkDelete marks a removal
+ *   this way), and
+ * - `deletedAt` set is out: archive() and BaseRepository.softDelete()
+ *   mark a removal with deletedAt alone (no `deleted` flag), so a
+ *   `!deleted`-only check still counted archived / soft-deleted staff —
+ *   the Dashboard even bucketed them as Active (unknown status falls
+ *   through to the Active bucket).
+ * Status is deliberately NOT part of the rule: terminated / resigned /
+ * on-leave members are still staff records (the directory total the
+ * 9 Dec verification used includes them). The quota-specific
+ * `countNonTerminated` stays separate. Restoring a record clears
+ * deletedAt (restore()), so it counts again.
+ */
+export function isCountedStaffRecord(staff: any): boolean {
+  if (!staff) return false;
+  return !staff.deleted && !staff.deletedAt;
 }
 

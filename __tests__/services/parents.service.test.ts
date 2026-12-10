@@ -123,3 +123,229 @@ describe("ParentsService.deleteParent — Auth revocation", () => {
     expect(repo.delete).toHaveBeenCalledWith("parent-1", TENANT);
   });
 });
+
+// F1 (P0) — Parent account creation FAILS in production (9 Dec 2026):
+// POST /api/v1/admin/parents created the Firebase Auth user FIRST and then
+// wrote the parent document with no cleanup. Any failure after the Auth
+// call left an orphaned Auth user (no parents doc, no users doc), and the
+// retry then failed deterministically at createUser with
+// auth/email-already-exists — the same generic "Failed to create parent."
+// toast both times. The old flow also never wrote the users/{uid} profile,
+// so even a "successful" creation left a parent who could never log in:
+// first parent-login minted them as "admin" (processLogin fallback) and
+// parent-login then 403'd them (role !== "parent").
+//
+// createParentAccount fixes all three: it writes the users profile, it
+// rolls the Auth user + parent doc back when a later step fails, and it
+// ADOPTS an orphaned Auth user on retry instead of failing the retry.
+
+describe("ParentsService.createParentAccount — atomic creation [F1]", () => {
+  const accountDto = {
+    email: "apple5.sgd@gmail.com",
+    password: "Password123!",
+    fullName: "TEST Parent Apple5 8 Dec",
+    phone: "03001234567",
+    studentIds: ["student-ahmed-shah"],
+  };
+
+  function mockAccountAuthService(overrides: Record<string, any> = {}) {
+    return {
+      createUser: jest.fn().mockResolvedValue({ uid: "new-auth-uid" }),
+      setCustomUserClaims: jest.fn().mockResolvedValue(undefined),
+      getUserByEmail: jest.fn().mockResolvedValue({ uid: "orphan-uid" }),
+      deleteUser: jest.fn().mockResolvedValue(undefined),
+      createUserProfile: jest.fn().mockResolvedValue(undefined),
+      findUserProfile: jest.fn().mockResolvedValue(null),
+      ...overrides,
+    };
+  }
+
+  it("creates the Auth user, parent doc and users profile for a new parent", async () => {
+    const repo = mockParentRepo();
+    const students = mockStudentRepo();
+    const auth = mockAccountAuthService();
+    const service = new ParentsService(repo as any, students as any, auth as any);
+
+    const uid = await service.createParentAccount(accountDto, TENANT, "admin-uid");
+
+    expect(uid).toBe("new-auth-uid");
+    expect(auth.createUser).toHaveBeenCalledWith(
+      "apple5.sgd@gmail.com",
+      "Password123!",
+      { role: "parent", tenantId: TENANT }
+    );
+    expect(repo.setWithId).toHaveBeenCalledWith(
+      "new-auth-uid",
+      expect.objectContaining({ userId: "new-auth-uid" }),
+      TENANT
+    );
+    expect(students.update).toHaveBeenCalledWith(
+      "student-ahmed-shah",
+      { parentId: "new-auth-uid" },
+      TENANT
+    );
+    // F1: the users/{uid} profile (role parent) is written, so the parent
+    // can actually sign in afterwards and shows up in /admin/users.
+    expect(auth.createUserProfile).toHaveBeenCalledWith(
+      "new-auth-uid",
+      "apple5.sgd@gmail.com",
+      "parent",
+      TENANT
+    );
+    expect(auth.deleteUser).not.toHaveBeenCalled();
+  });
+
+  it("rolls back the Auth user and parent doc when the parent-doc write fails", async () => {
+    const repo = mockParentRepo({
+      setWithId: jest.fn().mockRejectedValue(new Error("Firestore unavailable")),
+    });
+    const students = mockStudentRepo();
+    const auth = mockAccountAuthService();
+    const service = new ParentsService(repo as any, students as any, auth as any);
+
+    await expect(
+      service.createParentAccount(accountDto, TENANT, "admin-uid")
+    ).rejects.toThrow("Firestore unavailable");
+
+    // F1: no orphan Auth user is left behind — the failed attempt must not
+    // poison a retry with the same email.
+    expect(auth.deleteUser).toHaveBeenCalledWith("new-auth-uid");
+    expect(repo.delete).toHaveBeenCalledWith("new-auth-uid", TENANT);
+  });
+
+  it("adopts an orphaned Auth user on retry instead of failing with email-already-exists", async () => {
+    const repo = mockParentRepo();
+    const students = mockStudentRepo();
+    const auth = mockAccountAuthService({
+      createUser: jest.fn().mockRejectedValue({
+        code: "auth/email-already-exists",
+        message: "The email address is already in use by another account.",
+      }),
+    });
+    const service = new ParentsService(repo as any, students as any, auth as any);
+
+    const uid = await service.createParentAccount(accountDto, TENANT, "admin-uid");
+
+    expect(uid).toBe("orphan-uid");
+    expect(auth.getUserByEmail).toHaveBeenCalledWith("apple5.sgd@gmail.com");
+    expect(auth.setCustomUserClaims).toHaveBeenCalledWith("orphan-uid", {
+      role: "parent",
+      tenantId: TENANT,
+    });
+    expect(repo.setWithId).toHaveBeenCalledWith(
+      "orphan-uid",
+      expect.objectContaining({ userId: "orphan-uid" }),
+      TENANT
+    );
+    expect(auth.createUserProfile).toHaveBeenCalledWith(
+      "orphan-uid",
+      "apple5.sgd@gmail.com",
+      "parent",
+      TENANT
+    );
+    // The adopted login pre-existed: it must never be deleted by this flow.
+    expect(auth.deleteUser).not.toHaveBeenCalled();
+  });
+
+  it("refuses with 409 when the email already belongs to a real parent", async () => {
+    const repo = mockParentRepo({
+      findById: jest.fn().mockResolvedValue({
+        id: "orphan-uid",
+        userId: "orphan-uid",
+        name: "Existing Parent",
+        email: "apple5.sgd@gmail.com",
+        studentIds: ["student-ahmed-shah"],
+      }),
+    });
+    const students = mockStudentRepo();
+    const auth = mockAccountAuthService({
+      createUser: jest.fn().mockRejectedValue({
+        code: "auth/email-already-exists",
+        message: "The email address is already in use by another account.",
+      }),
+    });
+    const service = new ParentsService(repo as any, students as any, auth as any);
+
+    const err = await service
+      .createParentAccount(accountDto, TENANT, "admin-uid")
+      .catch((e: any) => e);
+
+    expect(err.statusCode).toBe(409);
+    expect(err.message).toMatch(/already exists/);
+    expect(repo.setWithId).not.toHaveBeenCalled();
+    expect(auth.setCustomUserClaims).not.toHaveBeenCalled();
+    expect(auth.createUserProfile).not.toHaveBeenCalled();
+    expect(auth.deleteUser).not.toHaveBeenCalled();
+  });
+
+  it("refuses with 409 when the email belongs to a non-parent account", async () => {
+    const repo = mockParentRepo();
+    const students = mockStudentRepo();
+    const auth = mockAccountAuthService({
+      createUser: jest.fn().mockRejectedValue({
+        code: "auth/email-already-exists",
+        message: "The email address is already in use by another account.",
+      }),
+      findUserProfile: jest.fn().mockResolvedValue({
+        uid: "orphan-uid",
+        email: "apple5.sgd@gmail.com",
+        role: "teacher",
+        tenantId: TENANT,
+      }),
+    });
+    const service = new ParentsService(repo as any, students as any, auth as any);
+
+    const err = await service
+      .createParentAccount(accountDto, TENANT, "admin-uid")
+      .catch((e: any) => e);
+
+    expect(err.statusCode).toBe(409);
+    expect(err.message).toMatch(/another account/);
+    expect(repo.setWithId).not.toHaveBeenCalled();
+    expect(auth.setCustomUserClaims).not.toHaveBeenCalled();
+    expect(auth.deleteUser).not.toHaveBeenCalled();
+  });
+
+  it("never deletes a pre-existing Auth user when an adopted retry fails later", async () => {
+    const repo = mockParentRepo();
+    const students = mockStudentRepo();
+    const auth = mockAccountAuthService({
+      createUser: jest.fn().mockRejectedValue({
+        code: "auth/email-already-exists",
+        message: "The email address is already in use by another account.",
+      }),
+      createUserProfile: jest.fn().mockRejectedValue(new Error("Firestore unavailable")),
+    });
+    const service = new ParentsService(repo as any, students as any, auth as any);
+
+    await expect(
+      service.createParentAccount(accountDto, TENANT, "admin-uid")
+    ).rejects.toThrow("Firestore unavailable");
+
+    // The just-written parent doc is cleaned up, but the pre-existing
+    // login is left alone — deleting it would destroy someone's account.
+    expect(repo.delete).toHaveBeenCalledWith("orphan-uid", TENANT);
+    expect(auth.deleteUser).not.toHaveBeenCalled();
+  });
+
+  it("maps a disabled email/password provider to a clear 400", async () => {
+    const repo = mockParentRepo();
+    const students = mockStudentRepo();
+    const auth = mockAccountAuthService({
+      createUser: jest.fn().mockRejectedValue({
+        code: "auth/operation-not-allowed",
+        message: "The given sign-in provider is disabled for this Firebase project.",
+      }),
+    });
+    const service = new ParentsService(repo as any, students as any, auth as any);
+
+    const err = await service
+      .createParentAccount(accountDto, TENANT, "admin-uid")
+      .catch((e: any) => e);
+
+    expect(err.statusCode).toBe(400);
+    expect(err.message).toMatch(/Email\/Password provider/);
+    expect(repo.setWithId).not.toHaveBeenCalled();
+    expect(auth.deleteUser).not.toHaveBeenCalled();
+  });
+});

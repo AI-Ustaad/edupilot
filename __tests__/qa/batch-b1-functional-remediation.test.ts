@@ -139,32 +139,32 @@ describe("Batch B1 Functional Defects Remediation", () => {
   // 4. N3: School Setup Identity Reconciled
   describe("N3: School Setup Canonical Profile", () => {
     it("should resolve canonical school name, type, and board for Government High School Sahiwal", async () => {
+      // T11: the tenant profile now comes through TenantRepository, so
+      // the test supplies a repository mock (same assertions as before
+      // — only the seam changed).
       const mockRepo = {
         getConfiguration: jest.fn().mockResolvedValue(null),
         saveConfiguration: jest.fn(),
-        db: {
-          collection: jest.fn().mockReturnValue({
-            doc: jest.fn().mockReturnValue({
-              get: jest.fn().mockResolvedValue({
-                exists: true,
-                data: () => ({
-                  name: "Government High School Sahiwal",
-                  type: "Government",
-                  boardName: "Punjab Government (PCTB)",
-                  country: "PK",
-                }),
-              }),
-            }),
-            where: jest.fn().mockReturnValue({
-              get: jest.fn().mockResolvedValue({ empty: true, docs: [] }),
-            }),
-          }),
-        },
       };
       const mockCache = { getConfiguration: jest.fn().mockResolvedValue(null), setConfiguration: jest.fn() };
       const mockHealth = { checkHealth: jest.fn().mockResolvedValue({ status: "CONFIGURED", diagnostics: {} }) };
+      const crossModule: any = {
+        tenants: {
+          findById: jest.fn().mockResolvedValue({
+            id: tenantId,
+            name: "Government High School Sahiwal",
+            type: "Government",
+            boardName: "Punjab Government (PCTB)",
+            country: "PK",
+          }),
+        },
+        sections: {
+          listRawByTenant: jest.fn().mockResolvedValue([]),
+          reconcileSectionMatrix: jest.fn().mockResolvedValue([]),
+        },
+      };
 
-      const service = new ConfigurationService(mockRepo as any, mockCache as any, mockHealth as any);
+      const service = new ConfigurationService(mockRepo as any, mockCache as any, mockHealth as any, undefined as any, undefined as any, crossModule);
       const viewModel = await service.getConfigurationViewModel(tenantId);
 
       expect(viewModel?.schoolName).toBe("Government High School Sahiwal");

@@ -5,6 +5,8 @@ import { adminAuth } from "@/lib/firebase-admin";
 import { logger } from "@/lib/logger/logger";
 import { getSessionUser } from "@/lib/auth/auth-server";
 import { getClientIp } from "@/lib/http/client-ip";
+import { authRateLimit } from "@/lib/ratelimit";
+import { withOriginCheck, withRateLimit } from "@/route-helpers";
 
 // B20 — returns the real client IP of the current session. The app runs
 // behind Vercel's proxy, so the IP must be read from the forwarding
@@ -17,7 +19,7 @@ export async function GET(req: Request) {
   return NextResponse.json({ ip: getClientIp(req) });
 }
 
-export async function POST(req: Request) {
+async function postSessionHandler(req: Request) {
   try {
     const body = await req.json().catch(() => ({}));
     const authHeader = req.headers.get("authorization");
@@ -48,7 +50,7 @@ export async function POST(req: Request) {
   }
 }
 
-export async function DELETE(req: Request) {
+async function deleteSessionHandler(req: Request) {
   try {
     let token: string | undefined;
     const cookieHeader = req.headers.get("cookie");
@@ -105,3 +107,8 @@ export async function DELETE(req: Request) {
     return response;
   }
 }
+
+// T9: session minting is login-equivalent — CSRF origin check, then the
+// per-IP auth limit (5/min). Logout gets the origin check only.
+export const POST = withOriginCheck(withRateLimit(authRateLimit)(postSessionHandler));
+export const DELETE = withOriginCheck(deleteSessionHandler);

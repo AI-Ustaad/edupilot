@@ -20,8 +20,8 @@ export class StudentPersistenceMapper {
       },
       personal: {
         // Student-name follow-up to B22: normalise the stored name so a
-        // lowercase entry can never be saved again ("ahmed shah" ->
-        // "Ahmed Shah"). Same shared normaliser as the staff mapper.
+        // lowercase entry can never be saved again ("jane doe" ->
+        // "Jane Doe"). Same shared normaliser as the staff mapper.
         firstName: normalizePersonName(dto.personal?.firstName || ""),
         lastName: normalizePersonName(dto.personal?.lastName || ""),
         gender: (dto.personal?.gender || "Male") as "Male" | "Female" | "Other",
@@ -110,7 +110,7 @@ export class StudentPersistenceMapper {
    */
   static fromFirestore(doc: StudentDocument): StudentEntity {
     // B22 follow-up: display a legacy stored lowercase name title-cased
-    // ("ahmed shah" -> "Ahmed Shah") — the stored value corrects itself
+    // ("jane doe" -> "Jane Doe") — the stored value corrects itself
     // on the next edit-save, exactly as the staff mapper does.
     const fullName = normalizePersonName(doc.fullName || "");
     const firstName = fullName.split(" ")[0] || "";

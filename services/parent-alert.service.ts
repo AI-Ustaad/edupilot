@@ -19,12 +19,13 @@
 // - Test alerts go ONLY to the address the admin typed. No recipient
 //   resolution, no dedupe, no in-app notification, never to real parents.
 
-import { adminDb } from "@/lib/firebase-admin";
 import { sendEmail } from "@/lib/email";
 import { logger } from "@/lib/logger/logger";
 import { ParentsRepository } from "@/repositories/parents.repository";
 import { StudentRepository } from "@/repositories/student.repository";
 import { AlertDeliveryRepository } from "@/repositories/alert-delivery.repository";
+import { TenantUserNotificationRepository } from "@/repositories/tenant-user-notification.repository";
+import type { ITenantUserNotificationRepository } from "@/interfaces/ITenantUserNotificationRepository";
 import type { AlertDeliveryStatus, ParentAlertType } from "@/documents/AlertDeliveryDocument";
 
 export interface ParentRecipient {
@@ -135,17 +136,21 @@ export class ParentAlertService {
   private parentsRepo: ParentsRepository;
   private studentRepo: StudentRepository;
   private sender: typeof sendEmail;
+  private notificationsRepo: ITenantUserNotificationRepository;
 
   constructor(
     deliveryRepo?: AlertDeliveryRepository,
     parentsRepo?: ParentsRepository,
     studentRepo?: StudentRepository,
-    sender?: typeof sendEmail
+    sender?: typeof sendEmail,
+    // T11: in-app notifications go through this repository, not adminDb.
+    notificationsRepo?: ITenantUserNotificationRepository
   ) {
     this.deliveryRepo = deliveryRepo ?? new AlertDeliveryRepository();
     this.parentsRepo = parentsRepo ?? new ParentsRepository();
     this.studentRepo = studentRepo ?? new StudentRepository();
     this.sender = sender ?? sendEmail;
+    this.notificationsRepo = notificationsRepo ?? new TenantUserNotificationRepository();
   }
 
   /** Resolve the parent's email for a student: portal parent doc first, then the student record. */
@@ -157,8 +162,8 @@ export class ParentAlertService {
       try {
         const parent = await this.parentsRepo.findById(parentId, tenantId);
         if (parent) {
-          authUid = (parent as any)?.userId || parentId;
-          const parentEmail = (parent as any)?.email || (parent as any)?.personal?.email || null;
+          authUid = parent?.userId || parentId;
+          const parentEmail = parent?.email || parent?.personal?.email || null;
           if (parentEmail) {
             return { email: parentEmail, parentId, authUid, source: "parent-doc" };
           }
@@ -169,7 +174,7 @@ export class ParentAlertService {
     }
 
     const email =
-      student?.guardianEmail || student?.parentEmail || (student as any)?.guardian_email || student?.email || null;
+      student?.guardianEmail || student?.parentEmail || student?.guardian_email || student?.email || null;
     return { email: email || null, parentId, authUid, source: email ? "student" : "none" };
   }
 
@@ -352,23 +357,14 @@ export class ParentAlertService {
     };
     const n = titles[type];
     try {
-      const userSnap = await adminDb
-        .collection("tenants")
-        .doc(tenantId)
-        .collection("users")
-        .where("uid", "==", authUid)
-        .limit(1)
-        .get();
-      for (const userDoc of userSnap.docs) {
-        await userDoc.ref.collection("notifications").add({
-          title: n.title,
-          message: n.message,
-          type: "info",
-          isRead: false,
-          link: n.link,
-          createdAt: new Date().toISOString(),
-        });
-      }
+      await this.notificationsRepo.notifyUser(tenantId, authUid, {
+        title: n.title,
+        message: n.message,
+        type: "info",
+        isRead: false,
+        link: n.link,
+        createdAt: new Date().toISOString(),
+      });
     } catch (e) {
       logger.error(`[ParentAlertService] in-app notification failed for ${authUid}`, { metadata: { error: e } });
     }

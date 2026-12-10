@@ -1,5 +1,6 @@
 export const dynamic = 'force-dynamic';
-import { withAuth, withTenant, withErrorHandler } from "@/route-helpers";
+import { withAuth, withTenant, withErrorHandler, withOriginCheck, withRateLimit } from "@/route-helpers";
+import { aiRateLimit } from "@/lib/ratelimit";
 import { createSuccessResponse, createErrorResponse } from "@/lib/api/response";
 import { ExamService } from "@/services/ai/exam.service";
 import { withPermission } from "@/lib/auth/rbac";
@@ -9,7 +10,7 @@ import type { TenantContext } from "@/types/api";
 
 const examService = new ExamService();
 
-export const POST = withErrorHandler(
+const postHandler = withErrorHandler(
   withAuth(
     withTenant(
       withPermission(PERMISSIONS.exams.create)(async (req: Request, { tenantId, user }: TenantContext) => {
@@ -63,3 +64,6 @@ export const POST = withErrorHandler(
     )
   )
 );
+
+// T9: CSRF origin check, then per-IP AI burst limit (10/min).
+export const POST = withOriginCheck(withRateLimit(aiRateLimit)(postHandler));

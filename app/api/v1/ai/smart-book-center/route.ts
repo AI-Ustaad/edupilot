@@ -1,10 +1,13 @@
 export const dynamic = 'force-dynamic';
-import { withAuth, withTenant, withErrorHandler } from "@/route-helpers";
+import { withAuth, withTenant, withErrorHandler, withOriginCheck, withRateLimit } from "@/route-helpers";
+import { aiRateLimit } from "@/lib/ratelimit";
 import { createSuccessResponse, createErrorResponse } from "@/lib/api/response";
 import { agentRegistry } from "@/lib/ai/agents/AgentRegistry";
 import { enforceAiQuota, createAiErrorResponse, recordAiTelemetry } from "@/lib/ai/ai-quota-guard";
-import { adminDb } from "@/lib/firebase-admin";
+import { BookRepository } from "@/repositories/book.repository";
 import type { TenantContext } from "@/types/api";
+
+const bookRepo = new BookRepository();
 
 // B18 (26 Nov 2026 audit) — the Smart Book Center must be grounded on the
 // real Book Center catalogue. Two defects:
@@ -26,7 +29,7 @@ function catalogSection(books: any[]): string {
   return `Books currently in your school library catalog:\n${books.map(formatCatalogLine).join("\n")}`;
 }
 
-export const POST = withErrorHandler(
+const postHandler = withErrorHandler(
   withAuth(
     withTenant(async (req: Request, { tenantId, user }: TenantContext) => {
       // AI Quota & Burst Rate Limit Guard
@@ -41,11 +44,12 @@ export const POST = withErrorHandler(
       const startTime = Date.now();
 
       // Ground every answer on the real Book Center catalogue (same
-      // `books` collection + `tenantId` the Books API uses).
-      const booksSnap = await adminDb.collection("books").where("tenantId", "==", tenantId).get().catch(() => ({ docs: [] } as any));
-      const activeBooks = (booksSnap.docs || [])
-        .filter((d: any) => !d.data()?.deleted)
-        .map((d: any) => d.data());
+      // `books` collection + `tenantId` the Books API uses). T11: the query
+      // lives in BookRepository; the route only filters soft-deleted rows.
+      // Note: findByFilter falls back to findAll on a query error instead
+      // of the old `.catch(() => empty)` — error path only, still real data.
+      const allBooks = await bookRepo.findByFilter(tenantId, {});
+      const activeBooks = (allBooks || []).filter((b: any) => !b?.deleted);
       const bookCount = activeBooks.length;
 
       const libraryContext = bookCount > 0
@@ -108,3 +112,6 @@ export const POST = withErrorHandler(
     })
   )
 );
+
+// T9: CSRF origin check, then per-IP AI burst limit (10/min).
+export const POST = withOriginCheck(withRateLimit(aiRateLimit)(postHandler));

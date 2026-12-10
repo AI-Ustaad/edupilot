@@ -5,7 +5,7 @@ import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useSettings, useUpdateSettings } from "@/hooks/useSettings";
 import { useClasses } from "@/hooks/useClasses";
-import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
+import { formatClassLabel, normalizeSectionName } from "@/lib/utils/formatClassLabel";
 
 export default function SettingsPage() {
   const { data: settings, isLoading: isSettingsLoading } = useSettings();
@@ -25,7 +25,8 @@ export default function SettingsPage() {
       const classMap = new Map<string, Set<string>>();
       rawSections.forEach((s: any) => {
         const cls = formatClassLabel(s.classGrade || s.name);
-        const sec = cleanSectionName(s.sectionName || s.section || "A");
+        // T8: preserving normalizer — a "Blue" section stays "Blue".
+        const sec = normalizeSectionName(s.sectionName || s.section);
         if (cls) {
           if (!classMap.has(cls)) classMap.set(cls, new Set());
           if (sec) classMap.get(cls)!.add(sec);
@@ -50,24 +51,32 @@ export default function SettingsPage() {
         name: formatClassLabel(c.name || c.classGrade),
         sections: c.sections && Array.isArray(c.sections) && c.sections.length > 0
           ? c.sections
-          : (settings.sectionNames || ["A", "B", "C"]),
+          : (settings.sectionNames || ["A"]),
       }));
     }
 
-    // 3. Canonical 10 Classes fallback: Classes 1-10 with Sections A, B, C
+    // 3. Canonical 10 Classes fallback: Classes 1-10. Sections are the
+    // neutral default ["A"] only (T8) — never an invented ["A","B","C"].
     return Array.from({ length: 10 }, (_, i) => ({
       name: `Class ${i + 1}`,
-      sections: ["A", "B", "C"],
+      sections: ["A"],
     }));
   }, [rawSections, settings?.classes, settings?.sectionNames]);
+
+  // T8: true when no tenant section data exists anywhere, so every section
+  // list on this page is the neutral default — the UI says so.
+  const sectionsAreDefault = rawSections.length === 0 && !(settings?.sectionNames?.length);
 
   const subjects = settings?.subjects || [];
 
   const handleAddClass = () => {
     if (!newClass.trim()) return;
     const formatted = formatClassLabel(newClass.trim());
+    // T8: a new class gets the tenant's configured sections, else the
+    // neutral default ["A"] — never an invented ["A","B","C"].
+    const defaultSections = settings?.sectionNames?.length ? settings.sectionNames : ["A"];
     updateMutation.mutate(
-      { classes: [...classes, { name: formatted, sections: ["A", "B", "C"] }] },
+      { classes: [...classes, { name: formatted, sections: defaultSections }] },
       { onSuccess: () => { setNewClass(""); setSuccess("Settings updated!"); setTimeout(()=>setSuccess(""), 3000);} }
     );
   };
@@ -97,6 +106,7 @@ export default function SettingsPage() {
               <h2 className="font-bold text-lg text-gray-900">Master Classes</h2>
               <p className="text-xs text-gray-500 font-semibold mt-0.5">
                 {classes.length} Classes • {totalSections} Sections Total
+                {sectionsAreDefault && " • Showing default section A — configure sections in School Setup"}
               </p>
             </div>
           </div>
@@ -108,7 +118,7 @@ export default function SettingsPage() {
             {classes.map((c: any) => {
               const secList = c.sections && Array.isArray(c.sections) && c.sections.length > 0
                 ? c.sections
-                : ["A", "B", "C"];
+                : ["A"];
               return (
                 <li key={c.name} className="flex justify-between items-center bg-gray-50 p-3 rounded-xl border border-gray-100">
                   <span className="font-semibold text-gray-900">{c.name}</span>

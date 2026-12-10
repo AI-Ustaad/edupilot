@@ -134,6 +134,11 @@ jest.mock("@/lib/firebase-admin", () => {
 describe("Phase 8: Critical Journeys End-to-End Smoke Verification", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    // T3: lib/stripe.ts creates the Stripe client lazily and throws a clear
+    // error when STRIPE_SECRET_KEY is absent at first use. This suite mocks
+    // the `stripe` package itself, so a dummy key is sufficient — the mock
+    // constructor ignores it and returns the fake client.
+    process.env.STRIPE_SECRET_KEY = "sk_test_smoke_dummy_0000000000000000000000";
     resetAiRateLimit();
     mockAiUsageDocs.length = 0;
     mockUsersData.length = 0;

@@ -1,7 +1,6 @@
 // services/menu.service.ts
-import { getFilteredMenu } from "@/lib/config/menu.config"; 
+import { normalizeMenuRole, resolveMenuForUser } from "@/lib/config/menu.config"; 
 import type { Permission } from "@/lib/auth/permissions";
-import { ROLE_PERMISSIONS } from "@/lib/auth/roles";
 import { MenuRepository } from "@/repositories/menu.repository";
 import type { IMenuService } from "@/interfaces/IMenuService";
 
@@ -17,15 +16,30 @@ export class MenuService implements IMenuService {
     permissions?: Permission[],
     disabledFeatures?: string[]
   ): Promise<any[]> {
-    const currentRole = role || "superAdmin"; 
-    const effectivePermissions = permissions || ROLE_PERMISSIONS[currentRole as keyof typeof ROLE_PERMISSIONS] || [];
-    
+    // F3: an absent/unknown role must NEVER be silently coerced — the old
+    // code defaulted a missing role to superAdmin (full menu), while the
+    // protected layout defaulted the same identity to "teacher"
+    // (restricted menu). Both paths now share resolveMenuForUser:
+    // unresolved identity yields no menu at all.
+    const normalizedRole = normalizeMenuRole(role);
+    if (!normalizedRole) {
+      return [];
+    }
+
     const featureFlags: Record<string, boolean> = {};
     if (disabledFeatures && disabledFeatures.length > 0) {
       disabledFeatures.forEach(f => featureFlags[f] = false);
     }
 
-    return getFilteredMenu(currentRole, effectivePermissions as string[], featureFlags);
+    // disabledFeatures is an explicit, caller-supplied list, so the flags
+    // are fully resolved here (featureFlagsLoaded: true by construction).
+    const resolved = resolveMenuForUser({
+      role: normalizedRole,
+      permissions: permissions as string[] | undefined,
+      featureFlags,
+      featureFlagsLoaded: true,
+    });
+    return resolved.status === "ready" ? resolved.groups : [];
   }
 
   async getMenu(tenantId: string): Promise<any[]> {

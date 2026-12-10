@@ -5,9 +5,10 @@ import RequirePermission from "@/components/RequirePermission";
 import ConfirmDeleteModal from "@/components/ui/ConfirmDeleteModal";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useClasses } from "@/hooks/useClasses";
+import { useSections } from "@/hooks/useSections";
 import { useStudents } from "@/hooks/useStudents";
 import { useRecordBehavior, useBehaviorLogs, useDeleteBehaviorLog } from "@/hooks/useTeacher";
-import { formatClassLabel, cleanSectionName, extractUniqueClasses } from "@/lib/utils/formatClassLabel";
+import { extractUniqueClasses } from "@/lib/utils/formatClassLabel";
 
 function formatLogDate(value: any): string {
   if (!value) return "";
@@ -39,17 +40,11 @@ export default function BehaviorPage() {
   // B14 (N15) — visible history: what was actually recorded for this student.
   const { data: behaviorLogs = [], isLoading: logsLoading } = useBehaviorLogs(studentId || undefined);
 
-  const availableSections = useMemo(() => {
-    if (!classGrade) return [];
-    const norm = formatClassLabel(classGrade);
-    const matched = classesData.filter((c: any) => formatClassLabel(c.classGrade || c.name) === norm);
-    const set = new Set<string>();
-    matched.forEach((c: any) => {
-      const s = cleanSectionName(c.sectionName || c.section);
-      if (s) set.add(s);
-    });
-    return set.size > 0 ? Array.from(set).sort() : ["A", "B", "C"];
-  }, [classesData, classGrade]);
+  // T8: sections from tenant data (sections collection for the selected
+  // class, else the published config), never the literal ["A","B","C"].
+  // Empty until a class is picked, as before.
+  const { sections: classSections, isDefault: sectionsAreDefault } = useSections(classGrade || undefined);
+  const availableSections = classGrade ? classSections : [];
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -66,7 +61,7 @@ export default function BehaviorPage() {
   };
 
   return (
-    <RequirePermission permissions={["behavior.create" as any]}>
+    <RequirePermission permissions={["behavior.create"]}>
       <div className="max-w-2xl mx-auto p-6 space-y-6">
         <h1 className="text-2xl font-black text-gray-900 flex items-center gap-2 border-b pb-4">
           <Star className="text-yellow-500" /> Behavior Points
@@ -88,6 +83,7 @@ export default function BehaviorPage() {
                 <option value="">Select Section</option>
                 {availableSections.map((s: string) => <option key={s} value={s}>{s}</option>)}
               </select>
+              {sectionsAreDefault && classGrade && <p className="text-[11px] text-gray-500 mt-1">Default section — configure sections in School Setup.</p>}
             </div>
           </div>
 

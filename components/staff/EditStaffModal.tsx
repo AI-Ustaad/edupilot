@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { X, Save, Loader2, Briefcase, Mail, Phone, DollarSign, Award, BookOpen, Layers } from "lucide-react";
 import { useUpdateStaff } from "@/hooks/useStaff";
 import { useClasses } from "@/hooks/useClasses";
+import { useSections } from "@/hooks/useSections";
 import { useToast } from "@/components/ToastProvider";
 import {
   resolvePhoneForEdit,
@@ -21,6 +22,9 @@ interface EditStaffModalProps {
 
 export default function EditStaffModal({ isOpen, onClose, staff, onSuccess }: EditStaffModalProps) {
   const { data: classesData = [] } = useClasses();
+  // T8: sections from tenant data, never a literal list. Called here,
+  // before the early return below, to keep hook order stable.
+  const { sections: tenantSections, isDefault: sectionsAreDefault } = useSections();
   const updateMutation = useUpdateStaff();
   const { showToast } = useToast();
 
@@ -61,10 +65,12 @@ export default function EditStaffModal({ isOpen, onClose, staff, onSuccess }: Ed
     new Set(classesData.map((c: any) => c.classGrade as string).filter(Boolean))
   );
 
-  const availableSections = Array.from(
-    new Set(classesData.map((c: any) => c.sectionName as string).filter(Boolean))
-  );
-  if (!availableSections.length) availableSections.push("A", "B", "C", "D");
+  // T8: sections from tenant data; the record's own section stays
+  // selectable even if it is not in the tenant's current list.
+  const availableSections = [...tenantSections];
+  if (!availableSections.includes(form.sectionAssignment)) {
+    availableSections.push(form.sectionAssignment);
+  }
 
   const handleChange = (field: string, value: any) => {
     setForm(prev => ({ ...prev, [field]: value }));
@@ -275,6 +281,7 @@ export default function EditStaffModal({ isOpen, onClose, staff, onSuccess }: Ed
                   <option key={sec} value={sec}>Section {sec}</option>
                 ))}
               </select>
+              {sectionsAreDefault && <p className="text-[11px] text-gray-500 mt-1">Default section — configure sections in School Setup.</p>}
             </div>
           </div>
 

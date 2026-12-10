@@ -1,9 +1,15 @@
 import { NextResponse } from "next/server";
 import { logger } from "@/lib/logger/logger";
 import { AppError } from "@/errors/AppError";
+import { checkOrigin } from "./withOriginCheck";
 
 export function withErrorHandler(handler: Function) {
   return async (req: Request, context: any = {}) => {
+    // T9: every mutation wrapped by withErrorHandler gets the CSRF origin
+    // check first. Signed webhooks/cron are exempt inside checkOrigin, and
+    // GET/HEAD/OPTIONS requests are never checked.
+    const rejected = checkOrigin(req);
+    if (rejected) return rejected;
     try {
       return await handler(req, context);
     } catch (error: any) {

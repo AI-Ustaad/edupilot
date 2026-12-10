@@ -9,6 +9,7 @@ import { PERMISSIONS } from "@/lib/auth/permissions";
 import apiClient from "@/lib/api/client";
 import { useToast } from "@/components/ToastProvider";
 import { safeObject } from "@/lib/api/safeResponse";
+import { flattenMenuGroups } from "@/lib/config/menu.config";
 
 interface MenuItem {
   id: string;
@@ -16,24 +17,10 @@ interface MenuItem {
   path: string;
 }
 
-const DEFAULT_MENU_ITEMS: MenuItem[] = [
-  { id: "dashboard", label: "Dashboard", path: "/dashboard" },
-  { id: "students", label: "All Students", path: "/students" },
-  { id: "staff", label: "All Staff", path: "/staff" },
-  { id: "payroll", label: "Payroll", path: "/payroll" },
-  { id: "classes", label: "Classes & Academics", path: "/classes" },
-  { id: "attendance", label: "Attendance", path: "/attendance" },
-  { id: "exams", label: "Exam Management", path: "/exams" },
-  { id: "marks", label: "Marks Entry", path: "/marks" },
-  { id: "result", label: "Exam Results", path: "/result" },
-  { id: "fees", label: "Fee Management", path: "/fees" },
-  { id: "timetable", label: "Timetable", path: "/timetable" },
-  { id: "ai-assistant", label: "AI Assistant", path: "/ai-chatbot" },
-  { id: "parents", label: "Parent Directory", path: "/admin/parents" },
-  { id: "school-setup", label: "School Setup", path: "/admin/school-setup" },
-  { id: "audit", label: "Audit Center", path: "/admin/audit" },
-  { id: "settings", label: "General Settings", path: "/settings/general" },
-];
+// F3: derived from the canonical menu definition (ALL_MENU_GROUPS) so the
+// editor's defaults can never drift from the live sidebar again. Previously
+// a hand-maintained copy of the /api/v1/menu fallback list.
+const DEFAULT_MENU_ITEMS: MenuItem[] = flattenMenuGroups();
 
 function SortableItem({ id, label, path, onRemove }: { id: string; label: string; path: string; onRemove: (id: string) => void }) {
   const { attributes, listeners, setNodeRef, transform, transition } = useSortable({ id });

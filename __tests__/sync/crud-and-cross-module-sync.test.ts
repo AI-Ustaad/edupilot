@@ -32,6 +32,16 @@ jest.mock("@/hooks/useClasses", () => ({
   }),
 }));
 
+// T8: the edit modals now read sections via useSections(), which also reads
+// the published config through useSettings(). Mock it like useClasses so
+// the render smoke tests below do not need a live QueryClient.
+jest.mock("@/hooks/useSettings", () => ({
+  useSettings: () => ({
+    data: undefined,
+    isLoading: false,
+  }),
+}));
+
 jest.mock("@/components/ToastProvider", () => ({
   useToast: () => ({
     showToast: jest.fn(),
@@ -184,7 +194,36 @@ describe("Phase 10 — Full Edit Capabilities & Cross-Module Relational Data Syn
         }),
       };
 
-      const studentService = new StudentService(mockRepo);
+      // T11: the fee provision + section ensure now go through
+      // repositories, so the test supplies repository mocks backed by
+      // the same mockDbStore (same assertions as before — only the
+      // seam changed).
+      const mockFeesRepo: any = {
+        create: jest.fn().mockImplementation(async (fee: any) => {
+          const id = `fee_${Date.now()}`;
+          mockDbStore.fees.push({ ...fee, id });
+          return id;
+        }),
+      };
+      const mockSectionRepo: any = {
+        ensureSection: jest.fn().mockImplementation(async (tId: string, classGrade: string, sectionName: string, by: string) => {
+          const existing = mockDbStore.sections.find(
+            (s: any) => s.tenantId === tId && s.classGrade === classGrade && s.sectionName === sectionName
+          );
+          if (existing) return existing.id;
+          const id = `sec_${Date.now()}`;
+          mockDbStore.sections.push({
+            id, classGrade, sectionName, tenantId: tId, deleted: false,
+            createdAt: new Date().toISOString(), createdBy: by,
+          });
+          return id;
+        }),
+      };
+
+      const studentService = new StudentService(mockRepo, undefined, {
+        fees: mockFeesRepo,
+        sections: mockSectionRepo,
+      });
 
       const created = await studentService.create(
         {
@@ -193,6 +232,8 @@ describe("Phase 10 — Full Edit Capabilities & Cross-Module Relational Data Syn
           classGrade: "Grade 5",
           section: "A",
           guardianName: "Alexander Senior",
+          // Guardian email is required on create (feature #2, 8 Dec 2026).
+          guardianEmail: "guardian@school.edu.pk",
           monthlyFee: 6500,
         },
         tenantId,
@@ -231,6 +272,9 @@ describe("Phase 10 — Full Edit Capabilities & Cross-Module Relational Data Syn
         classGrade: "Grade 4",
         section: "A",
         guardianName: "Original Guardian",
+        // Stored record already carries a guardian email, so the update
+        // path does not demand a new one (feature #2).
+        guardianEmail: "guardian@school.edu.pk",
         status: "active",
       };
       mockDbStore.students.push(initialStudent);
@@ -286,7 +330,32 @@ describe("Phase 10 — Full Edit Capabilities & Cross-Module Relational Data Syn
         }),
       };
 
-      const studentService = new StudentService(mockRepo);
+      // T11: the update cascade now goes through per-collection
+      // updateByStudent repository methods, so the test supplies
+      // repository mocks that apply the patch to the same mockDbStore
+      // (same assertions as before — only the seam changed).
+      const makeCascadeRepo = (collection: string) => ({
+        // `create` is part of the fees deps Pick; unused by the cascade
+        // mocks for the other collections but harmless there.
+        create: jest.fn(),
+        updateByStudent: jest.fn().mockImplementation(async (tId: string, sId: string, patch: any) => {
+          let updated = 0;
+          for (const doc of mockDbStore[collection] || []) {
+            if (doc.tenantId === tId && doc.studentId === sId) {
+              Object.assign(doc, patch);
+              updated += 1;
+            }
+          }
+          return updated;
+        }),
+      });
+
+      const studentService = new StudentService(mockRepo, undefined, {
+        fees: makeCascadeRepo("fees"),
+        attendance: makeCascadeRepo("attendance"),
+        marks: makeCascadeRepo("marks"),
+        invoices: makeCascadeRepo("invoices"),
+      });
 
       // Execute Student Edit
       const updated = await studentService.update(
@@ -373,7 +442,6 @@ describe("Phase 10 — Full Edit Capabilities & Cross-Module Relational Data Syn
       });
 
       const mockRepo: any = {
-        db: mockDb,
         findById: jest.fn().mockImplementation(async (id: string) => {
           return mockDbStore.staff.find((s) => s.id === id) || null;
         }),
@@ -385,7 +453,32 @@ describe("Phase 10 — Full Edit Capabilities & Cross-Module Relational Data Syn
         }),
       };
 
-      const staffService = new StaffService(mockRepo);
+      // T11: the teacher cascade now goes through repositories, so the
+      // test supplies repository mocks backed by the same mockDbStore
+      // (same assertions as before — only the seam changed).
+      const mockSectionRepo: any = {
+        listRawByTenant: jest.fn().mockImplementation(async (tId: string) =>
+          mockDbStore.sections.filter((s: any) => s.tenantId === tId)
+        ),
+        update: jest.fn().mockImplementation(async (id: string, patch: any) => {
+          const idx = mockDbStore.sections.findIndex((s: any) => s.id === id);
+          if (idx >= 0) mockDbStore.sections[idx] = { ...mockDbStore.sections[idx], ...patch };
+        }),
+      };
+      const mockUserRepo: any = {
+        listRawByTenant: jest.fn().mockImplementation(async (tId: string) =>
+          mockDbStore.users.filter((u: any) => u.tenantId === tId)
+        ),
+        update: jest.fn().mockImplementation(async (id: string, patch: any) => {
+          const idx = mockDbStore.users.findIndex((u: any) => u.id === id);
+          if (idx >= 0) mockDbStore.users[idx] = { ...mockDbStore.users[idx], ...patch };
+        }),
+      };
+
+      const staffService = new StaffService(mockRepo, {
+        sections: mockSectionRepo,
+        users: mockUserRepo,
+      });
 
       // Execute Teacher Update (Promotion & Name change)
       await staffService.update(
@@ -462,11 +555,46 @@ describe("Phase 10 — Full Edit Capabilities & Cross-Module Relational Data Syn
         setConfiguration: jest.fn(),
       };
 
+      // T11: the cross-module sync now goes through repositories, so the
+      // test supplies repository mocks backed by the same mockDbStore
+      // (same assertions as before — only the seam changed).
+      const mockTenantRepo: any = {
+        updateProfile: jest.fn().mockImplementation(async (tId: string, data: any) => {
+          const idx = mockDbStore.tenants.findIndex((t: any) => t.id === tId);
+          if (idx >= 0) mockDbStore.tenants[idx] = { ...mockDbStore.tenants[idx], ...data };
+        }),
+      };
+      const mockFeeStructureRepo: any = {
+        ensureFeeHead: jest.fn().mockImplementation(async (tId: string, name: string, currency: string) => {
+          if (!mockDbStore.fee_structures.some((f: any) => f.tenantId === tId && f.name === name)) {
+            mockDbStore.fee_structures.push({
+              name, amount: 5000, currency, frequency: "monthly", tenantId: tId,
+              createdAt: new Date().toISOString(),
+            });
+          }
+        }),
+      };
+      const mockExamTermRepo: any = {
+        ensureExamTerm: jest.fn().mockImplementation(async (tId: string, name: string, academicYearId: string) => {
+          if (!mockDbStore.exam_terms.some((e: any) => e.tenantId === tId && e.name === name)) {
+            mockDbStore.exam_terms.push({
+              name, academicYearId, tenantId: tId, createdAt: new Date().toISOString(),
+            });
+          }
+        }),
+      };
+
       const configService = new ConfigurationService(
         mockConfigRepo,
         mockCache,
         mockHealthService,
-        mockProvisioningService
+        mockProvisioningService,
+        undefined as any,
+        {
+          tenants: mockTenantRepo,
+          feeStructures: mockFeeStructureRepo,
+          examTerms: mockExamTermRepo,
+        }
       );
 
       // Execute Save & Publish School Configuration

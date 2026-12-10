@@ -2,7 +2,7 @@ export const dynamic = 'force-dynamic';
 import { withAuth, withTenant, withErrorHandler } from "@/route-helpers";
 import { createSuccessResponse, createApiResponse } from "@/lib/api/response";
 import { TenantBrandingService } from "@/services/tenant-branding.service";
-import { TenantRepository } from "@/repositories/tenant.repository";
+import { resolveSchoolDisplay } from "@/lib/tenant/tenant-display";
 import type { TenantContext } from "@/types/api";
 import { withPermission } from "@/lib/auth/rbac";
 import { PERMISSIONS } from "@/lib/auth/permissions";
@@ -14,17 +14,17 @@ export const GET = withErrorHandler(
         const service = new TenantBrandingService();
         let branding = await service.getBranding(tenantId);
         
-        // If no custom branding or no schoolName, resolve from tenant repository
+        // If no custom branding or no schoolName, resolve from the
+        // tenant's stored data (neutral "Your School" when unconfigured).
         if (!branding || !branding.schoolName) {
-          const tenantRepo = new TenantRepository();
-          const tenant = await tenantRepo.findById(tenantId, tenantId).catch(() => null);
-          const defaultName = tenant?.name || "Government High School Sahiwal";
+          const defaultName = (await resolveSchoolDisplay(tenantId)).name;
           branding = {
             ...(branding || {}),
+            tenantId: branding?.tenantId || tenantId,
             schoolName: branding?.schoolName || defaultName,
             primaryColor: branding?.primaryColor || "#3b82f6",
             secondaryColor: branding?.secondaryColor || "#10b981",
-          } as any;
+          };
         }
 
         return createSuccessResponse(branding || {});

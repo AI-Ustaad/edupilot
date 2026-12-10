@@ -3,13 +3,17 @@ export const dynamic = 'force-dynamic';
 // function the full Hobby budget so the client-side 60 s timeout — not the
 // platform — is the limiting factor (rows 20 + 59, 6 Dec).
 export const maxDuration = 60;
-import { withAuth, withTenant, withErrorHandler } from "@/route-helpers";
+import { withAuth, withTenant, withErrorHandler, withOriginCheck, withRateLimit } from "@/route-helpers";
+import { aiRateLimit } from "@/lib/ratelimit";
 import { createSuccessResponse, createErrorResponse } from "@/lib/api/response";
 import { agentRegistry, AgentNotFoundError } from "@/lib/ai/agents/AgentRegistry";
 import { ROLE_PERMISSIONS, Role } from "@/lib/auth/roles";
 import { enforceAiQuota, createAiErrorResponse, recordAiTelemetry } from "@/lib/ai/ai-quota-guard";
 import { getTenantContextSnapshot, getStaffRosterSummary, getEnrollmentSummary, getFeeFigures, formatEnrollmentLine, formatFeeLine } from "@/lib/ai/tenant-snapshot";
 import type { EnrollmentSummary, FeeFigures } from "@/lib/ai/tenant-snapshot";
+import { AcademicYearService } from "@/services/academic-year.service";
+import { deriveAcademicYearName } from "@/lib/utils/academic-year";
+import { resolveSchoolDisplay } from "@/lib/tenant/tenant-display";
 import type { TenantContext } from "@/types/api";
 
 export const AGENT_REQUIRED_PERMISSIONS: Record<string, string> = {
@@ -22,7 +26,7 @@ export const AGENT_REQUIRED_PERMISSIONS: Record<string, string> = {
   student: "students.view",
 };
 
-export const POST = withErrorHandler(
+const postHandler = withErrorHandler(
   withAuth(
     withTenant(async (req: Request, { tenantId, user }: TenantContext) => {
       const body = await req.json().catch(() => ({}));
@@ -93,7 +97,7 @@ export const POST = withErrorHandler(
         // N31 follow-up: the Enrollment and Financials lines come from the LIVE
         // student list and fee records too — never the old hardcoded "50 students
         // (Class 1: 45...), Rs. 5,000 collected, Rs. 245,000 pending".
-        const [staffSummary, enrollment, feeFigures] = await Promise.all([
+        const [staffSummary, enrollment, feeFigures, academicYearName, schoolName] = await Promise.all([
           getStaffRosterSummary(tenantId)
             .then((s) => s.summary)
             .catch(() => "Staff roster unavailable — the live staff list could not be loaded."),
@@ -111,12 +115,20 @@ export const POST = withErrorHandler(
                 monthLabel: null,
               }) as FeeFigures
           ),
+          // T2: the year comes from the tenant's current academic year
+          // (record, else derived) — never a literal.
+          new AcademicYearService()
+            .getCurrentAcademicYear(tenantId)
+            .then((y) => y.name)
+            .catch(() => deriveAcademicYearName(new Date())),
+          // T6: the school name comes from the tenant's own stored data.
+          resolveSchoolDisplay(tenantId).then((d) => d.name),
         ]);
-        const fallbackInsight = `Executive School Briefing for Government High School Sahiwal (Academic Year 2026-2027):
+        const fallbackInsight = `Executive School Briefing for ${schoolName} (Academic Year ${academicYearName}):
 • ${formatEnrollmentLine(enrollment)}
 • Faculty: ${staffSummary}
 • Financials: ${formatFeeLine(feeFigures)}
-• Governance: Unified academic year 2026-2027 is active across all academic modules.`;
+• Governance: Unified academic year ${academicYearName} is active across all academic modules.`;
 
         await recordAiTelemetry({
           tenantId,
@@ -131,6 +143,9 @@ export const POST = withErrorHandler(
     })
   )
 );
+
+// T9: CSRF origin check, then per-IP AI burst limit (10/min).
+export const POST = withOriginCheck(withRateLimit(aiRateLimit)(postHandler));
 
 export const GET = withErrorHandler(
   withAuth(

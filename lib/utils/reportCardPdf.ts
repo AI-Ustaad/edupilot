@@ -7,7 +7,7 @@
  */
 import jsPDF from "jspdf";
 import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
-import { calculateGrade } from "@/lib/utils/grading";
+import { calculateGrade, calculateGpaForGrades } from "@/lib/utils/grading";
 
 export interface ReportCardSubject {
   subject: string;
@@ -25,17 +25,21 @@ export interface ReportCardData {
   classGrade?: string;
   section?: string;
   term?: string;
+  academicYear?: string;
   marks: ReportCardSubject[];
   totalObtained: number | string;
   totalMax: number | string;
   percentage: number | string;
   grade: string;
+  /** GPA on the 4.0 scale; computed from the subject grades when omitted. */
+  gpa?: number | null;
 }
 
 export interface ReportCardOptions {
   schoolName?: string;
   subtitle?: string;
   term?: string;
+  academicYear?: string;
   classGrade?: string;
   section?: string;
   doc?: jsPDF;
@@ -46,8 +50,14 @@ export function buildStudentReportCardDoc(
   options?: ReportCardOptions
 ): jsPDF {
   const doc = options?.doc || new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
-  const schoolName = options?.schoolName || "Government High School Sahiwal";
-  const subtitle = options?.subtitle || "Punjab Government (PCTB) • Academic Session 2026-2027";
+  // T6: neutral fallback — never a real school's name. The subtitle no
+  // longer asserts a board either; it is supplied by the caller or is
+  // just the academic session when one is known.
+  const schoolName = options?.schoolName || "Your School";
+  // T2: the session year is received via parameter (options or data) — never a
+  // literal. With no year supplied the subtitle omits the session.
+  const academicYear = options?.academicYear || data.academicYear;
+  const subtitle = options?.subtitle || (academicYear ? `Academic Session ${academicYear}` : "");
   const term = options?.term || data.term || "Final Exams";
   const cls = formatClassLabel(options?.classGrade || data.classGrade || "Class 10");
   const sec = cleanSectionName(options?.section || data.section || "A");
@@ -100,8 +110,8 @@ export function buildStudentReportCardDoc(
   doc.setFont("helvetica", "bold");
   doc.setFontSize(11);
   doc.setTextColor(15, 23, 42);
-  doc.text(data.studentName || "Imran Haider", 60, 59);
-  doc.text(String(data.rollNumber ?? "103"), 60, 67);
+  doc.text(data.studentName || "N/A", 60, 59);
+  doc.text(String(data.rollNumber ?? "N/A"), 60, 67);
   doc.text(`${cls} - Section ${sec}`, 60, 75);
 
   doc.setFont("helvetica", "bold");
@@ -140,6 +150,18 @@ export function buildStudentReportCardDoc(
   let currentY = tableY + 10;
   const marksList = data.marks || [];
 
+  // F5: one GPA for the card, from the same canonical grade-point scale
+  // as the transcript builder and the /result ledger. The card previously
+  // showed percentage + letter grade only, so no GPA appeared on the PDF.
+  const subjectGrades = marksList.map(
+    (m) =>
+      m.grade ||
+      calculateGrade(
+        m.percentage ?? (Number(m.totalMarks) > 0 ? (Number(m.marksObtained) / Number(m.totalMarks)) * 100 : 0)
+      )
+  );
+  const gpa = data.gpa ?? calculateGpaForGrades(subjectGrades);
+
   marksList.forEach((m, idx) => {
     const isEven = idx % 2 === 0;
     if (isEven) {
@@ -149,7 +171,7 @@ export function buildStudentReportCardDoc(
     doc.setDrawColor(226, 232, 240);
     doc.line(18, currentY + 9, 192, currentY + 9);
 
-    const markGrade = m.grade || calculateGrade(m.percentage ?? (Number(m.totalMarks) > 0 ? (Number(m.marksObtained) / Number(m.totalMarks)) * 100 : 0));
+    const markGrade = subjectGrades[idx];
 
     doc.setFont("helvetica", "normal");
     doc.setFontSize(10);
@@ -181,7 +203,13 @@ export function buildStudentReportCardDoc(
   doc.text(String(data.totalMax), 130, currentY + 8, { align: "center" });
   doc.text(`${data.percentage}% (${data.grade})`, 170, currentY + 8, { align: "center" });
 
-  currentY += 24;
+  // GPA line, centred below the totals footer.
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(11);
+  doc.setTextColor(79, 70, 229);
+  doc.text(`GPA (4.0 scale): ${gpa !== null && gpa !== undefined ? gpa.toFixed(2) : "—"}`, 105, currentY + 19, { align: "center" });
+
+  currentY += 26;
 
   // Remarks Box
   doc.setFillColor(255, 255, 255);

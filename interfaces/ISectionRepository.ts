@@ -16,4 +16,8 @@ export interface ISectionRepository {
   softDelete(...args: any[]): Promise<any>;
   softDeleteBySectionId(...args: any[]): Promise<any>;
   update(...args: any[]): Promise<any>;
+  /** T11: raw section documents for one tenant (tenantId-only query). */
+  listRawByTenant(...args: any[]): Promise<any>;
+  /** T11: create the class/section roster row unless it already exists. */
+  ensureSection(...args: any[]): Promise<any>;
 }

@@ -22,9 +22,15 @@ export async function getTenantSubscription(tenantId: string) {
 export async function getTenantUsage(tenantId: string) {
   const studentRepo = new StudentRepository();
   const staffRepo = new StaffRepository();
+  // F4-residual: usage counts must use the same filtered rules as every
+  // other surface. BaseRepository.count() has no deleted filter, so it
+  // still counted bulk-soft-deleted staff/students against the plan
+  // limit. Students: countNonDeleted (the Dashboard's `!deleted` rule,
+  // also used by the subscriptions usage panel). Staff: countActive
+  // (isCountedStaffRecord: !deleted && !deletedAt).
   const [studentsUsed, staffUsed] = await Promise.all([
-    studentRepo.count(tenantId),
-    staffRepo.count(tenantId),
+    studentRepo.countNonDeleted(tenantId),
+    staffRepo.countActive(tenantId),
   ]);
   
   return {

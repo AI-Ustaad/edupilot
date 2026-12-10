@@ -67,6 +67,15 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
     "academics.view", "academics.manage",
     "exams.view", "exams.create", "exams.update", "exams.delete",
     "marks.view", "marks.create", "marks.update", "marks.delete",
+    // Transcripts, certificates & ID cards (Dec 2026, Top 10 #5 / F5):
+    // the /transcripts page gates on transcripts.view and its APIs on
+    // certificates.generate / idCards.generate, but no role held any of
+    // them — the page rendered blank and every download 403'd for every
+    // role including admin (same bug class as B11/syllabus). Admin holds
+    // all three; generation stays admin-only.
+    "transcripts.view",
+    "certificates.generate",
+    "idCards.generate",
     "payroll.view", "payroll.manage",
     "leave.view", "leave.manage",
     "finance.view", "finance.create", "finance.update", "finance.delete",

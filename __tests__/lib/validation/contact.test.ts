@@ -4,6 +4,7 @@ import {
   isLegacyPakistaniPhone,
   resolvePhoneForCreate,
   resolvePhoneForEdit,
+  resolvePhoneForParentCreate,
   isPlaceholderEmail,
   validateContactField,
   PAKISTANI_PHONE_MESSAGE,
@@ -127,6 +128,82 @@ describe("resolvePhoneForEdit", () => {
 
   test("clearing the phone is allowed", () => {
     expect(resolvePhoneForEdit("", "03001112222")).toEqual({ value: "" });
+  });
+});
+
+describe("resolvePhoneForParentCreate — 10 Dec 2026 audit: apple5 parent", () => {
+  // Live audit 10 Dec 2026: creating a parent for apple5.sgd@gmail.com
+  // linked to Ahmed Shah failed with the 11-digit toast when the admin
+  // typed the guardian's recorded phone 0303341057 (10 digits) into the
+  // fresh Add form. Every real guardian phone on file is legacy
+  // 10-digit, so a parent account could never be created for a real
+  // guardian from the fresh form — only via "Invite to Portal" pre-fill.
+  // The typed number is the stored number, not a new one: when it
+  // matches a linked student's stored guardian phone it passes through
+  // unchanged; anything else must still normalise to 11 digits.
+
+  test("a legacy number matching a linked student's stored guardian phone passes through unchanged", () => {
+    expect(
+      resolvePhoneForParentCreate("0303341057", ["0303341057"]),
+    ).toEqual({ value: "0303341057" });
+    expect(
+      resolvePhoneForParentCreate("0303341057", ["0308078673", "0303341057"]),
+    ).toEqual({ value: "0303341057" });
+  });
+
+  test("the match is digits-only, so spaces/dashes in the typed value still match the stored number", () => {
+    expect(
+      resolvePhoneForParentCreate("0303 341057", ["0303341057"]),
+    ).toEqual({ value: "0303341057" });
+    expect(
+      resolvePhoneForParentCreate("0303-341057", ["0303341057"]),
+    ).toEqual({ value: "0303341057" });
+  });
+
+  test("a legacy number matching NO linked student is still rejected", () => {
+    expect(
+      resolvePhoneForParentCreate("0303341057", ["0308078673"]),
+    ).toEqual({ error: PAKISTANI_PHONE_MESSAGE });
+    expect(resolvePhoneForParentCreate("0303341057", [])).toEqual({
+      error: PAKISTANI_PHONE_MESSAGE,
+    });
+  });
+
+  test("garbage is rejected even with linked students", () => {
+    expect(resolvePhoneForParentCreate("12345", ["0303341057"])).toEqual({
+      error: PAKISTANI_PHONE_MESSAGE,
+    });
+    expect(resolvePhoneForParentCreate("abc", ["0303341057"])).toEqual({
+      error: PAKISTANI_PHONE_MESSAGE,
+    });
+  });
+
+  test("a genuinely new valid number still normalises to canonical form", () => {
+    expect(
+      resolvePhoneForParentCreate("+92 300 1234567", ["0303341057"]),
+    ).toEqual({ value: "03001234567" });
+    expect(
+      resolvePhoneForParentCreate("3001234567", ["0303341057"]),
+    ).toEqual({ value: "03001234567" });
+    expect(
+      resolvePhoneForParentCreate("03001234567", []),
+    ).toEqual({ value: "03001234567" });
+  });
+
+  test("empty is allowed (phone is optional on parent creation)", () => {
+    expect(resolvePhoneForParentCreate("", ["0303341057"])).toEqual({
+      value: "",
+    });
+    expect(resolvePhoneForParentCreate("   ", [])).toEqual({ value: "" });
+    expect(resolvePhoneForParentCreate(null, ["0303341057"])).toEqual({
+      value: "",
+    });
+  });
+
+  test("a valid stored 11-digit number typed for a linked student passes through", () => {
+    expect(
+      resolvePhoneForParentCreate("03001234567", ["03001234567"]),
+    ).toEqual({ value: "03001234567" });
   });
 });
 

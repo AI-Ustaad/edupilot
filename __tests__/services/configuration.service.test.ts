@@ -623,6 +623,132 @@ describe('ConfigurationService', () => {
       expect(provisioning.provisionFromConfiguration).not.toHaveBeenCalled();
       expect(repoMock.publishConfiguration).not.toHaveBeenCalled();
     });
+
+    // T7 helpers: build a publishable service with a scripted health
+    // sequence and repair result, mirroring the inline setup above.
+    const buildT7Svc = (healthSequence: any[], repairResult: any) => {
+      const repoMock = new ConfigurationRepository() as jest.Mocked<ConfigurationRepository>;
+      repoMock.publishConfiguration = jest.fn().mockImplementation((_tenantId: string, config: any) => {
+        config.state = 'Published';
+        config.metadata.isConfigured = true;
+        config.metadata.configuredAt = new Date().toISOString();
+        config.metadata.configuredBy = 'user1';
+        config.metadata.publishedAt = new Date().toISOString();
+        config.version.publishedBy = 'user1';
+        config.version.publishedAt = new Date().toISOString();
+        config.metadata.lastModified = new Date().toISOString();
+        return config;
+      });
+      repoMock.getConfiguration = jest.fn().mockResolvedValue(mockConfigData(tenantId));
+      repoMock.saveConfiguration = jest.fn().mockResolvedValue(undefined);
+      const provisioning = {
+        provisionFromConfiguration: jest.fn().mockResolvedValue({
+          academicYearId: 'ay-t7-1',
+          sectionsCreated: 0,
+          departmentsCreated: 0,
+          warnings: [],
+        }),
+      };
+      const mockTenantService = {
+        provisionOrRepairTenant: jest.fn().mockResolvedValue(repairResult),
+        setupSchool: jest.fn(),
+      };
+      healthSequence.forEach((h) => mockHealthService.checkHealth.mockResolvedValueOnce(h));
+      const svc = new ConfigurationService(repoMock, mockCache, mockHealthService, provisioning, mockTenantService);
+      return { svc, repoMock, provisioning, mockTenantService };
+    };
+    const invalidHealth = {
+      healthy: false,
+      status: 'INVALID',
+      diagnostics: {
+        configExists: false,
+        metadataExists: false,
+        schoolProfileExists: false,
+        academicStructureExists: false,
+        isPublished: false,
+        versionValid: false,
+        tenantValid: false,
+        schemaValid: false,
+      },
+    };
+    const validHealth = {
+      healthy: true,
+      status: 'CONFIGURED',
+      diagnostics: {
+        configExists: true,
+        metadataExists: true,
+        schoolProfileExists: true,
+        academicStructureExists: true,
+        isPublished: true,
+        versionValid: true,
+        tenantValid: true,
+        schemaValid: true,
+      },
+    };
+    const t7Input = {
+      schoolProfile: { name: 'Test School', type: 'Private', curriculumId: 'federal', sections: ['A'] },
+      academicStructure: {
+        levels: [] as any[],
+        grades: [{ id: 'g1', name: 'Grade 1', levelId: 'Primary', schemeOfStudy: { subjects: [{ name: 'Math' }] } }],
+        allSubjects: [{ name: 'Math' }],
+        requiredLabs: [] as any[],
+        requiredTeachers: {} as Record<string, number>,
+      },
+    };
+
+    test('T7 (a): tenant_already_exists proceeds to publish after a valid recheck', async () => {
+      const { svc, repoMock, provisioning, mockTenantService } = buildT7Svc(
+        [invalidHealth, validHealth],
+        { repaired: false, reason: 'tenant_already_exists' }
+      );
+
+      const result = await svc.saveAndPublishConfiguration(t7Input, tenantId, 'user1', 'admin');
+
+      expect(result.state).toBe('Published');
+      expect(mockTenantService.provisionOrRepairTenant).toHaveBeenCalledWith(tenantId, 'user1');
+      expect(mockHealthService.checkHealth).toHaveBeenCalledTimes(2);
+      expect(provisioning.provisionFromConfiguration).toHaveBeenCalledTimes(1);
+      expect(repoMock.publishConfiguration).toHaveBeenCalledTimes(1);
+    });
+
+    test('T7 (c): non-owner, non-associated rejection carries the reason in the message', async () => {
+      const { svc, provisioning, mockTenantService } = buildT7Svc(
+        [invalidHealth, invalidHealth],
+        { repaired: false, reason: 'user_not_associated' }
+      );
+
+      await expect(svc.saveAndPublishConfiguration(t7Input, tenantId, 'user1', 'admin')).rejects.toThrow('user_not_associated');
+      expect(mockTenantService.provisionOrRepairTenant).toHaveBeenCalledWith(tenantId, 'user1');
+      expect(mockHealthService.checkHealth).toHaveBeenCalledTimes(2);
+      expect(provisioning.provisionFromConfiguration).not.toHaveBeenCalled();
+    });
+
+    test('T7 (d): repaired but recheck still invalid is rejected with the reason in the message', async () => {
+      const { svc, provisioning } = buildT7Svc(
+        [invalidHealth, invalidHealth],
+        { repaired: true, reason: 'tenant_restored_from_configuration' }
+      );
+
+      await expect(svc.saveAndPublishConfiguration(t7Input, tenantId, 'user1', 'admin')).rejects.toThrow('tenant_restored_from_configuration');
+      expect(mockHealthService.checkHealth).toHaveBeenCalledTimes(2);
+      expect(provisioning.provisionFromConfiguration).not.toHaveBeenCalled();
+    });
+
+    test('T7 (e): happy path unchanged — valid tenant never calls repair', async () => {
+      const { svc, repoMock, provisioning, mockTenantService } = buildT7Svc(
+        [validHealth],
+        { repaired: false, reason: 'tenant_already_exists' }
+      );
+
+      const result = await svc.saveAndPublishConfiguration(t7Input, tenantId, 'user1', 'admin');
+
+      expect(result.state).toBe('Published');
+      expect(result.metadata.academicYearId).toBe('ay-t7-1');
+      expect(mockTenantService.provisionOrRepairTenant).not.toHaveBeenCalled();
+      expect(mockHealthService.checkHealth).toHaveBeenCalledTimes(1);
+      expect(provisioning.provisionFromConfiguration).toHaveBeenCalledTimes(1);
+      expect(repoMock.publishConfiguration).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('getHealthStatus', () => {

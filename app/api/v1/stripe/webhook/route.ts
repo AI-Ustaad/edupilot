@@ -2,17 +2,31 @@ export const dynamic = 'force-dynamic';
 
 import { NextResponse } from "next/server";
 import { stripe } from "@/lib/stripe";
-import { adminDb } from "@/lib/firebase-admin";
 import { PLANS, getPlanByPriceId } from "@/lib/config/subscription-plans";
 import { logger } from "@/lib/logger/logger";
 import { SubscriptionService } from "@/services/subscription.service";
 import { InvoiceService } from "@/services/invoice.service";
+import { WebhookEventRepository } from "@/repositories/webhook-event.repository";
 import Stripe from "stripe";
 
 const subscriptionService = new SubscriptionService();
+/** An invoice may carry subscription metadata via the untyped `subscription_details` expansion. */
+type InvoiceWithSubscriptionDetails = Stripe.Invoice & {
+  subscription_details?: { metadata?: { tenantId?: string } };
+};
+
 const invoiceService = new InvoiceService();
+const webhookEventRepo = new WebhookEventRepository();
 
 export async function POST(req: Request) {
+  // Fail closed: without the webhook signing secret, no signature can be
+  // trusted. Reject before reading the body or touching Firestore.
+  const webhookSecret = process.env.STRIPE_WEBHOOK_SECRET;
+  if (!webhookSecret) {
+    logger.error("STRIPE_WEBHOOK_SECRET not configured");
+    return NextResponse.json({ error: "Webhook not configured" }, { status: 503 });
+  }
+
   const body = await req.text();
   const signature = req.headers.get("stripe-signature");
 
@@ -24,11 +38,7 @@ export async function POST(req: Request) {
 
   let event: Stripe.Event;
   try {
-    event = stripe.webhooks.constructEvent(
-      body,
-      signature,
-      process.env.STRIPE_WEBHOOK_SECRET || "whsec_placeholder"
-    );
+    event = stripe.webhooks.constructEvent(body, signature, webhookSecret);
   } catch (error: any) {
     logger.error("Webhook signature verification failed:", { metadata: { error: error.message } });
     return NextResponse.json(
@@ -37,10 +47,9 @@ export async function POST(req: Request) {
     );
   }
 
-  // 2. Idempotency & Replay Protection
-  const eventRef = adminDb.collection("webhook_events").doc(event.id);
-  const existingEvent = await eventRef.get();
-  if (existingEvent.exists) {
+  // 2. Idempotency & Replay Protection (T11: via WebhookEventRepository)
+  const alreadyProcessed = await webhookEventRepo.exists(event.id);
+  if (alreadyProcessed) {
     logger.info(`Stripe webhook event ${event.id} already processed. Deduplicating.`);
     return NextResponse.json({ received: true, deduplicated: true }, { status: 200 });
   }
@@ -171,8 +180,8 @@ export async function POST(req: Request) {
 
       case "invoice.payment_failed": {
         const invoice = event.data.object as Stripe.Invoice;
-        let tenantId = (invoice.metadata?.tenantId || (invoice as any).subscription_details?.metadata?.tenantId) as string;
-        const subId = typeof invoice.subscription === "string" ? invoice.subscription : (invoice.subscription as any)?.id;
+        let tenantId = (invoice.metadata?.tenantId || (invoice as InvoiceWithSubscriptionDetails).subscription_details?.metadata?.tenantId) as string;
+        const subId = typeof invoice.subscription === "string" ? invoice.subscription : invoice.subscription?.id;
 
         if (!tenantId && subId) {
           const existingSub = await subscriptionService.findByStripeSubscriptionId(subId);
@@ -195,8 +204,8 @@ export async function POST(req: Request) {
 
       case "invoice.payment_succeeded": {
         const invoice = event.data.object as Stripe.Invoice;
-        let tenantId = (invoice.metadata?.tenantId || (invoice as any).subscription_details?.metadata?.tenantId) as string;
-        const subId = typeof invoice.subscription === "string" ? invoice.subscription : (invoice.subscription as any)?.id;
+        let tenantId = (invoice.metadata?.tenantId || (invoice as InvoiceWithSubscriptionDetails).subscription_details?.metadata?.tenantId) as string;
+        const subId = typeof invoice.subscription === "string" ? invoice.subscription : invoice.subscription?.id;
 
         if (!tenantId && subId) {
           const existingSub = await subscriptionService.findByStripeSubscriptionId(subId);
@@ -228,7 +237,7 @@ export async function POST(req: Request) {
     }
 
     // 4. Mark Event Processed for Replay Protection
-    await eventRef.set({
+    await webhookEventRepo.markProcessed({
       eventId: event.id,
       type: event.type,
       processedAt: new Date().toISOString(),

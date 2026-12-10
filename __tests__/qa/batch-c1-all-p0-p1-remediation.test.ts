@@ -116,8 +116,25 @@ describe("Batch C1 Comprehensive QA Remediation Suite (R1, N2, N5, N6, W1, D2, D
   });
 
   describe("3. N6, D3 & D16: AI Quota Allowance & AI Timetable with Recess", () => {
-    it("should allow AI requests for demo tenant tenant_ghs_sahiwal with 500 quota allowance", async () => {
+    it("should resolve AI quota strictly from the plan: no subscription means the free-plan limit, never a demo-tenant 500", async () => {
+      // T6: the old demo bypass granted 500 calls to any tenant whose id
+      // contained one string. Quota now comes only from the plan or an
+      // explicit custom limit on the subscription document.
       const quota = await checkTenantAiQuota("tenant_ghs_sahiwal");
+      expect(quota.limit).toBe(50);
+      expect(quota.allowed).toBe(true);
+    });
+
+    it("should honour an explicit 500 custom limit stored on the subscription", async () => {
+      // The shared Firestore mock returns a fixed doc snapshot, so the
+      // subscription is staged by mocking this doc's get() directly.
+      const { adminDb } = require("@/lib/firebase-admin");
+      const subRef = adminDb.collection("subscriptions").doc("tenant_custom_500");
+      (subRef.get as jest.Mock).mockResolvedValue({
+        exists: true,
+        data: () => ({ planId: "free", status: "active", limits: { aiMonthlyQuota: 500 } }),
+      });
+      const quota = await checkTenantAiQuota("tenant_custom_500");
       expect(quota.limit).toBe(500);
       expect(quota.allowed).toBe(true);
     });

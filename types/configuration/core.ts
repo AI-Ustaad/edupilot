@@ -52,6 +52,8 @@ export interface MasterSchoolConfiguration {
       name: string;
       level: string;
       subjects: string[];
+      /** Real per-class sections when the tenant configures them (T8); falls back to academic.sectionNames. */
+      sections?: string[];
     }>;
     sectionNames: string[];
     subjects: string[];

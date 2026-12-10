@@ -3,6 +3,7 @@ import { SettingsRepository } from "@/repositories/settings.repository";
 import { ConfigurationRepository } from "@/repositories/configuration.repository";
 import { ConfigurationCacheService } from "@/services/configuration-cache.service";
 import type { ISettingsRepository } from "@/interfaces/ISettingsRepository";
+import type { MasterSchoolConfiguration } from "@/types/configuration";
 
 export class SettingsGeneralService {
   private repository: ISettingsRepository;
@@ -24,45 +25,52 @@ export class SettingsGeneralService {
     const master = await this.configRepo.getConfiguration(tenantId);
 
     if (!master && !legacy) {
+      // T6: no stored data — neutral defaults only. Never invent a real
+      // school's name, city, address or board for a new tenant.
       return {
-        schoolName: "Government High School Sahiwal",
-        schoolType: "Government",
-        affiliation: "Punjab Board",
+        schoolName: "Your School",
+        schoolType: "",
+        affiliation: "",
         country: "PK",
-        address: "Main Jhang Road",
-        city: "Sahiwal",
-        province: "Punjab",
+        address: "",
+        city: "",
+        province: "",
         levels: ["Primary", "Middle", "High"],
         classes: Array.from({ length: 10 }, (_, i) => `Class ${i + 1}`),
         subjects: ["Urdu", "English", "Mathematics", "General Science", "Islamiyat", "Pakistan Studies"],
-        defaultSections: ["A", "B", "C"],
+        // T8: neutral default only — never invent ["A","B","C"] for a
+        // tenant that has not configured sections.
+        defaultSections: ["A"],
       };
     }
 
     if (!master) {
       return {
-        schoolName: "Government High School Sahiwal",
-        schoolType: "Government",
-        affiliation: "Punjab Board",
+        schoolName: "Your School",
+        schoolType: "",
+        affiliation: "",
         country: "PK",
-        address: "Main Jhang Road",
-        city: "Sahiwal",
-        province: "Punjab",
+        address: "",
+        city: "",
+        province: "",
         ...(legacy || {}),
       };
     }
 
     // Merge master configuration with legacy settings, letting master take precedence for core fields
-    const masterAny = master as any;
+    // Legacy master configs may carry a nested contact block.
+    const masterWithContact = master as MasterSchoolConfiguration & {
+      contact?: { address?: string; city?: string; state?: string };
+    };
     return {
       ...(legacy || {}),
-      schoolName: master.school?.name || legacy?.schoolName || "Government High School Sahiwal",
-      schoolType: master.school?.type || legacy?.schoolType || "Government",
-      affiliation: master.school?.boardName || legacy?.affiliation || "Punjab Board",
+      schoolName: master.school?.name || legacy?.schoolName || "Your School",
+      schoolType: master.school?.type || legacy?.schoolType || "",
+      affiliation: master.school?.boardName || legacy?.affiliation || "",
       country: master.school?.country || legacy?.country || "PK",
-      address: legacy?.address || masterAny?.contact?.address || "Main Jhang Road",
-      city: legacy?.city || masterAny?.contact?.city || "Sahiwal",
-      province: legacy?.province || masterAny?.contact?.state || "Punjab",
+      address: legacy?.address || masterWithContact?.contact?.address || "",
+      city: legacy?.city || masterWithContact?.contact?.city || "",
+      province: legacy?.province || masterWithContact?.contact?.state || "",
       levels: master.academic?.levels || legacy?.levels || [],
       classes: master.academic?.classes || legacy?.classes || [],
       subjects: master.academic?.subjects || legacy?.subjects || [],

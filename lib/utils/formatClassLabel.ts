@@ -38,6 +38,28 @@ export function cleanSectionName(raw: string | undefined | null): string {
 }
 
 /**
+ * T8 — Normalise a section name while PRESERVING multi-character names.
+ *
+ * cleanSectionName() above reduces every value to a single trailing letter,
+ * which is correct for legacy single-letter sections ("Section A" -> "A")
+ * but corrupts a tenant's custom names ("Blue" -> "E", "Red" -> "D").
+ * This function strips a leading "Section" prefix and compound
+ * "Class N - Section X" suffixes, uppercases single letters, and otherwise
+ * returns the stored name verbatim. Returns "" for missing input so callers
+ * can tell "no data" apart from the neutral default "A".
+ */
+export function normalizeSectionName(raw: string | undefined | null): string {
+  if (!raw) return "";
+  const str = String(raw).trim().replace(/^(section\s*)+/gi, "").trim();
+  if (!str) return "";
+  // Compound "Class 10 - Section A" -> "A"; plain "Blue" stays "Blue".
+  const parts = str.split(/\s*-\s*section\s*/i);
+  const last = (parts[parts.length - 1] || "").trim();
+  if (!last) return "";
+  return last.length === 1 ? last.toUpperCase() : last;
+}
+
+/**
  * Deduplicate and sort class items in natural numeric order (Class 1, Class 2, ... Class 10).
  */
 export function extractUniqueClasses(items: any[] | undefined | null): string[] {

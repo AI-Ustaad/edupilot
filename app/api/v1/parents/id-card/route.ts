@@ -3,6 +3,7 @@ import { withAuth, withTenant, withErrorHandler } from "@/route-helpers";
 import { createErrorResponse } from "@/lib/api/response";
 import { ParentsService } from "@/services/parents.service";
 import { IdCardService } from "@/services/id-card.service";
+import { AcademicYearService } from "@/services/academic-year.service";
 import type { TenantContext } from "@/types/api";
 import { withPermission } from '@/lib/auth/rbac';
 import { PERMISSIONS } from '@/lib/auth/permissions';
@@ -26,7 +27,9 @@ export const GET = withErrorHandler(
         if (!isParent) return createErrorResponse(403, "Access denied");
 
         const service = new IdCardService();
-        const pdfBuffer = await service.generateIdCard(tenantId, studentId, schoolName);
+        // T2: the session printed on the card is the tenant's current year.
+        const { name: academicYear } = await new AcademicYearService().getCurrentAcademicYear(tenantId);
+        const pdfBuffer = await service.generateIdCard(tenantId, studentId, schoolName, academicYear);
 
         return new Response(pdfBuffer as BodyInit, {
           headers: {
