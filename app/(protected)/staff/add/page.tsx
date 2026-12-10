@@ -20,6 +20,7 @@ import { type StaffFormData } from "@/lib/mappers/staff.mapper";
 import { logger } from "@/lib/logger/logger";
 import {
   resolvePhoneForCreate,
+  validateContactField,
   isPlaceholderEmail,
   PLACEHOLDER_EMAIL_MESSAGE,
 } from "@/lib/validation/contact";
@@ -69,6 +70,38 @@ export default function AddStaffPage() {
       const key = section as keyof StaffFormData;
       return { ...prev, [key]: { ...prev[key], [field]: value } };
     });
+  };
+
+  // B21 inline validation (same rule + message as the Add Student form):
+  // the mobile is checked on blur and whenever tab 0 is left, so an
+  // invalid number shows an inline error instead of silently passing to
+  // the Professional step (audit item 52: 10-digit 0300123456 advanced
+  // with no error). The submit-time check in handleSubmit remains the
+  // safety net — an invalid phone can never be saved.
+  const [mobileError, setMobileError] = useState<string | null>(null);
+
+  const validateMobile = (): boolean => {
+    const result = validateContactField("phone", form.contact.mobile);
+    if (result.error) {
+      setMobileError(result.error);
+      return false;
+    }
+    setMobileError(null);
+    // Normalise on blur ("3001234567" → "03001234567").
+    if (result.value !== form.contact.mobile) {
+      handleChange("contact", "mobile", result.value);
+    }
+    return true;
+  };
+
+  const handleMobileChange = (value: string) => {
+    handleChange("contact", "mobile", value);
+    // Once an error is showing, re-validate live so it clears as soon
+    // as the value becomes valid.
+    if (mobileError) {
+      const result = validateContactField("phone", value);
+      setMobileError(result.error);
+    }
   };
 
   const handlePhotoUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -248,7 +281,10 @@ export default function AddStaffPage() {
             <Input label="CNIC" value={form.personal.cnic} onChange={e => handleChange("personal", "cnic", e.target.value)} />
             <Input label="Date of Birth" type="date" value={form.personal.dob} onChange={e => handleChange("personal", "dob", e.target.value)} />
             <Select label="Gender" value={form.personal.gender} onChange={e => handleChange("personal", "gender", e.target.value)} options={["Male", "Female", "Other"]} />
-            <Input label="Mobile" value={form.contact.mobile} onChange={e => handleChange("contact", "mobile", e.target.value)} />
+            <div>
+              <Input label="Mobile" value={form.contact.mobile} onChange={e => handleMobileChange(e.target.value)} onBlur={validateMobile} />
+              {mobileError && <p className="text-red-600 text-xs font-bold mt-1">{mobileError}</p>}
+            </div>
             <Input label="Email" value={form.contact.email} onChange={e => handleChange("contact", "email", e.target.value)} />
           </Section>
         )}
@@ -302,7 +338,12 @@ export default function AddStaffPage() {
             </button>
           )}
           {activeTab < 3 ? (
-             <button type="button" onClick={() => setActiveTab(activeTab + 1)} className="w-full bg-blue-600 hover:bg-blue-700 text-white px-8 py-3 rounded-xl font-bold">
+             <button type="button" onClick={() => {
+               // Leaving tab 0 with an invalid mobile shows the inline
+               // error and stays put (audit item 52).
+               if (activeTab === 0 && !validateMobile()) return;
+               setActiveTab(activeTab + 1);
+             }} className="w-full bg-blue-600 hover:bg-blue-700 text-white px-8 py-3 rounded-xl font-bold">
                Next
              </button>
           ) : (
