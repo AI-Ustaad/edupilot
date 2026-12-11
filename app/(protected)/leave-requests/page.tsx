@@ -19,6 +19,8 @@ export default function LeaveRequestsPage() {
   const { showToast } = useToast();
   const { data: staffList = [] } = useStaff();
   const [leaveToDelete, setLeaveToDelete] = useState<{ id: string; name: string } | null>(null);
+  // Item 7 (#38): rejecting an APPROVED leave, behind a confirmation.
+  const [leaveToReject, setLeaveToReject] = useState<{ id: string; name: string } | null>(null);
 
   const [showModal, setShowModal] = useState(false);
   const [selectedStaffId, setSelectedStaffId] = useState("");
@@ -33,10 +35,15 @@ export default function LeaveRequestsPage() {
   });
 
   const updateStatusMutation = useMutation({
-    mutationFn: async ({ id, status }: { id: string; status: string }) =>
+    mutationFn: async ({ id, status }: { id: string; status: string; wasApproved?: boolean }) =>
       apiClient.put(`/leave/${id}`, { status }),
     onSuccess: (response: any, variables) => {
       queryClient.invalidateQueries({ queryKey: ["leaves", tenantId] });
+      // Approving/rejecting changes substitute assignments and the
+      // on-leave counts (Dashboard / directory) — refresh those too.
+      queryClient.invalidateQueries({ queryKey: ["adjustments"] });
+      queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["staff"] });
       const statusTitle = variables.status.charAt(0).toUpperCase() + variables.status.slice(1);
       // The approve response carries the auto-assignment summary (see
       // Adjustment Periods): surface how many periods got a substitute.
@@ -51,6 +58,10 @@ export default function LeaveRequestsPage() {
             uncovered > 0 ? "info" : "success"
           );
         }
+      } else if (variables.status === "rejected" && variables.wasApproved) {
+        // #38: the service reverts the substitute periods the
+        // approval auto-assigned and clears the adjustment debt.
+        showToast("Leave request Rejected — substitute periods reverted and adjustment debt cleared.", "success");
       } else {
         showToast(`Leave request ${statusTitle} successfully!`, "success");
       }
@@ -132,7 +143,9 @@ export default function LeaveRequestsPage() {
         </div>
       ) : (
         <div className="space-y-4">
-          {leaves.map((leave: any) => (
+          {leaves.map((leave: any) => {
+            const leaveStatus = String(leave.status || "").trim().toLowerCase();
+            return (
             <div key={leave.id} className="bg-white rounded-2xl p-6 shadow-sm border border-gray-200 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 hover:shadow-md transition">
               <div className="w-full">
                 <div className="flex items-center gap-2">
@@ -144,8 +157,8 @@ export default function LeaveRequestsPage() {
                   )}
                   {leave.status && (
                     <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded border ${
-                      leave.status === "approved" ? "bg-green-50 text-green-700 border-green-200" :
-                      leave.status === "rejected" ? "bg-red-50 text-red-700 border-red-200" :
+                      leaveStatus === "approved" ? "bg-green-50 text-green-700 border-green-200" :
+                      leaveStatus === "rejected" ? "bg-red-50 text-red-700 border-red-200" :
                       "bg-amber-50 text-amber-700 border-amber-200"
                     }`}>
                       {leave.status}
@@ -160,7 +173,7 @@ export default function LeaveRequestsPage() {
               
               <RequirePermission permissions={[PERMISSIONS.staff.update]}>
                 <div className="flex gap-3 w-full sm:w-auto mt-4 sm:mt-0">
-                  {leave.status === "pending" && (
+                  {leaveStatus === "pending" && (
                     <>
                       <button
                         onClick={() => updateStatusMutation.mutate({ id: leave.id, status: "approved" })}
@@ -178,6 +191,16 @@ export default function LeaveRequestsPage() {
                       </button>
                     </>
                   )}
+                  {leaveStatus === "approved" && (
+                    <button
+                      onClick={() => setLeaveToReject({ id: leave.id, name: `${leave.teacherName || leave.staffName || "Staff"} (${leave.leaveType || "Leave"}, ${leave.startDate} to ${leave.endDate})` })}
+                      disabled={updateStatusMutation.isPending}
+                      className="flex-1 sm:flex-none bg-red-50 hover:bg-red-100 text-red-600 border border-red-200 px-5 py-2.5 rounded-xl flex items-center justify-center gap-2 font-bold transition disabled:opacity-50"
+                      title="Reject this approved leave (reverts substitute periods)"
+                    >
+                      <XCircle size={18} /> Reject
+                    </button>
+                  )}
                   <button
                     onClick={() => setLeaveToDelete({ id: leave.id, name: `${leave.staffName || "Staff"} (${leave.leaveType || "Leave"})` })}
                     disabled={deleteLeaveMutation.isPending}
@@ -193,7 +216,8 @@ export default function LeaveRequestsPage() {
                 </div>
               </RequirePermission>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -210,6 +234,27 @@ export default function LeaveRequestsPage() {
           });
         }}
         onCancel={() => setLeaveToDelete(null)}
+      />
+
+      {/* Item 7 (#38): confirm rejecting an approved leave. The
+          status change runs the existing revert logic — substitute
+          periods are cancelled and the adjustment debt cleared. */}
+      <ConfirmDeleteModal
+        isOpen={!!leaveToReject}
+        title="Reject Approved Leave?"
+        description="This leave was already approved. Rejecting it will cancel the substitute periods auto-assigned for it and clear the adjustment debt they created. The leave record itself is kept as Rejected."
+        itemName={leaveToReject ? leaveToReject.name : undefined}
+        isDeleting={updateStatusMutation.isPending}
+        confirmLabel="Reject Leave"
+        busyLabel="Rejecting..."
+        onConfirm={() => {
+          if (!leaveToReject) return;
+          updateStatusMutation.mutate(
+            { id: leaveToReject.id, status: "rejected", wasApproved: true },
+            { onSettled: () => setLeaveToReject(null) }
+          );
+        }}
+        onCancel={() => setLeaveToReject(null)}
       />
 
       {/* Submit Leave Request Modal */}

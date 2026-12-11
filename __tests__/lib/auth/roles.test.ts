@@ -67,6 +67,23 @@ describe('ROLE_PERMISSIONS', () => {
     expect(ROLE_PERMISSIONS[role]).not.toContain('parents.delete');
   });
 
+  // Item 9: the admin parent password reset gates on parents.update.
+  // Admin (and aliases) must hold it or the reset 403s for everyone
+  // (same bug class as parents.delete); no non-admin role may hold it,
+  // so a credential reset stays at the same level as create/delete.
+  test.each(['admin', 'schoolAdmin', 'superAdmin', 'super_admin'])(
+    '%s can reset parent portal passwords (parents.update, item 9)',
+    (role) => {
+      expect(ROLE_PERMISSIONS[role]).toContain('parents.update');
+      expect(hasAnyPermission(role, ['parents.update'])).toBe(true);
+    }
+  );
+
+  test.each(['teacher', 'student', 'parent', 'accountant'])('%s does NOT receive parent password-reset permission (item 9)', (role) => {
+    expect(ROLE_PERMISSIONS[role]).not.toContain('parents.update');
+    expect(hasAnyPermission(role, ['parents.update'])).toBe(false);
+  });
+
   // Delete-buttons fix (Dec 2026): behavior logs had no delete path at all
   // — no service method, no route, no button — and no role held
   // behavior.delete. Admin and teacher (who record behavior) must hold it.

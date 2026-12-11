@@ -121,3 +121,72 @@ describe("findStoredMark [T1-followup]", () => {
     ).toBe("");
   });
 });
+
+describe("findStoredMark duplicate stored docs [Item 2]", () => {
+  // /exams showed 80 while Marks Entry showed 75 for the same
+  // student/subject/term: two stored docs matched and rows.find()
+  // returned whichever came first. Selection must be deterministic and
+  // identical for both pages regardless of array order.
+  const lookup = {
+    studentId: "student-1",
+    rollNumber: 2,
+    fullName: "Ayaan Shah",
+    term: "1st Term",
+    subject: "English",
+  };
+
+  test("exact studentId doc beats a legacy roll/name-only duplicate, any order", () => {
+    const exact = {
+      id: "student-1_1stTerm_English",
+      studentId: "student-1",
+      studentName: "Ayaan Shah",
+      rollNumber: 2,
+      subject: "English",
+      marksObtained: 75,
+      totalMarks: 100,
+      term: "1st Term",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    };
+    const legacy = {
+      id: "legacy-random-id",
+      studentId: "some-old-id",
+      studentName: "Ayaan Shah",
+      rollNumber: 2,
+      subject: "English",
+      marksObtained: 80,
+      totalMarks: 100,
+      term: "1st Term",
+      updatedAt: "2026-12-10T00:00:00.000Z",
+    };
+    expect(findStoredMark([legacy, exact], lookup)).toBe(exact);
+    expect(findStoredMark([exact, legacy], lookup)).toBe(exact);
+  });
+
+  test("among exact duplicates the most recently updated wins, any order", () => {
+    const older = {
+      id: "a-doc",
+      studentId: "student-1",
+      subject: "English",
+      marksObtained: 80,
+      term: "1st Term",
+      updatedAt: "2026-11-01T00:00:00.000Z",
+    };
+    const newer = {
+      id: "z-doc",
+      studentId: "student-1",
+      subject: "English",
+      marksObtained: 75,
+      term: "1st Term",
+      updatedAt: "2026-12-01T00:00:00.000Z",
+    };
+    expect(findStoredMark([older, newer], lookup)).toBe(newer);
+    expect(findStoredMark([newer, older], lookup)).toBe(newer);
+  });
+
+  test("full ties break deterministically on document id", () => {
+    const a = { id: "a-doc", studentId: "student-1", subject: "English", marksObtained: 80, term: "1st Term" };
+    const b = { id: "b-doc", studentId: "student-1", subject: "English", marksObtained: 75, term: "1st Term" };
+    expect(findStoredMark([a, b], lookup)).toBe(a);
+    expect(findStoredMark([b, a], lookup)).toBe(a);
+  });
+});

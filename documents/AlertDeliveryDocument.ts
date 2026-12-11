@@ -6,7 +6,10 @@
 
 export type ParentAlertType = "absence" | "fee-due" | "results" | "test" | "payment-receipt";
 
-export type AlertDeliveryStatus = "sent" | "failed" | "no-email";
+// "disabled": the tenant turned this alert type's email toggle off, so no
+// email was sent. It is logged for audit but is never a delivery, and it
+// does not burn the dedupe key — re-enabling the type lets a later run send.
+export type AlertDeliveryStatus = "sent" | "failed" | "no-email" | "disabled";
 
 export interface AlertDeliveryDocument {
   id?: string;

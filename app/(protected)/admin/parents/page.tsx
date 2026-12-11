@@ -18,12 +18,14 @@ import {
   UserCheck,
   Send,
   Trash2,
+  KeyRound,
+  X,
 } from "lucide-react";
 import RequirePermission from "@/components/RequirePermission";
 import ConfirmDeleteModal from "@/components/ui/ConfirmDeleteModal";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useStudents } from "@/hooks/useStudents";
-import { useParents, useCreateParent, useDeleteParent } from "@/hooks/useParents";
+import { useParents, useCreateParent, useDeleteParent, useResetParentPassword } from "@/hooks/useParents";
 import { TableSkeleton } from "@/components/ui/skeleton/TableSkeleton";
 import { useToast } from "@/components/ToastProvider";
 import {
@@ -39,11 +41,18 @@ export default function ManageParents() {
   const { data: parentsList = [], isLoading: parentsLoading } = useParents();
   const createParentMutation = useCreateParent();
   const deleteParentMutation = useDeleteParent();
+  const resetPasswordMutation = useResetParentPassword();
   // Portal account pending deletion in the confirm modal. Guardian rows
   // ("Student Guardian Record") are synthetic ids aggregated from student
   // admission profiles, not parent documents — they never get a delete
   // button, so this state only ever holds a Registered Portal User.
   const [parentToDelete, setParentToDelete] = useState<any | null>(null);
+  // Item 9: portal account whose password is being reset, plus the
+  // admin-entered new password (never a generated/returned secret).
+  // Both password fields are cleared whenever the dialog closes.
+  const [parentToReset, setParentToReset] = useState<any | null>(null);
+  const [resetPassword, setResetPassword] = useState("");
+  const [resetPasswordConfirm, setResetPasswordConfirm] = useState("");
   const { showToast } = useToast();
 
   const [search, setSearch] = useState("");
@@ -141,6 +150,29 @@ export default function ManageParents() {
     setPrefilledPhone(defaultPhone || null);
     setIsFormOpen(true);
     window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const closeResetDialog = () => {
+    setParentToReset(null);
+    setResetPassword("");
+    setResetPasswordConfirm("");
+  };
+
+  const handleResetPassword = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!parentToReset) return;
+    if (resetPassword.length < 6) {
+      showToast("Password must be at least 6 characters.", "error");
+      return;
+    }
+    if (resetPassword !== resetPasswordConfirm) {
+      showToast("Passwords do not match.", "error");
+      return;
+    }
+    resetPasswordMutation.mutate(
+      { parentId: parentToReset.id, password: resetPassword },
+      { onSuccess: () => closeResetDialog() },
+    );
   };
 
   // Filter parents and guardians
@@ -453,6 +485,15 @@ export default function ManageParents() {
                         {parent.accountType === "Registered Portal User" ? (
                           <div className="flex items-center justify-end gap-2">
                             <span className="text-xs text-gray-400 font-medium italic">Active</span>
+                            <RequirePermission permissions={[PERMISSIONS.parents.update]}>
+                              <button
+                                onClick={() => setParentToReset(parent)}
+                                title="Reset Password"
+                                className="bg-amber-50 hover:bg-amber-100 text-amber-600 px-2.5 py-2 rounded-lg transition inline-flex items-center gap-1.5 text-xs font-bold"
+                              >
+                                <KeyRound size={15} /> Reset Password
+                              </button>
+                            </RequirePermission>
                             <RequirePermission permissions={[PERMISSIONS.parents.delete]}>
                               <button
                                 onClick={() => setParentToDelete(parent)}
@@ -480,6 +521,103 @@ export default function ManageParents() {
             </div>
           )}
         </div>
+
+        {parentToReset && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+            <div
+              className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-gray-100"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="reset-parent-password-title"
+            >
+              <div className="flex items-start gap-4">
+                <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center shrink-0">
+                  <KeyRound size={24} />
+                </div>
+                <div className="flex-1">
+                  <div className="flex justify-between items-center mb-1">
+                    <h3 id="reset-parent-password-title" className="text-lg font-black text-gray-900">
+                      Reset Password
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={closeResetDialog}
+                      disabled={resetPasswordMutation.isPending}
+                      className="text-gray-400 hover:text-gray-600 p-1 rounded-lg transition"
+                      aria-label="Close"
+                    >
+                      <X size={18} />
+                    </button>
+                  </div>
+                  <p className="text-sm text-gray-600 leading-relaxed">
+                    Set a new password for{" "}
+                    <span className="font-bold text-gray-900">{parentToReset.fullName}</span>
+                    {parentToReset.email && parentToReset.email !== "—" ? (
+                      <> (<span className="font-mono text-xs">{parentToReset.email}</span>)</>
+                    ) : null}
+                    . Their current password will stop working and existing
+                    sessions will be signed out. Share the new password with
+                    the parent directly.
+                  </p>
+                </div>
+              </div>
+
+              <form onSubmit={handleResetPassword} className="mt-5 space-y-4">
+                <div>
+                  <label className="text-xs font-bold text-gray-700 block mb-1">New Password *</label>
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    placeholder="At least 6 characters"
+                    value={resetPassword}
+                    onChange={(e) => setResetPassword(e.target.value)}
+                    className="w-full border border-gray-300 rounded-xl p-3 focus:ring-2 focus:ring-blue-500 bg-gray-50 text-sm outline-none"
+                    required
+                    minLength={6}
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-gray-700 block mb-1">Confirm New Password *</label>
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    placeholder="Repeat the new password"
+                    value={resetPasswordConfirm}
+                    onChange={(e) => setResetPasswordConfirm(e.target.value)}
+                    className="w-full border border-gray-300 rounded-xl p-3 focus:ring-2 focus:ring-blue-500 bg-gray-50 text-sm outline-none"
+                    required
+                    minLength={6}
+                  />
+                  {resetPasswordConfirm && resetPassword !== resetPasswordConfirm && (
+                    <p className="text-xs text-red-600 font-medium mt-1.5">Passwords do not match.</p>
+                  )}
+                </div>
+                <div className="flex justify-end gap-3 pt-1">
+                  <button
+                    type="button"
+                    onClick={closeResetDialog}
+                    disabled={resetPasswordMutation.isPending}
+                    className="px-4 py-2.5 rounded-xl border border-gray-300 text-gray-700 text-sm font-bold hover:bg-gray-50 transition disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={
+                      resetPasswordMutation.isPending ||
+                      resetPassword.length < 6 ||
+                      resetPassword !== resetPasswordConfirm
+                    }
+                    className="bg-amber-600 hover:bg-amber-700 text-white px-5 py-2.5 rounded-xl flex items-center justify-center gap-2 font-bold transition disabled:opacity-50 text-sm shadow-sm"
+                  >
+                    {resetPasswordMutation.isPending ? <Loader2 className="animate-spin" size={16} /> : <KeyRound size={16} />}
+                    Reset Password
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+        )}
 
         <ConfirmDeleteModal
           isOpen={!!parentToDelete}

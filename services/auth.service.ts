@@ -64,6 +64,17 @@ export class AuthService implements IAuthService {
     return this.authRepo.deleteUser(uid);
   }
 
+  // Item 9: set a new password on an existing Auth account (admin parent
+  // password reset). Callers own authorization + tenant checks; this only
+  // forwards to Firebase Admin. The password is never logged or returned.
+  async updateUserPassword(uid: string, password: string): Promise<void> {
+    await this.authRepo.updateUserPassword(uid, password);
+  }
+
+  async revokeRefreshTokens(uid: string): Promise<void> {
+    await this.authRepo.revokeRefreshTokens(uid);
+  }
+
   async getUserByEmail(email: string) {
     return this.authRepo.getUserByEmail(email);
   }

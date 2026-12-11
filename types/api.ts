@@ -37,4 +37,13 @@ export interface PaginatedResult<T> {
    */
   active?: number;
   onLeave?: number;
+  /**
+   * Item 6 (11 Dec 2026): of the filtered set, how many count for a
+   * staff seat (billing/payroll rule) and how many are admin account
+   * records that do not — so the heading can read "9 staff members
+   * (…) + 1 admin not counted in staff seats" over 10 visible rows
+   * instead of contradicting billing (9/10) and payroll (9).
+   */
+  seatCount?: number;
+  adminNotCounted?: number;
 }

@@ -12,6 +12,8 @@ interface ConfirmDeleteModalProps {
   onCancel: () => void;
   confirmLabel?: string;
   cancelLabel?: string;
+  /** Label while the confirmed action runs (default "Deleting..."). */
+  busyLabel?: string;
 }
 
 export function ConfirmDeleteModal({
@@ -24,6 +26,7 @@ export function ConfirmDeleteModal({
   onCancel,
   confirmLabel = "Delete",
   cancelLabel = "Cancel",
+  busyLabel = "Deleting...",
 }: ConfirmDeleteModalProps) {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -97,7 +100,7 @@ export function ConfirmDeleteModal({
             className="px-5 py-2.5 rounded-xl bg-red-600 hover:bg-red-700 text-white font-bold text-sm flex items-center gap-2 shadow-sm transition disabled:opacity-50"
           >
             {isDeleting ? <Loader2 size={16} className="animate-spin" /> : <Trash2 size={16} />}
-            {isDeleting ? "Deleting..." : confirmLabel}
+            {isDeleting ? busyLabel : confirmLabel}
           </button>
         </div>
       </div>

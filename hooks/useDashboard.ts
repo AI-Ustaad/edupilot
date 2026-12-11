@@ -16,7 +16,12 @@ import { useAuth } from "@/context/AuthContext";
 export const useDashboardMetrics = () => {
   const { user } = useAuth();
   const tenantId = user?.tenantId || "unknown";
-  const clientDate = typeof window !== "undefined" ? new Date().toISOString().slice(0, 10) : "";
+  // Tenant-timezone today (Asia/Karachi), not the UTC date: between
+  // 00:00–05:00 PKT the UTC date is still yesterday, which shifted
+  // "today" attendance and the On Leave count a day back.
+  const clientDate = typeof window !== "undefined"
+    ? new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Karachi", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date())
+    : "";
 
   return useQuery({
     queryKey: [...QueryKeys.dashboard(tenantId), clientDate],

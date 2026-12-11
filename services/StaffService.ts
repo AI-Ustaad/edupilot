@@ -901,7 +901,7 @@ Keep response concise and structured.`;
   async advancedFilter(
     tenantId: string,
     filter: StaffFilter
-  ): Promise<{ data: StaffEntity[]; total: number; page: number; totalPages: number; active?: number; onLeave?: number }> {
+  ): Promise<{ data: StaffEntity[]; total: number; page: number; totalPages: number; active?: number; onLeave?: number; seatCount?: number; adminNotCounted?: number }> {
     const docs = await this.repository.advancedFilter(tenantId, filter);
     return {
       ...docs,

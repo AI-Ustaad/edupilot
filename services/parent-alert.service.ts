@@ -18,15 +18,47 @@
 //   that itself fails is logged loudly but must not fail the alert.
 // - Test alerts go ONLY to the address the admin typed. No recipient
 //   resolution, no dedupe, no in-app notification, never to real parents.
+// - Per-type email toggles (Top 10 #2): the tenant can switch email off per
+//   alert type (absence / fee-due / results / payment-receipt) in
+//   tenants/{tenantId}/settings/general.emailAlertToggles. A disabled type
+//   sends no email and is logged as `disabled` (never `sent`); the in-app
+//   portal notification still fires — the toggle governs email only. The
+//   admin test alert is not toggleable, so delivery can always be verified.
+//   Missing settings mean every type is enabled (pre-toggle behaviour).
+//   WhatsApp/SMS are deferred (paid, after sales) — no senders here.
 
 import { sendEmail } from "@/lib/email";
 import { logger } from "@/lib/logger/logger";
 import { ParentsRepository } from "@/repositories/parents.repository";
 import { StudentRepository } from "@/repositories/student.repository";
 import { AlertDeliveryRepository } from "@/repositories/alert-delivery.repository";
+import { SettingsRepository } from "@/repositories/settings.repository";
 import { TenantUserNotificationRepository } from "@/repositories/tenant-user-notification.repository";
 import type { ITenantUserNotificationRepository } from "@/interfaces/ITenantUserNotificationRepository";
+import type { ISettingsRepository } from "@/interfaces/ISettingsRepository";
 import type { AlertDeliveryStatus, ParentAlertType } from "@/documents/AlertDeliveryDocument";
+
+/** Alert types whose email can be toggled per tenant (every type except the admin test). */
+export const EMAIL_ALERT_TYPES = ["absence", "fee-due", "results", "payment-receipt"] as const;
+export type EmailAlertType = (typeof EMAIL_ALERT_TYPES)[number];
+export type EmailAlertToggles = Record<EmailAlertType, boolean>;
+
+export const DEFAULT_EMAIL_ALERT_TOGGLES: EmailAlertToggles = {
+  absence: true,
+  "fee-due": true,
+  results: true,
+  "payment-receipt": true,
+};
+
+/** Only an explicit `false` disables a type; anything else keeps the default (enabled). */
+export function normalizeEmailAlertToggles(raw: unknown): EmailAlertToggles {
+  const stored = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const toggles = { ...DEFAULT_EMAIL_ALERT_TOGGLES };
+  for (const type of EMAIL_ALERT_TYPES) {
+    if (stored[type] === false) toggles[type] = false;
+  }
+  return toggles;
+}
 
 export interface ParentRecipient {
   email: string | null;
@@ -53,6 +85,8 @@ export interface ParentAlertResult {
   sent: boolean;
   /** True when an earlier `sent` row already covered this dedupeKey. */
   duplicate?: boolean;
+  /** True when the tenant's email toggle for this type is off (nothing sent). */
+  disabled?: boolean;
   providerMessageId?: string | null;
   error?: string | null;
   email?: string | null;
@@ -137,6 +171,7 @@ export class ParentAlertService {
   private studentRepo: StudentRepository;
   private sender: typeof sendEmail;
   private notificationsRepo: ITenantUserNotificationRepository;
+  private settingsRepo: Pick<ISettingsRepository, "getGeneral" | "updateGeneral">;
 
   constructor(
     deliveryRepo?: AlertDeliveryRepository,
@@ -144,13 +179,60 @@ export class ParentAlertService {
     studentRepo?: StudentRepository,
     sender?: typeof sendEmail,
     // T11: in-app notifications go through this repository, not adminDb.
-    notificationsRepo?: ITenantUserNotificationRepository
+    notificationsRepo?: ITenantUserNotificationRepository,
+    // Per-type email toggles live in tenant settings (settings/general).
+    settingsRepo?: Pick<ISettingsRepository, "getGeneral" | "updateGeneral">
   ) {
     this.deliveryRepo = deliveryRepo ?? new AlertDeliveryRepository();
     this.parentsRepo = parentsRepo ?? new ParentsRepository();
     this.studentRepo = studentRepo ?? new StudentRepository();
     this.sender = sender ?? sendEmail;
     this.notificationsRepo = notificationsRepo ?? new TenantUserNotificationRepository();
+    this.settingsRepo = settingsRepo ?? new SettingsRepository();
+  }
+
+  /**
+   * The tenant's per-type email toggles. Read-only (never writes defaults).
+   * A settings read failure falls back to all-enabled — the pre-toggle
+   * behaviour — rather than silently suppressing every parent alert.
+   */
+  async getEmailAlertToggles(tenantId: string): Promise<EmailAlertToggles> {
+    try {
+      return await this.readEmailAlertToggles(tenantId);
+    } catch (e) {
+      logger.error("[ParentAlertService] email-alert toggle read failed; defaulting to enabled", {
+        metadata: { error: e, tenantId },
+      });
+      return { ...DEFAULT_EMAIL_ALERT_TOGGLES };
+    }
+  }
+
+  /**
+   * Persist a partial toggle update (merge over the stored toggles, write
+   * the full map back to settings/general). Unlike the read path this does
+   * NOT fail open: if the current toggles cannot be read, the error
+   * propagates instead of overwriting other types with defaults.
+   */
+  async updateEmailAlertToggles(
+    tenantId: string,
+    patch: Partial<EmailAlertToggles>
+  ): Promise<EmailAlertToggles> {
+    const clean: Partial<EmailAlertToggles> = {};
+    for (const type of EMAIL_ALERT_TYPES) {
+      if (typeof patch?.[type] === "boolean") clean[type] = patch[type];
+    }
+    if (Object.keys(clean).length === 0) {
+      throw new Error("At least one email alert toggle is required");
+    }
+    const current = await this.readEmailAlertToggles(tenantId);
+    const next: EmailAlertToggles = { ...current, ...clean };
+    await this.settingsRepo.updateGeneral(tenantId, { emailAlertToggles: next });
+    return next;
+  }
+
+  private async readEmailAlertToggles(tenantId: string): Promise<EmailAlertToggles> {
+    const general = await this.settingsRepo.getGeneral(tenantId);
+    return normalizeEmailAlertToggles(general?.emailAlertToggles);
   }
 
   /** Resolve the parent's email for a student: portal parent doc first, then the student record. */
@@ -185,6 +267,33 @@ export class ParentAlertService {
     const studentName = input.studentName || "Your child";
     const dedupeKey = input.dedupeKey ?? null;
 
+    const baseLog = {
+      tenantId: input.tenantId,
+      parentId: recipient.parentId,
+      studentId: input.studentId ?? null,
+      studentName,
+      type: input.type,
+      subject: input.subject,
+      dedupeKey,
+    };
+
+    // Per-type email toggle: a disabled type sends no email. Logged as
+    // `disabled` (never `sent`, dedupe key not burned, so re-enabling lets
+    // a later run send); the in-app portal notification still fires.
+    if (input.type !== "test") {
+      const toggles = await this.getEmailAlertToggles(input.tenantId);
+      if (!toggles[input.type]) {
+        await this.logSafely({
+          ...baseLog,
+          parentEmail: recipient.email,
+          status: "disabled" as const,
+          error: `Email alerts disabled for type "${input.type}" in tenant settings`,
+        });
+        await this.notifyInApp(input.tenantId, recipient.authUid, input.type, studentName);
+        return { status: "disabled", sent: false, disabled: true, email: recipient.email };
+      }
+    }
+
     // Dedupe: never re-send an alert that already went out for this key.
     if (dedupeKey && input.type !== "test") {
       try {
@@ -196,16 +305,6 @@ export class ParentAlertService {
         logger.error(`[ParentAlertService] dedupe lookup failed for ${dedupeKey}; sending anyway`, { metadata: { error: e } });
       }
     }
-
-    const baseLog = {
-      tenantId: input.tenantId,
-      parentId: recipient.parentId,
-      studentId: input.studentId ?? null,
-      studentName,
-      type: input.type,
-      subject: input.subject,
-      dedupeKey,
-    };
 
     // No email anywhere: log it, notify in-app only, never crash.
     if (!recipient.email) {

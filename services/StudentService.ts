@@ -30,6 +30,7 @@ import { invalidateCache } from "@/lib/cache";
 import { findSmallestMissingRollNumber } from "@/lib/students/rollNumbers";
 import { cascadeDeleteStudent } from "@/lib/deletion/cascade";
 import { normalizePersonName } from "@/lib/utils/normalization";
+import { computeStudentAttendanceStats } from "@/lib/attendance/student-attendance";
 
 /**
  * T11: cross-module repositories StudentService reaches through instead
@@ -663,12 +664,10 @@ export class StudentService implements IStudentService {
     const safeBehavior = Array.isArray(behaviorLogs) ? behaviorLogs : [];
     const safeTimeline = Array.isArray(timeline) ? timeline : [];
 
-    const present = safeAttendance.filter((record) => record && (record.status === "Present" || record.status === "Late")).length;
-    const absent = safeAttendance.filter((record) => record && record.status === "Absent").length;
-    const late = safeAttendance.filter((record) => record && record.status === "Late").length;
-    const attendancePercentage = safeAttendance.length > 0
-      ? Math.round((present / safeAttendance.length) * 100)
-      : 100;
+    // Item 5: percentage = (Present + Late) / marked records, the
+    // existing definition — but null when there are no records, never
+    // an invented 100%. See lib/attendance/student-attendance.ts.
+    const attendanceStats = computeStudentAttendanceStats(safeAttendance);
 
     // 100% Cross-Module Shared Metrics Fee Resolution
     const mappedFees = safeFees.map((f: any) => {
@@ -716,7 +715,7 @@ export class StudentService implements IStudentService {
         ...student,
         id: student.studentId || student.id!,
       },
-      attendance: { present, absent, late, percentage: attendancePercentage, records: safeAttendance },
+      attendance: { ...attendanceStats, records: safeAttendance },
       fees: { totalDue, totalPaid, outstanding, records: finalFees },
       marks: { exams: dedupedMarks, average: markAverage, trend: "stable", records: dedupedMarks },
       behavior: { logs: safeBehavior, incidents },

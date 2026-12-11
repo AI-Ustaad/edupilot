@@ -13,6 +13,8 @@ export interface IAuthService {
   // when school setup completes; no-op when already admin for the tenant.
   ensureSchoolAdminProfile(uid: string, email: string, tenantId: string): Promise<void>;
   deleteUser(uid: string): Promise<void>;
+  updateUserPassword(uid: string, password: string): Promise<void>;
+  revokeRefreshTokens(uid: string): Promise<void>;
   getUserByEmail(email: string): Promise<any>;
   createCustomToken(uid: string, claims: Record<string, any>): Promise<string>;
   verifySessionCookie(sessionCookie: string): Promise<any>;

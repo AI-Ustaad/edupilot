@@ -12,6 +12,22 @@ export interface AcademicYear {
   createdBy?: string;
 }
 
+/** Comparable timestamp for a stored start/end date (string, Date, or Firestore Timestamp). */
+function dateValue(value: unknown): number {
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === "string" || typeof value === "number") {
+    const parsed = Date.parse(String(value));
+    return Number.isNaN(parsed) ? 0 : parsed;
+  }
+  if (value && typeof value === "object") {
+    const ts = value as { toDate?: unknown; _seconds?: unknown; seconds?: unknown };
+    if (typeof ts.toDate === "function") return (ts.toDate as () => Date)().getTime();
+    if (typeof ts._seconds === "number") return ts._seconds * 1000;
+    if (typeof ts.seconds === "number") return ts.seconds * 1000;
+  }
+  return 0;
+}
+
 export class AcademicYearRepository extends BaseRepository<AcademicYear> implements IAcademicYearRepository {
   constructor() {
     super("academicYears");
@@ -38,17 +54,58 @@ export class AcademicYearRepository extends BaseRepository<AcademicYear> impleme
     }
   }
 
-  /** The tenant's current academic year (isCurrent === true), or null. */
+  /**
+   * The tenant's current academic year (isCurrent === true), or null.
+   * If legacy/dual data has more than one isCurrent record, the one with
+   * the latest startDate wins — deterministically, regardless of the
+   * order Firestore returns them in (an unordered limit(1) previously
+   * surfaced the older year on Promote while both showed Current).
+   * Read-only: this never rewrites the stored flags.
+   */
   async findCurrent(tenantId: string): Promise<(AcademicYear & { id: string }) | null> {
     const snapshot = await this.db
       .collection(this.collectionName)
       .where("tenantId", "==", tenantId)
       .where("isCurrent", "==", true)
-      .limit(1)
       .get();
     if (snapshot.empty) return null;
-    const doc = snapshot.docs[0];
-    return { id: doc.id, ...doc.data() } as AcademicYear & { id: string };
+    const currents = snapshot.docs.map(
+      (doc) => ({ id: doc.id, ...doc.data() } as AcademicYear & { id: string })
+    );
+    currents.sort(
+      (a, b) =>
+        dateValue(b.startDate) - dateValue(a.startDate) ||
+        dateValue(b.endDate) - dateValue(a.endDate) ||
+        a.id.localeCompare(b.id)
+    );
+    return currents[0];
+  }
+
+  /**
+   * Creating a year with isCurrent=true unsets isCurrent on every other
+   * year for the tenant in the SAME batch commit as the create, so the
+   * tenant can never be left with two current years (or, on failure,
+   * with a half-applied switch). Non-current creates keep the plain
+   * BaseRepository path.
+   */
+  async create(data: AcademicYear, tenantId: string): Promise<string> {
+    if (!data.isCurrent) {
+      return super.create(data, tenantId);
+    }
+    const collection = this.db.collection(this.collectionName);
+    const existing = await collection.where("tenantId", "==", tenantId).get();
+    const newRef = collection.doc();
+    const batch = this.db.batch();
+    batch.set(newRef, {
+      ...data,
+      createdAt: dbTimestamp,
+      updatedAt: dbTimestamp,
+      tenantId,
+      schoolId: (data as any)?.schoolId || tenantId,
+    });
+    existing.docs.forEach((doc) => batch.update(doc.ref, { isCurrent: false }));
+    await batch.commit();
+    return newRef.id;
   }
 
   async createIfAbsentByName(
@@ -77,19 +134,29 @@ export class AcademicYearRepository extends BaseRepository<AcademicYear> impleme
       }
     }
 
-    // Unset all current flags for this tenant
+    // One atomic batch: unset isCurrent on every other year for this
+    // tenant and set it on the target, committed together. (Previously
+    // the unset committed first and the set was a separate write, so a
+    // failure or concurrent switch in between could leave zero — or
+    // two — current years.) An empty id unsets all, setting none.
     const all = await this.db
       .collection(this.collectionName)
       .where("tenantId", "==", tenantId)
       .get();
     const batch = this.db.batch();
-    all.docs.forEach(doc => batch.update(doc.ref, { isCurrent: false }));
-    await batch.commit();
-
-    // Set the target as current
-    if (id) {
-      await this.db.collection(this.collectionName).doc(id).update({ isCurrent: true });
+    let targetSeen = false;
+    all.docs.forEach((doc) => {
+      if (id && doc.id === id) {
+        targetSeen = true;
+        batch.update(doc.ref, { isCurrent: true });
+      } else {
+        batch.update(doc.ref, { isCurrent: false });
+      }
+    });
+    if (id && !targetSeen) {
+      batch.update(this.db.collection(this.collectionName).doc(id), { isCurrent: true });
     }
+    await batch.commit();
   }
 }
 

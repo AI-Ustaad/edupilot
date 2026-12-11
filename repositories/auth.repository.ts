@@ -38,4 +38,15 @@ export class AuthRepository implements IAuthRepository {
   async deleteUser(uid: string) {
     return adminAuth.deleteUser(uid);
   }
+
+  // Item 9: admin parent password reset — update the Firebase Auth
+  // credential in place. The password is passed straight to Firebase
+  // Admin and never stored or logged by this layer.
+  async updateUserPassword(uid: string, password: string) {
+    return adminAuth.updateUser(uid, { password });
+  }
+
+  async revokeRefreshTokens(uid: string) {
+    return adminAuth.revokeRefreshTokens(uid);
+  }
 }

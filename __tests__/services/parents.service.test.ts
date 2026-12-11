@@ -349,3 +349,161 @@ describe("ParentsService.createParentAccount — atomic creation [F1]", () => {
     expect(auth.deleteUser).not.toHaveBeenCalled();
   });
 });
+
+// Item 9 — admin parent password reset. The directory could create/delete
+// portal accounts but never reset an existing one's password, so a parent
+// who lost theirs could not be let back in. resetParentPassword updates
+// the Firebase Auth credential in place, only for a parent document in
+// the admin's own tenant, and audits the event without the password.
+describe("ParentsService.resetParentPassword — admin reset [item 9]", () => {
+  const NEW_PASSWORD = "NewSecret123!";
+
+  function mockResetAuth(overrides: Record<string, any> = {}) {
+    return {
+      updateUserPassword: jest.fn().mockResolvedValue(undefined),
+      revokeRefreshTokens: jest.fn().mockResolvedValue(undefined),
+      ...overrides,
+    };
+  }
+
+  function mockAudit() {
+    return { log: jest.fn().mockResolvedValue(undefined) };
+  }
+
+  const ownTenantParent = {
+    id: "parent-1",
+    userId: "auth-uid-123",
+    name: "Test Parent",
+    email: "parent@test.local",
+    studentIds: ["student-1"],
+    tenantId: TENANT,
+  };
+
+  it("resets the Auth credential, revokes sessions, and audits without the password", async () => {
+    const repo = mockParentRepo({
+      findById: jest.fn().mockResolvedValue(ownTenantParent),
+    });
+    const auth = mockResetAuth();
+    const audit = mockAudit();
+    const service = new ParentsService(
+      repo as any,
+      mockStudentRepo() as any,
+      auth as any,
+      audit as any
+    );
+
+    await service.resetParentPassword("parent-1", NEW_PASSWORD, TENANT, "admin-uid");
+
+    expect(auth.updateUserPassword).toHaveBeenCalledWith("auth-uid-123", NEW_PASSWORD);
+    expect(auth.revokeRefreshTokens).toHaveBeenCalledWith("auth-uid-123");
+    expect(audit.log).toHaveBeenCalledTimes(1);
+    const entry = audit.log.mock.calls[0][0];
+    expect(entry).toMatchObject({
+      action: "parent.password_reset",
+      userId: "admin-uid",
+      tenantId: TENANT,
+      entityId: "parent-1",
+      entityType: "parent",
+    });
+    // The password must never reach the audit log (or any stored record).
+    expect(JSON.stringify(entry)).not.toContain(NEW_PASSWORD);
+  });
+
+  it("cannot reset another tenant's parent (404, Auth untouched, no audit)", async () => {
+    const repo = mockParentRepo({
+      findById: jest.fn().mockResolvedValue({
+        ...ownTenantParent,
+        tenantId: "tenant-other-school",
+      }),
+    });
+    const auth = mockResetAuth();
+    const audit = mockAudit();
+    const service = new ParentsService(
+      repo as any,
+      mockStudentRepo() as any,
+      auth as any,
+      audit as any
+    );
+
+    const err = await service
+      .resetParentPassword("parent-1", NEW_PASSWORD, TENANT, "admin-uid")
+      .catch((e: any) => e);
+
+    expect(err.statusCode).toBe(404);
+    expect(auth.updateUserPassword).not.toHaveBeenCalled();
+    expect(auth.revokeRefreshTokens).not.toHaveBeenCalled();
+    expect(audit.log).not.toHaveBeenCalled();
+  });
+
+  it("returns 404 for a parent that does not exist in the tenant", async () => {
+    const repo = mockParentRepo({ findById: jest.fn().mockResolvedValue(null) });
+    const auth = mockResetAuth();
+    const audit = mockAudit();
+    const service = new ParentsService(
+      repo as any,
+      mockStudentRepo() as any,
+      auth as any,
+      audit as any
+    );
+
+    const err = await service
+      .resetParentPassword("missing-parent", NEW_PASSWORD, TENANT, "admin-uid")
+      .catch((e: any) => e);
+
+    expect(err.statusCode).toBe(404);
+    expect(auth.updateUserPassword).not.toHaveBeenCalled();
+    expect(audit.log).not.toHaveBeenCalled();
+  });
+
+  it("reports a missing Auth login honestly (404, no audit, nothing changed)", async () => {
+    const repo = mockParentRepo({
+      findById: jest.fn().mockResolvedValue(ownTenantParent),
+    });
+    const auth = mockResetAuth({
+      updateUserPassword: jest
+        .fn()
+        .mockRejectedValue({ code: "auth/user-not-found" }),
+    });
+    const audit = mockAudit();
+    const service = new ParentsService(
+      repo as any,
+      mockStudentRepo() as any,
+      auth as any,
+      audit as any
+    );
+
+    const err = await service
+      .resetParentPassword("parent-1", NEW_PASSWORD, TENANT, "admin-uid")
+      .catch((e: any) => e);
+
+    expect(err.statusCode).toBe(404);
+    expect(err.code).toBe("PARENT_AUTH_USER_NOT_FOUND");
+    expect(err.message).toMatch(/no login account/);
+    expect(err.message).not.toContain(NEW_PASSWORD);
+    expect(auth.revokeRefreshTokens).not.toHaveBeenCalled();
+    expect(audit.log).not.toHaveBeenCalled();
+  });
+
+  it("rejects a password shorter than 6 characters before touching Auth", async () => {
+    const repo = mockParentRepo({
+      findById: jest.fn().mockResolvedValue(ownTenantParent),
+    });
+    const auth = mockResetAuth();
+    const audit = mockAudit();
+    const service = new ParentsService(
+      repo as any,
+      mockStudentRepo() as any,
+      auth as any,
+      audit as any
+    );
+
+    const err = await service
+      .resetParentPassword("parent-1", "short", TENANT, "admin-uid")
+      .catch((e: any) => e);
+
+    expect(err.statusCode).toBe(400);
+    expect(repo.findById).not.toHaveBeenCalled();
+    expect(auth.updateUserPassword).not.toHaveBeenCalled();
+    expect(audit.log).not.toHaveBeenCalled();
+  });
+});

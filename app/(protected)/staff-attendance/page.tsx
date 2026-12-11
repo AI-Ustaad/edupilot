@@ -8,6 +8,7 @@ import { safeArray } from "@/lib/api/safeResponse";
 import {
   applyMarkAllPresent,
   getStaffOnApprovedLeave,
+  tenantToday,
   type AttendanceStatus,
 } from "@/lib/attendance/approved-leave";
 
@@ -15,9 +16,10 @@ export default function StaffAttendancePage() {
   const { data: staffList = [], isLoading: loadingStaff } = useStaff();
   const { showToast } = useToast();
 
-  const [selectedDate, setSelectedDate] = useState<string>(
-    new Date().toISOString().split("T")[0]
-  );
+  // Tenant-timezone today (item 4): the UTC date is still yesterday
+  // in Karachi until 05:00 PKT, so the page opened on yesterday and
+  // its On Leave card described yesterday's leaves.
+  const [selectedDate, setSelectedDate] = useState<string>(tenantToday());
   const [entries, setEntries] = useState<Record<string, { status: AttendanceStatus; remarks: string }>>({});
   const [loadingRecords, setLoadingRecords] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
@@ -264,7 +266,7 @@ export default function StaffAttendancePage() {
           sits on a past day, the badges describe THAT day, not today. Say
           so plainly: a stale date left over from an earlier session used
           to read as today's attendance with no visible cue. */}
-      {selectedDate !== new Date().toISOString().split("T")[0] && (
+      {selectedDate !== tenantToday() && (
         <div className="bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 text-sm font-bold text-amber-800">
           Viewing {selectedDate} — not today. On-Leave reflects approved leaves covering {selectedDate}; switch the date above to see today.
         </div>

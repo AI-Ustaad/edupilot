@@ -226,3 +226,30 @@ export const useDeleteParent = () => {
   });
 };
 
+
+// 🔑 Reset Parent Password (Admin, item 9)
+// The admin enters the new password in the dialog; the API never returns
+// a secret, so there is nothing to display or store client-side beyond
+// the form state the page clears on close.
+export const useResetParentPassword = () => {
+  const { showToast } = useToast();
+  return useMutation({
+    mutationFn: async (data: { parentId: string; password: string }) =>
+      apiClient.post(`/admin/parents/${data.parentId}/reset-password`, {
+        password: data.password,
+      }),
+    onSuccess: () => {
+      showToast("Parent password reset successfully!", "success");
+    },
+    onError: (error: any) => {
+      const serverMessage =
+        error?.response?.data?.message || error?.response?.data?.error;
+      showToast(
+        typeof serverMessage === "string" && serverMessage.trim()
+          ? serverMessage
+          : "Failed to reset parent password.",
+        "error"
+      );
+    },
+  });
+};

@@ -15,9 +15,10 @@ describe('AcademicYearRepository', () => {
     repo = new AcademicYearRepository();
   });
 
-  test('should create an academic year and return id', async () => {
-    const { adminDb, mockCollection } = require('@/lib/firebase-admin');
-    mockCollection.add.mockResolvedValue({ id: 'ay-123' });
+  test('should create a current academic year in one atomic batch and return id', async () => {
+    const { mockCollection, mockBatch, mockDocRef, mockQuery } = require('@/lib/firebase-admin');
+    mockCollection.where.mockReturnValue(mockQuery);
+    mockQuery.get.mockResolvedValue({ docs: [], empty: true });
 
     const data = {
       name: '2024-2025',
@@ -26,13 +27,13 @@ describe('AcademicYearRepository', () => {
       isCurrent: true,
     };
     const id = await repo.create(data as any, tenantId);
-    expect(id).toBe('ay-123');
-    expect(mockCollection.add).toHaveBeenCalledWith(
-      expect.objectContaining({
-        name: '2024-2025',
-        tenantId,
-      })
+    expect(id).toBe(mockDocRef.id);
+    expect(mockBatch.set).toHaveBeenCalledWith(
+      mockDocRef,
+      expect.objectContaining({ name: '2024-2025', isCurrent: true, tenantId })
     );
+    expect(mockBatch.commit).toHaveBeenCalledTimes(1);
+    expect(mockCollection.add).not.toHaveBeenCalled();
   });
 
   test('should find academic year by id', async () => {
@@ -189,8 +190,12 @@ describe('AcademicYearRepository', () => {
     mockDocRef.update.mockResolvedValue(undefined);
 
     await repo.setCurrent('ay-1', tenantId);
-    expect(mockBatch.update).toHaveBeenCalled();
-    expect(mockDocRef.update).toHaveBeenCalledWith({ isCurrent: true });
+    // One atomic batch: the other year is unset and the target is set in
+    // the same commit — no separate follow-up write.
+    expect(mockBatch.update).toHaveBeenCalledWith({}, { isCurrent: false });
+    expect(mockBatch.update).toHaveBeenCalledWith(mockDocRef, { isCurrent: true });
+    expect(mockBatch.commit).toHaveBeenCalledTimes(1);
+    expect(mockDocRef.update).not.toHaveBeenCalled();
   });
 
   test('should throw error when setting current academic year of another tenant or not found', async () => {
@@ -212,7 +217,6 @@ describe('AcademicYearRepository', () => {
       orderBy: jest.fn().mockReturnThis(),
       get: jest.fn().mockResolvedValue({ docs: [] }),
     });
-    ayCollection.add.mockResolvedValue({ id: 'ay-new' });
 
     const id = await repo.createIfAbsentByName('2024-2025', {
       startDate: '2024-04-01',
@@ -221,8 +225,10 @@ describe('AcademicYearRepository', () => {
       tenantId,
     }, tenantId);
 
-    expect(id).toBe('ay-new');
-    expect(ayCollection.add).toHaveBeenCalledWith(
+    const { mockBatch, mockDocRef } = require('@/lib/firebase-admin');
+    expect(id).toBe(mockDocRef.id);
+    expect(mockBatch.set).toHaveBeenCalledWith(
+      mockDocRef,
       expect.objectContaining({
         name: '2024-2025',
         startDate: '2024-04-01',
@@ -231,6 +237,8 @@ describe('AcademicYearRepository', () => {
         tenantId,
       })
     );
+    expect(mockBatch.commit).toHaveBeenCalledTimes(1);
+    expect(ayCollection.add).not.toHaveBeenCalled();
   });
 
   test('should return existing id when AY with same name exists', async () => {
@@ -254,5 +262,93 @@ describe('AcademicYearRepository', () => {
 
     expect(id).toBe('ay-existing');
     expect(ayCollection.add).not.toHaveBeenCalled();
+  });
+
+  // Item 1 (dual-current): both 2025-2026 and 2026-2027 stored with
+  // isCurrent=true — findCurrent must deterministically return the
+  // latest startDate, whatever order Firestore returns them in.
+  test('findCurrent returns the latest-startDate year when two years are current', async () => {
+    const { mockCollection } = require('@/lib/firebase-admin');
+    const older = { id: 'ay-2025', data: () => ({ name: '2025-2026', startDate: '2025-04-01', endDate: '2026-03-31', isCurrent: true, tenantId }) };
+    const newer = { id: 'ay-2026', data: () => ({ name: '2026-2027', startDate: '2026-04-01', endDate: '2027-03-31', isCurrent: true, tenantId }) };
+    for (const docs of [[older, newer], [newer, older]]) {
+      const query: any = { where: jest.fn(() => query), get: jest.fn().mockResolvedValue({ docs, empty: false }) };
+      mockCollection.where.mockReturnValue(query);
+      const current = await repo.findCurrent(tenantId);
+      expect(current?.id).toBe('ay-2026');
+      expect(current?.name).toBe('2026-2027');
+    }
+  });
+
+  test('findCurrent returns null when no year is current', async () => {
+    const { mockCollection } = require('@/lib/firebase-admin');
+    const query: any = { where: jest.fn(() => query), get: jest.fn().mockResolvedValue({ docs: [], empty: true }) };
+    mockCollection.where.mockReturnValue(query);
+    expect(await repo.findCurrent(tenantId)).toBeNull();
+  });
+
+  test('setCurrent atomically unsets every other year in the same commit', async () => {
+    const { mockCollection, mockBatch, mockDocRef } = require('@/lib/firebase-admin');
+    mockDocRef.get.mockResolvedValue({ exists: true, data: () => ({ tenantId }) });
+    const oldRef = { id: 'ay-2025' };
+    const newRef = { id: 'ay-2026' };
+    const otherRef = { id: 'ay-2024' };
+    mockCollection.where.mockReturnValue({
+      get: jest.fn().mockResolvedValue({
+        docs: [
+          { id: 'ay-2025', ref: oldRef },
+          { id: 'ay-2026', ref: newRef },
+          { id: 'ay-2024', ref: otherRef },
+        ],
+      }),
+    });
+
+    await repo.setCurrent('ay-2026', tenantId);
+
+    expect(mockBatch.update).toHaveBeenCalledWith(oldRef, { isCurrent: false });
+    expect(mockBatch.update).toHaveBeenCalledWith(otherRef, { isCurrent: false });
+    expect(mockBatch.update).toHaveBeenCalledWith(newRef, { isCurrent: true });
+    expect(mockBatch.update).toHaveBeenCalledTimes(3);
+    expect(mockBatch.commit).toHaveBeenCalledTimes(1);
+    expect(mockDocRef.update).not.toHaveBeenCalled();
+  });
+
+  test('creating a year with isCurrent=true unsets the previous current year atomically', async () => {
+    const { mockCollection, mockBatch, mockDocRef } = require('@/lib/firebase-admin');
+    const prevRef = { id: 'ay-2025' };
+    mockCollection.where.mockReturnValue({
+      get: jest.fn().mockResolvedValue({ docs: [{ id: 'ay-2025', ref: prevRef }] }),
+    });
+
+    const id = await repo.create(
+      { name: '2026-2027', startDate: '2026-04-01', endDate: '2027-03-31', isCurrent: true, tenantId } as any,
+      tenantId
+    );
+
+    expect(id).toBe(mockDocRef.id);
+    expect(mockBatch.set).toHaveBeenCalledWith(
+      mockDocRef,
+      expect.objectContaining({ name: '2026-2027', isCurrent: true, tenantId })
+    );
+    expect(mockBatch.update).toHaveBeenCalledWith(prevRef, { isCurrent: false });
+    expect(mockBatch.commit).toHaveBeenCalledTimes(1);
+    expect(mockCollection.add).not.toHaveBeenCalled();
+  });
+
+  test('creating a non-current year does not touch other years', async () => {
+    const { mockCollection, mockBatch } = require('@/lib/firebase-admin');
+    mockCollection.add.mockResolvedValue({ id: 'ay-plain' });
+
+    const id = await repo.create(
+      { name: '2027-2028', startDate: '2027-04-01', endDate: '2028-03-31', isCurrent: false, tenantId } as any,
+      tenantId
+    );
+
+    expect(id).toBe('ay-plain');
+    expect(mockCollection.add).toHaveBeenCalledWith(
+      expect.objectContaining({ name: '2027-2028', isCurrent: false, tenantId })
+    );
+    expect(mockBatch.update).not.toHaveBeenCalled();
+    expect(mockBatch.commit).not.toHaveBeenCalled();
   });
 });

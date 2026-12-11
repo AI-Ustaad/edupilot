@@ -36,10 +36,11 @@ export class ParentsService implements IParentService {
   constructor(
     parentRepo?: IParentRepository,
     studentRepo?: StudentRepository,
-    authService?: AuthService
+    authService?: AuthService,
+    auditService?: AuditService
   ) {
     this.repository = parentRepo ?? new ParentsRepository();
-    this.audit = new AuditService();
+    this.audit = auditService ?? new AuditService();
     this.studentRepo = studentRepo ?? new StudentRepository();
     this.authService = authService ?? new AuthService();
   }
@@ -406,6 +407,117 @@ export class ParentsService implements IParentService {
       parentId,
       deletedBy: userId,
     }, tenantId);
+  }
+
+  // Item 9 — admin parent password reset.
+  //
+  // Gap: the Parents Directory could create and delete portal accounts
+  // but had no way to set a new password for an existing one, so a
+  // parent who lost their password (e.g. the TEST parent) could not be
+  // let back in — delete + recreate is unsafe because the Auth login
+  // survives portal-account deletion and the same email then collides
+  // with the orphaned login. This sets the credential on the EXISTING
+  // Firebase Auth account instead; deletion semantics are untouched.
+  //
+  // Authorization (parents.update, admin-only) is enforced by the route;
+  // tenant isolation is enforced HERE so no caller can reset another
+  // school's parent: the parent document must belong to the admin's
+  // tenant (tenantId, or the legacy schoolId alias). A document from
+  // another tenant — or with no tenant stamp at all — is reported as
+  // not found, exactly like a missing one, so existence never leaks
+  // across tenants. The new password is forwarded to Firebase Admin
+  // only: it is never stored, logged, audited, or returned.
+  async resetParentPassword(
+    parentId: string,
+    newPassword: string,
+    tenantId: string,
+    resetBy: string
+  ): Promise<void> {
+    if (!newPassword || newPassword.length < 6) {
+      throw new AppError(
+        "Password must be at least 6 characters.",
+        400,
+        "AUTH_INVALID_PASSWORD"
+      );
+    }
+
+    const parent: any = await this.repository.findById(parentId, tenantId);
+    if (!parent || (parent.tenantId !== tenantId && parent.schoolId !== tenantId)) {
+      throw new AppError(
+        "Parent portal account not found.",
+        404,
+        "PARENT_NOT_FOUND"
+      );
+    }
+
+    // New parents: document ID is the Auth UID. Legacy random-ID docs
+    // carry the UID in userId (same resolution as deleteParent).
+    const authUid = parent.userId || parentId;
+
+    try {
+      await this.authService.updateUserPassword(authUid, newPassword);
+    } catch (err: any) {
+      throw this.mapAuthResetError(err, parentId);
+    }
+
+    // Sign out existing sessions so the old credential stops working
+    // everywhere, not just at the next login. Best-effort: the password
+    // HAS changed at this point, so a revoke failure must not report
+    // the reset as failed.
+    try {
+      await this.authService.revokeRefreshTokens(authUid);
+    } catch (e) {
+      logger.error(
+        `[ParentsService] failed to revoke sessions after password reset for parent ${parentId}`,
+        { metadata: { error: e } }
+      );
+    }
+
+    // Audit the event (admin, tenant, parent account; the audit
+    // repository stamps createdAt). NEVER the password.
+    await this.audit.log({
+      action: "parent.password_reset",
+      userId: resetBy,
+      tenantId,
+      entityId: parentId,
+      entityType: "parent",
+      metadata: { authUid, email: parent.email },
+    });
+  }
+
+  // Item 9: map Firebase Admin password-update failures to honest,
+  // user-safe messages. A missing Auth user is reported as such (the
+  // portal record exists but its login does not — nothing was changed)
+  // instead of a generic failure. Unknown failures are logged and
+  // reported generically (T4 convention: details logged, never echoed).
+  // The password is never part of any message or log line.
+  private mapAuthResetError(err: any, parentId: string): Error {
+    switch (err?.code) {
+      case "auth/user-not-found":
+        return new AppError(
+          "This parent has no login account in Firebase Authentication, so there is no password to reset. The portal record was left unchanged.",
+          404,
+          "PARENT_AUTH_USER_NOT_FOUND"
+        );
+      case "auth/invalid-password":
+        return new AppError(
+          "Password must be at least 6 characters.",
+          400,
+          "AUTH_INVALID_PASSWORD"
+        );
+      case "auth/too-many-requests":
+        return new RateLimitException("Too many attempts. Please try again later.");
+      default:
+        logger.error(
+          `[ParentsService] failed to reset password for parent ${parentId}`,
+          { metadata: { error: err } }
+        );
+        return new AppError(
+          "Could not reset the parent password. Please retry.",
+          500,
+          "AUTH_PASSWORD_RESET_FAILED"
+        );
+    }
   }
 
   async paginate(tenantId: string, page: number = 1, limit: number = 50): Promise<PaginatedResult<ParentEntity>> {

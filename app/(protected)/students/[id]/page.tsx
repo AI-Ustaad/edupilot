@@ -9,6 +9,7 @@ import EditStudentModal from "@/components/students/EditStudentModal";
 import CollectFeeModal, { type CollectFeeTarget } from "@/components/fees/CollectFeeModal";
 import { useToast } from "@/components/ToastProvider";
 import { formatFeeHistoryDate } from "@/lib/date";
+import { computeStudentAttendanceStats } from "@/lib/attendance/student-attendance";
 
 export default function StudentProfilePage({ params }: { params: { id: string } }) {
   const router = useRouter();
@@ -63,6 +64,20 @@ export default function StudentProfilePage({ params }: { params: { id: string } 
   const attendance = Array.isArray(data?.attendance)
     ? data.attendance
     : (data?.attendance?.records || []);
+  // Item 5: attendance percentage from real records — (Present + Late) /
+  // marked. Prefer the service-computed stats; fall back to computing
+  // from the records themselves. No records -> null, never invented.
+  const attendanceStats =
+    !Array.isArray(data?.attendance) &&
+    typeof data?.attendance?.percentage === "number"
+      ? {
+          present: data.attendance.present ?? 0,
+          absent: data.attendance.absent ?? 0,
+          late: data.attendance.late ?? 0,
+          marked: data.attendance.marked ?? attendance.length,
+          percentage: data.attendance.percentage as number | null,
+        }
+      : computeStudentAttendanceStats(attendance);
   const fees = Array.isArray(data?.fees)
     ? data.fees
     : (data?.fees?.records || []);
@@ -127,6 +142,18 @@ export default function StudentProfilePage({ params }: { params: { id: string } 
           <h3 className="text-lg font-bold text-gray-800 mb-4 flex items-center gap-2">
             <ClipboardCheck className="text-blue-600" /> Recent Attendance
           </h3>
+          {attendanceStats.percentage !== null && attendanceStats.marked > 0 ? (
+            <div className="mb-4 flex items-baseline gap-2">
+              <span className="text-3xl font-black text-gray-900">{attendanceStats.percentage}%</span>
+              <span className="text-sm text-gray-500 font-medium">
+                attendance — {attendanceStats.present} of {attendanceStats.marked} marked day{attendanceStats.marked === 1 ? "" : "s"} present or late
+                {attendanceStats.absent > 0 ? ` • ${attendanceStats.absent} absent` : ""}
+                {attendanceStats.late > 0 ? ` • ${attendanceStats.late} late` : ""}
+              </span>
+            </div>
+          ) : (
+            <p className="mb-4 text-sm text-gray-400 font-medium">Attendance percentage unavailable — no attendance marked yet.</p>
+          )}
           <div className="space-y-2 max-h-60 overflow-y-auto">
             {attendance.length > 0 ? (
               attendance.slice(0, 10).map((att: any, idx: number) => (
