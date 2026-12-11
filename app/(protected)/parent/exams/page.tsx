@@ -8,6 +8,7 @@ import { useParentDashboard, useParentExams } from "@/hooks/useParents";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import apiClient from "@/lib/api/client";
 import { useToast } from "@/components/ToastProvider";
+import { formatClassSectionLabel } from "@/lib/utils/formatClassLabel";
 
 function fmtRemaining(expiresAt: any, now: number): string {
   const end = new Date(expiresAt?.toDate ? expiresAt.toDate() : expiresAt).getTime();
@@ -107,7 +108,7 @@ function ExamsContent() {
                   onClick={() => { setSelectedId(c.student?.id); setActiveExamId(null); }}
                   className={`px-4 py-2 rounded-xl font-bold text-sm border ${effectiveId === c.student?.id ? "bg-blue-600 text-white border-blue-600" : "bg-white text-gray-700 border-gray-200"}`}
                 >
-                  {c.student?.fullName} ({c.student?.classGrade})
+                  {c.student?.fullName} ({formatClassSectionLabel(c.student?.classGrade, c.student?.section) || "N/A"})
                 </button>
               ))}
             </div>
@@ -132,7 +133,7 @@ function ExamsContent() {
                       <span className="px-3 py-1 rounded-full text-xs font-bold bg-indigo-100 text-indigo-700">Exam</span>
                       <span className="px-3 py-1 rounded-full text-xs font-bold bg-blue-100 text-blue-700">{exam.subject || "—"}</span>
                       <span className="text-xs text-gray-500 font-bold">
-                        Class {exam.classGrade || "—"}{exam.section ? `-${exam.section}` : ""} • {exam.durationMinutes ?? "—"} min • {exam.totalMarks ?? (exam.questions?.length || 0)} marks • {exam.term || "Final Exams"}
+                        {formatClassSectionLabel(exam.classGrade, exam.section) || "—"} • {exam.durationMinutes ?? "—"} min • {exam.totalMarks ?? (exam.questions?.length || 0)} marks • {exam.term || "Final Exams"}
                       </span>
                       {attemptLive && (
                         <span className="px-3 py-1 rounded-full text-xs font-bold bg-red-50 text-red-700 border border-red-200 inline-flex items-center gap-1">

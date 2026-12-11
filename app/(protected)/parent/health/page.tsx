@@ -11,6 +11,7 @@ import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useParentDashboard } from "@/hooks/useParents";
 import { useParentHealth } from "@/hooks/useHealth";
 import HealthRecordCard from "@/components/health/HealthRecordCard";
+import { formatClassSectionLabel } from "@/lib/utils/formatClassLabel";
 
 function HealthContent() {
   const searchParams = useSearchParams();
@@ -62,7 +63,7 @@ function HealthContent() {
                   onClick={() => setSelectedId(c.student?.id)}
                   className={`px-4 py-2 rounded-xl font-bold text-sm border ${effectiveId === c.student?.id ? "bg-blue-600 text-white border-blue-600" : "bg-white text-gray-700 border-gray-200"}`}
                 >
-                  {c.student?.fullName} ({c.student?.classGrade})
+                  {c.student?.fullName} ({formatClassSectionLabel(c.student?.classGrade, c.student?.section) || "N/A"})
                 </button>
               ))}
             </div>

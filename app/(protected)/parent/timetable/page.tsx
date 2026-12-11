@@ -5,6 +5,7 @@ import { Loader2, AlertCircle, Users, Clock } from "lucide-react";
 import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useParentDashboard, useParentTimetable } from "@/hooks/useParents";
+import { formatClassSectionLabel } from "@/lib/utils/formatClassLabel";
 
 const DAY_ORDER = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
@@ -61,7 +62,7 @@ function TimetableContent() {
                   onClick={() => setSelectedId(c.student?.id)}
                   className={`px-4 py-2 rounded-xl font-bold text-sm border ${effectiveId === c.student?.id ? "bg-blue-600 text-white border-blue-600" : "bg-white text-gray-700 border-gray-200"}`}
                 >
-                  {c.student?.fullName} ({c.student?.classGrade})
+                  {c.student?.fullName} ({formatClassSectionLabel(c.student?.classGrade, c.student?.section) || "N/A"})
                 </button>
               ))}
             </div>

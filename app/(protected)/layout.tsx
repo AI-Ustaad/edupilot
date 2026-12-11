@@ -169,6 +169,41 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
     );
   }
 
+  // Item D + batch 3 item 6: non-staff roles are denied staff/admin
+  // routes cleanly here — before the unresolved-role / feature-flag
+  // states and before any page mounts, so every staff surface denies
+  // identically (middleware lets these requests through to here).
+  // /admin/school-setup used to hang a parent on an endless spinner
+  // because its permission wrapper sat behind a loading check that
+  // could never resolve for them.
+  if (isRouteDeniedForRole(user.role, pathname)) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-slate-50 px-6">
+        <div className="flex flex-col items-center gap-4 text-center max-w-md">
+          <p className="text-gray-900 font-bold text-lg">Access Denied</p>
+          <p className="text-gray-600 text-sm">
+            This area is for school staff. Please contact your administrator
+            if you believe this is a mistake.
+          </p>
+          <div className="flex gap-3">
+            <button
+              onClick={() => router.push(roleHomePath(user.role))}
+              className="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-bold"
+            >
+              Go to my dashboard
+            </button>
+            <button
+              onClick={handleLogout}
+              className="px-4 py-2 rounded-xl bg-white border border-gray-200 text-red-600 text-sm font-bold"
+            >
+              Secure Logout
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   if (menuResolution.status === "unresolved" && menuResolution.reason === "role") {
     return (
       <div className="flex h-screen items-center justify-center bg-slate-50">
@@ -220,38 +255,6 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
     return (
       <div className="flex h-screen items-center justify-center bg-slate-50">
         <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-600" />
-      </div>
-    );
-  }
-
-  // Item D: non-staff roles are denied staff/admin routes cleanly here,
-  // before any page mounts — /admin/school-setup used to hang a parent
-  // on an endless spinner because its permission wrapper sat behind a
-  // loading check that could never resolve for them.
-  if (isRouteDeniedForRole(user.role, pathname)) {
-    return (
-      <div className="flex h-screen items-center justify-center bg-slate-50 px-6">
-        <div className="flex flex-col items-center gap-4 text-center max-w-md">
-          <p className="text-gray-900 font-bold text-lg">Access Denied</p>
-          <p className="text-gray-600 text-sm">
-            This area is for school staff. Please contact your administrator
-            if you believe this is a mistake.
-          </p>
-          <div className="flex gap-3">
-            <button
-              onClick={() => router.push(roleHomePath(user.role))}
-              className="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-bold"
-            >
-              Go to my dashboard
-            </button>
-            <button
-              onClick={handleLogout}
-              className="px-4 py-2 rounded-xl bg-white border border-gray-200 text-red-600 text-sm font-bold"
-            >
-              Secure Logout
-            </button>
-          </div>
-        </div>
       </div>
     );
   }

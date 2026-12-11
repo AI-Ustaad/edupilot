@@ -6,6 +6,7 @@ import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useParentTranscripts } from "@/hooks/useParents";
 import apiClient from "@/lib/api/client";
 import { useToast } from "@/components/ToastProvider";
+import { formatClassSectionLabel } from "@/lib/utils/formatClassLabel";
 
 const EXAM_TERMS = ["1st Term", "2nd Term", "Final Exams"];
 
@@ -87,7 +88,7 @@ function DocumentsContent() {
                 <div>
                   <h2 className="font-black text-gray-900">{t.student?.fullName || "N/A"}</h2>
                   <p className="text-xs text-gray-500 font-bold uppercase">
-                    {t.student?.classGrade || "N/A"} · Roll {t.student?.rollNumber ?? "N/A"} · Overall {t.overallPercentage}% ({t.overallGrade}) · GPA {t.cumulativeGpa !== null ? t.cumulativeGpa.toFixed(2) : "—"} · {t.passed ? "PASS" : "FAIL"}
+                    {formatClassSectionLabel(t.student?.classGrade, t.student?.section) || "N/A"} · Roll {t.student?.rollNumber ?? "N/A"} · Overall {t.overallPercentage}% ({t.overallGrade}) · GPA {t.cumulativeGpa !== null ? t.cumulativeGpa.toFixed(2) : "—"} · {t.passed ? "PASS" : "FAIL"}
                   </p>
                 </div>
               </div>

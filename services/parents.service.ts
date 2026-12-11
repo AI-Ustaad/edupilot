@@ -14,6 +14,7 @@ import type { CreateParentDTO, UpdateParentDTO } from "@/dto";
 import type { Student } from "@/types/student";
 import type { PaginatedResult } from "@/types/api";
 import { ParentPersistenceMapper } from "@/lib/mappers/ParentPersistenceMapper";
+import { formatClassLabel, normalizeSectionName } from "@/lib/utils/formatClassLabel";
 import { AppError, RateLimitException } from "@/errors/AppError";
 
 // F1: input for the atomic parent-account creation (Auth user + parent
@@ -26,6 +27,40 @@ export interface CreateParentAccountInput {
   phone?: string;
   studentIds: string[];
 }
+
+// Batch 3 item 3 — the parent's OWN profile view (/parent/profile).
+// Deliberately a narrow shaping of the authoritative parent document
+// plus the linked students: no other parent's fields, no internal
+// metadata, and only the child fields the profile list shows.
+export interface ParentChildSummary {
+  id: string;
+  fullName: string;
+  classGrade: string;
+  section: string;
+  rollNumber: string | number | null;
+}
+
+export interface ParentProfileView {
+  name: string;
+  email: string | null;
+  phone: string | null;
+  children: ParentChildSummary[];
+}
+
+// Batch 3 item 4 — one linked child's profile (/parent/child/[id]).
+// Guardian/emergency contact comes from the student record; the health
+// summary is attached by the route from HealthService after this
+// ownership check has passed.
+export interface ParentChildProfileView extends ParentChildSummary {
+  guardian: {
+    name: string | null;
+    relation: string | null;
+    phone: string | null;
+    email: string | null;
+  };
+  emergencyContactPhone: string | null;
+}
+
 
 export class ParentsService implements IParentService {
   private audit: AuditService;
@@ -84,6 +119,86 @@ export class ParentsService implements IParentService {
   async isParentOf(userId: string, studentId: string, tenantId: string): Promise<boolean> {
     const parent = await this.resolveParentDoc(userId, tenantId);
     return parent?.studentIds?.includes(studentId) ?? false;
+  }
+
+  // Batch 3 item 3 — the signed-in parent's own profile. There was no
+  // parent profile/settings surface at all. The parent document is the
+  // authoritative record (same resolution as getChildren, incl. the
+  // legacy userId fallback); identity comes from the session UID only,
+  // so a caller can never ask for another parent's profile. A document
+  // stamped for a different tenant is treated as not found, so a
+  // cross-tenant session never sees it. Children are the linked
+  // students only, in link order, tenant-scoped by batchFindByIds.
+  async getOwnProfile(userId: string, tenantId: string): Promise<ParentProfileView | null> {
+    const parent: any = await this.resolveParentDoc(userId, tenantId);
+    if (!parent) return null;
+    const docTenant = parent.tenantId ?? parent.schoolId;
+    if (docTenant && docTenant !== tenantId) return null;
+
+    const studentIds: string[] = parent.studentIds || [];
+    const students =
+      studentIds.length > 0
+        ? await this.studentRepo.batchFindByIds(tenantId, studentIds)
+        : [];
+    const byId = new Map((students as any[]).map((s) => [s.id, s]));
+    const children = studentIds
+      .map((id) => byId.get(id))
+      .filter((s) => s && !s.deleted)
+      .map((s) => this.toChildSummary(s));
+
+    return {
+      name: parent.name || parent.fullName || "",
+      email: parent.email || null,
+      phone: parent.phone || null,
+      children,
+    };
+  }
+
+  // Batch 3 item 4 — one linked child's profile. The dashboard child
+  // card click did nothing; there was no child detail surface.
+  // Ownership is decided by the parent document's studentIds (same
+  // resolution as isParentOf, incl. the legacy userId fallback): any
+  // other student ID — another family's child, another tenant's
+  // student, a deleted or missing record — returns null so the route
+  // answers a plain 404 and existence never leaks.
+  async getOwnChild(
+    userId: string,
+    studentId: string,
+    tenantId: string
+  ): Promise<ParentChildProfileView | null> {
+    if (!studentId) return null;
+    const parent: any = await this.resolveParentDoc(userId, tenantId);
+    if (!parent) return null;
+    const docTenant = parent.tenantId ?? parent.schoolId;
+    if (docTenant && docTenant !== tenantId) return null;
+    if (!parent.studentIds?.includes(studentId)) return null;
+
+    const student: any = await this.studentRepo.findById(studentId, tenantId);
+    if (!student || student.deleted) return null;
+    const studentTenant = student.tenantId ?? student.schoolId;
+    if (studentTenant && studentTenant !== tenantId) return null;
+
+    return {
+      ...this.toChildSummary({ ...student, id: student.id || studentId }),
+      guardian: {
+        name: student.guardianName || null,
+        relation: student.guardianRelation || null,
+        phone: student.guardianPhone || null,
+        email: student.guardianEmail || null,
+      },
+      emergencyContactPhone:
+        student.emergencyContactPhone || student.emergencyContact || null,
+    };
+  }
+
+  private toChildSummary(student: any): ParentChildSummary {
+    return {
+      id: student.id,
+      fullName: student.fullName || "",
+      classGrade: formatClassLabel(student.classGrade),
+      section: normalizeSectionName(student.section),
+      rollNumber: student.rollNumber ?? null,
+    };
   }
 
   async createParent(data: CreateParentDTO, tenantId: string, userId: string): Promise<string> {

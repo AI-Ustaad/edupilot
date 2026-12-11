@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyEdgeSession } from "./lib/auth/edge-session";
 import { checkRouteRole } from "./lib/auth/rbac-guard";
+import { isRouteDeniedForRole } from "./lib/auth/route-access";
 
 const PUBLIC_PATHS = [
   "/",
@@ -102,6 +103,18 @@ export async function middleware(req: NextRequest) {
         { success: false, error: "FORBIDDEN", message: "Insufficient role permissions" },
         { status: 403 }
       );
+    }
+
+    // Batch 3 item 6: non-staff roles (parent/student/guest) on staff
+    // surfaces are denied identically by the protected layout (Access
+    // Denied + dashboard link + logout, children never render). The old
+    // redirect here fired before the layout for most /admin/* paths, so
+    // /admin/parents bounced via /dashboard?error=unauthorized while the
+    // exempted /admin/school-setup showed the clean denial. Let the
+    // request through to the layout instead; staff roles keep the
+    // redirect + dashboard error banner.
+    if (isRouteDeniedForRole(session.role || "guest", pathname)) {
+      return NextResponse.next();
     }
 
     const redirectUrl = new URL("/dashboard", req.url);

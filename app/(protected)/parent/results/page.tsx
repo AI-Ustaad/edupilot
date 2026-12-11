@@ -4,6 +4,12 @@ import { Loader2, AlertCircle, Users, Award } from "lucide-react";
 import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useParentResults } from "@/hooks/useParents";
+import { summarizeParentResults } from "@/lib/utils/parentResults";
+import { formatClassSectionLabel } from "@/lib/utils/formatClassLabel";
+
+function formatGpa(gpa: number | null | undefined): string {
+  return typeof gpa === "number" ? gpa.toFixed(2) : "—";
+}
 
 function ResultsContent() {
   const { data: children = [], isLoading, error } = useParentResults();
@@ -36,43 +42,64 @@ function ResultsContent() {
         </div>
       ) : (
         (children as any[]).map((c) => {
-          const marks = c.results || [];
+          // API returns deduplicated term blocks + GPA; fall back to the
+          // same pure summariser over flat results for older payloads.
+          const summary = Array.isArray(c.terms)
+            ? { terms: c.terms, overallGpa: c.overallGpa ?? null }
+            : summarizeParentResults(c.results || []);
           return (
             <div key={c.student?.id} className="bg-white border rounded-2xl shadow-sm overflow-hidden">
               <div className="p-4 border-b flex items-center gap-3">
                 <div className="w-10 h-10 bg-blue-100 rounded-full flex items-center justify-center">
                   <Award className="text-blue-600" size={20} />
                 </div>
-                <div>
+                <div className="flex-1">
                   <h2 className="font-black text-gray-900">{c.student?.fullName || "N/A"}</h2>
-                  <p className="text-xs text-gray-500 font-bold uppercase">Class: {c.student?.classGrade || "N/A"} | Roll: {c.student?.rollNumber || "N/A"}</p>
+                  <p className="text-xs text-gray-500 font-bold">{formatClassSectionLabel(c.student?.classGrade, c.student?.section) || "N/A"} | Roll: {c.student?.rollNumber || "N/A"}</p>
                 </div>
+                {summary.terms.length > 0 && (
+                  <div className="text-right">
+                    <p className="text-[11px] text-gray-500 font-bold uppercase">Overall GPA</p>
+                    <p className="text-xl font-black text-blue-700">{formatGpa(summary.overallGpa)}</p>
+                  </div>
+                )}
               </div>
-              {marks.length === 0 ? (
+              {summary.terms.length === 0 ? (
                 <p className="p-6 text-gray-400 font-medium text-center">No marks recorded yet.</p>
               ) : (
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="bg-gray-50 text-left text-gray-500 uppercase text-xs">
-                      <th className="p-4">Term</th>
-                      <th className="p-4">Subject</th>
-                      <th className="p-4">Marks</th>
-                      <th className="p-4">Grade</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {marks.map((m: any, i: number) => (
-                      <tr key={m.id || i} className="border-t">
-                        <td className="p-4 font-medium">{m.term || "—"}</td>
-                        <td className="p-4">{m.subject || "—"}</td>
-                        <td className="p-4 font-bold">{m.marksObtained ?? "—"} / {m.totalMarks ?? "—"}</td>
-                        <td className="p-4">
-                          <span className="px-3 py-1 rounded-full text-xs font-bold bg-blue-100 text-blue-700">{m.grade || "—"}</span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                summary.terms.map((t: any) => (
+                  <div key={`${t.academicYear || ""}|${t.term}`}>
+                    <div className="px-4 py-3 bg-gray-50 border-b flex items-center justify-between">
+                      <h3 className="font-bold text-gray-800">
+                        {t.term}
+                        {t.academicYear ? <span className="text-gray-500 font-medium"> · {t.academicYear}</span> : null}
+                      </h3>
+                      <p className="text-sm font-bold text-gray-700">
+                        Term GPA: <span className="text-blue-700">{formatGpa(t.gpa)}</span>
+                      </p>
+                    </div>
+                    <table className="w-full text-sm">
+                      <thead>
+                        <tr className="text-left text-gray-500 uppercase text-xs">
+                          <th className="p-4">Subject</th>
+                          <th className="p-4">Marks</th>
+                          <th className="p-4">Grade</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {(t.subjects || []).map((m: any, i: number) => (
+                          <tr key={m.id || `${m.subject}-${i}`} className="border-t">
+                            <td className="p-4">{m.subject || "—"}</td>
+                            <td className="p-4 font-bold">{m.marksObtained ?? "—"} / {m.totalMarks ?? "—"}</td>
+                            <td className="p-4">
+                              <span className="px-3 py-1 rounded-full text-xs font-bold bg-blue-100 text-blue-700">{m.grade || "—"}</span>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ))
               )}
             </div>
           );
