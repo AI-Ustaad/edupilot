@@ -22,6 +22,7 @@ import { safeObject } from "@/lib/api/safeResponse";
 
 // 🟢 NEW: Enterprise Runtime Providers
 import { logoutUser } from "@/lib/auth/auth-client";
+import { isRouteDeniedForRole, roleHomePath } from "@/lib/auth/route-access";
 import { ConfigurationProvider } from "./providers/ConfigurationProvider";
 import { RuntimeProvider } from "./providers/RuntimeProvider";
 
@@ -213,6 +214,48 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
     );
   }
 
+  // Item D: parents land on their own dashboard, never the staff one.
+  if (user.role === "parent" && pathname === "/dashboard") {
+    router.replace("/parent/dashboard");
+    return (
+      <div className="flex h-screen items-center justify-center bg-slate-50">
+        <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-600" />
+      </div>
+    );
+  }
+
+  // Item D: non-staff roles are denied staff/admin routes cleanly here,
+  // before any page mounts — /admin/school-setup used to hang a parent
+  // on an endless spinner because its permission wrapper sat behind a
+  // loading check that could never resolve for them.
+  if (isRouteDeniedForRole(user.role, pathname)) {
+    return (
+      <div className="flex h-screen items-center justify-center bg-slate-50 px-6">
+        <div className="flex flex-col items-center gap-4 text-center max-w-md">
+          <p className="text-gray-900 font-bold text-lg">Access Denied</p>
+          <p className="text-gray-600 text-sm">
+            This area is for school staff. Please contact your administrator
+            if you believe this is a mistake.
+          </p>
+          <div className="flex gap-3">
+            <button
+              onClick={() => router.push(roleHomePath(user.role))}
+              className="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-bold"
+            >
+              Go to my dashboard
+            </button>
+            <button
+              onClick={handleLogout}
+              className="px-4 py-2 rounded-xl bg-white border border-gray-200 text-red-600 text-sm font-bold"
+            >
+              Secure Logout
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // 2. Wrap the ENTIRE Layout with ConfigurationProvider and RuntimeProvider
   return (
     <ConfigurationProvider>
@@ -256,7 +299,7 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
             <div className="h-20 px-6 border-b border-gray-100 flex items-center justify-between gap-3 shrink-0">
               <div 
                 className="flex items-center gap-3 cursor-pointer hover:bg-gray-50 transition rounded-lg p-1 -ml-1"
-                onClick={() => router.push("/dashboard")}
+                onClick={() => router.push(roleHomePath(user.role))}
               >
                 <div className="w-10 h-10 bg-gradient-to-br from-blue-600 to-indigo-600 rounded-xl flex items-center justify-center shadow-md">
                   <ShieldCheck className="text-white w-6 h-6" />

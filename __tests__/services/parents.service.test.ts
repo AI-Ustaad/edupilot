@@ -21,6 +21,7 @@ const TENANT = "tenant-test";
 function mockParentRepo(overrides: Record<string, any> = {}) {
   return {
     findById: jest.fn().mockResolvedValue(null),
+    findByAuthUidOrEmail: jest.fn().mockResolvedValue(null),
     save: jest.fn().mockResolvedValue({ id: "random-doc-id" }),
     setWithId: jest.fn().mockResolvedValue(undefined),
     update: jest.fn().mockResolvedValue(undefined),
@@ -505,5 +506,54 @@ describe("ParentsService.resetParentPassword — admin reset [item 9]", () => {
     expect(repo.findById).not.toHaveBeenCalled();
     expect(auth.updateUserPassword).not.toHaveBeenCalled();
     expect(audit.log).not.toHaveBeenCalled();
+  });
+});
+
+// Item D (Phase B): legacy parent documents carry the Auth UID in
+// `userId` under a different doc ID. UID-keyed reads must still resolve
+// them (tenant-checked), or the parent dashboard shows no children.
+describe("ParentsService — legacy parent doc resolution (Item D)", () => {
+  const legacyDoc = {
+    id: "legacy-random-doc-id",
+    userId: "auth-uid-123",
+    email: "parent@test.local",
+    tenantId: TENANT,
+    studentIds: ["student-1"],
+  };
+
+  it("getChildren resolves a legacy doc by userId and returns linked children", async () => {
+    const repo = mockParentRepo({
+      findByAuthUidOrEmail: jest.fn().mockResolvedValue(legacyDoc),
+    });
+    const students = mockStudentRepo({
+      batchFindByIds: jest.fn().mockResolvedValue([{ id: "student-1", name: "Child One" }]),
+    });
+    const service = new ParentsService(repo as any, students as any, mockAuthService() as any);
+
+    const children = await service.getChildren("auth-uid-123", TENANT);
+
+    expect(repo.findByAuthUidOrEmail).toHaveBeenCalledWith("auth-uid-123");
+    expect(students.batchFindByIds).toHaveBeenCalledWith(TENANT, ["student-1"]);
+    expect(children).toEqual([{ id: "student-1", name: "Child One" }]);
+    expect(await service.getChildIds("auth-uid-123", TENANT)).toEqual(["student-1"]);
+    expect(await service.isParentOf("auth-uid-123", "student-1", TENANT)).toBe(true);
+    expect(await service.isParentOf("auth-uid-123", "student-9", TENANT)).toBe(false);
+  });
+
+  it("never resolves another tenant's parent record", async () => {
+    const repo = mockParentRepo({
+      findByAuthUidOrEmail: jest
+        .fn()
+        .mockResolvedValue({ ...legacyDoc, tenantId: "other-tenant" }),
+    });
+    const service = new ParentsService(
+      repo as any,
+      mockStudentRepo() as any,
+      mockAuthService() as any
+    );
+
+    expect(await service.getChildren("auth-uid-123", TENANT)).toEqual([]);
+    expect(await service.getChildIds("auth-uid-123", TENANT)).toEqual([]);
+    expect(await service.isParentOf("auth-uid-123", "student-1", TENANT)).toBe(false);
   });
 });

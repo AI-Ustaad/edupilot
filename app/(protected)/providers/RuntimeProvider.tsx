@@ -6,6 +6,8 @@ import { ServerCog, AlertTriangle, CheckCircle2, XCircle } from "lucide-react";
 import { useConfiguration } from "./ConfigurationProvider";
 import { useRuntimeStore } from "@/lib/store/runtime.store";
 import { useAuth } from "@/context/AuthContext";
+import { logoutUser } from "@/lib/auth/auth-client";
+import { canOpenConfigurationSetup, roleHomePath } from "@/lib/auth/route-access";
 
 export function RuntimeProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -72,12 +74,33 @@ export function RuntimeProvider({ children }: { children: React.ReactNode }) {
           <DiagnosticItem label="Academic Structure Exists" isOk={hasAcademic} />
         </div>
 
-        <button 
-          onClick={() => window.location.href = "/admin/school-setup"}
-          className="mt-6 bg-red-600 text-white px-6 py-2.5 rounded-xl font-bold hover:bg-red-700 transition flex items-center gap-2"
-        >
-          Go to Configuration Setup
-        </button>
+        {/* Item D: this page used to offer only "Go to Configuration
+            Setup" — sending parents into an admin page that hung — and
+            no way to sign out. Setup is admin-only; everyone else gets
+            their own dashboard, and logout is always available. */}
+        <div className="mt-6 flex flex-wrap justify-center gap-3">
+          {canOpenConfigurationSetup(user?.role) ? (
+            <button
+              onClick={() => window.location.href = "/admin/school-setup"}
+              className="bg-red-600 text-white px-6 py-2.5 rounded-xl font-bold hover:bg-red-700 transition flex items-center gap-2"
+            >
+              Go to Configuration Setup
+            </button>
+          ) : (
+            <button
+              onClick={() => window.location.href = roleHomePath(user?.role)}
+              className="bg-red-600 text-white px-6 py-2.5 rounded-xl font-bold hover:bg-red-700 transition flex items-center gap-2"
+            >
+              Go to my dashboard
+            </button>
+          )}
+          <button
+            onClick={() => logoutUser("/")}
+            className="bg-white border border-red-200 text-red-700 px-6 py-2.5 rounded-xl font-bold hover:bg-red-50 transition flex items-center gap-2"
+          >
+            Secure Logout
+          </button>
+        </div>
       </div>
     );
   }

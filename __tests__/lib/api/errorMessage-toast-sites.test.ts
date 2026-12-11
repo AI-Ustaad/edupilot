@@ -18,7 +18,9 @@ const read = (rel: string) =>
 
 // file -> number of extractErrorMessage() call sites expected in it
 const SITES: Array<{ file: string; calls: number }> = [
-  { file: "hooks/useAdmin.ts", calls: 1 },
+  // 2 since batch-2 Item A: useSetCurrentAcademicYear added a second
+  // extractErrorMessage error toast in useAdmin.ts.
+  { file: "hooks/useAdmin.ts", calls: 2 },
   { file: "hooks/useStaff.ts", calls: 3 },
   { file: "app/(protected)/fees/structure/page.tsx", calls: 1 },
   { file: "app/(protected)/settings/billing/page.tsx", calls: 1 },

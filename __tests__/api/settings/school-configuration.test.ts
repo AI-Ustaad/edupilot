@@ -214,25 +214,90 @@ describe('School Configuration Route', () => {
       expect(res.status).toBe(401);
     });
 
-    test('GET: rejects student with 403 Forbidden', async () => {
-      getSessionUser.mockResolvedValue({ uid: 'stud_1', email: 's@test.com', role: 'student', tenantId: 'tenant_1' });
-      const req = new Request('http://localhost/api/v1/settings/school-configuration', { method: 'GET' });
-      const res = await GET(req);
-      expect(res.status).toBe(403);
-    });
+    // Item D (Phase B, 11 Dec 2026): GET is the app-bootstrap read for
+    // every signed-in role. settings.view gating blocked parents (and
+    // teachers/students) from the whole protected shell. Non-admin
+    // roles now receive the bootstrap subset of their OWN tenant's
+    // configuration — no history, metadata, or staffing requirements.
+    const fullConfiguration = {
+      tenantId: 'tenant_1',
+      status: 'CONFIGURED',
+      state: 'Published',
+      stateLabel: 'Published',
+      schoolName: 'Test School',
+      schoolType: 'Private',
+      boardName: 'BISE',
+      country: 'Pakistan',
+      levels: ['Primary'],
+      classes: ['Class 1'],
+      classCount: 1,
+      subjects: ['Math'],
+      subjectCount: 1,
+      sectionCount: 1,
+      sectionNames: ['A'],
+      enabledFeatures: {},
+      metadata: { tenantId: 'tenant_1', version: 3 },
+      requiredTeachers: { Math: 2 },
+      requiredLabs: ['Science'],
+      versionNumber: 3,
+    };
 
-    test('GET: rejects teacher with 403 Forbidden', async () => {
-      getSessionUser.mockResolvedValue({ uid: 'teach_1', email: 't@test.com', role: 'teacher', tenantId: 'tenant_1' });
-      const req = new Request('http://localhost/api/v1/settings/school-configuration', { method: 'GET' });
-      const res = await GET(req);
-      expect(res.status).toBe(403);
-    });
+    function mockConfigured() {
+      mockConfigurationService.loadConfiguration.mockResolvedValue({
+        status: 'CONFIGURED',
+        configuration: fullConfiguration,
+      });
+      mockConfigurationService.getConfigurationHistoryViewModel.mockResolvedValue([
+        { versionNumber: 3 },
+      ]);
+    }
 
-    test('GET: rejects parent with 403 Forbidden', async () => {
+    test.each(['student', 'teacher', 'parent', 'accountant'])(
+      'GET: %s receives own-tenant bootstrap configuration (200, minimal)',
+      async (role) => {
+        getSessionUser.mockResolvedValue({ uid: 'u_1', email: 'u@test.com', role, tenantId: 'tenant_1' });
+        mockConfigured();
+        const req = new Request('http://localhost/api/v1/settings/school-configuration', { method: 'GET' });
+        const res = await GET(req);
+        expect(res.status).toBe(200);
+        const body = await res.json();
+        const configuration = body.configuration;
+        expect(configuration.schoolName).toBe('Test School');
+        expect(configuration.state).toBe('Published');
+        expect(configuration.classes).toEqual(['Class 1']);
+        // Admin-only detail never reaches non-settings.view roles.
+        expect(configuration.metadata).toBeUndefined();
+        expect(configuration.requiredTeachers).toBeUndefined();
+        expect(configuration.requiredLabs).toBeUndefined();
+        expect(configuration.versionNumber).toBeUndefined();
+        expect(body.history).toEqual([]);
+        expect(mockConfigurationService.getConfigurationHistoryViewModel).not.toHaveBeenCalled();
+      }
+    );
+
+    test('GET: parent cannot read another tenant — tenant comes from the session, not the request', async () => {
       getSessionUser.mockResolvedValue({ uid: 'par_1', email: 'p@test.com', role: 'parent', tenantId: 'tenant_1' });
+      mockConfigured();
+      const req = new Request(
+        'http://localhost/api/v1/settings/school-configuration?tenantId=tenant_other',
+        { method: 'GET', headers: { 'x-tenant-id': 'tenant_other' } }
+      );
+      const res = await GET(req);
+      expect(res.status).toBe(200);
+      expect(mockConfigurationService.loadConfiguration).toHaveBeenCalledWith('tenant_1');
+      expect(mockConfigurationService.loadConfiguration).not.toHaveBeenCalledWith('tenant_other');
+    });
+
+    test('GET: admin receives full configuration with history', async () => {
+      getSessionUser.mockResolvedValue({ uid: 'adm_1', email: 'admin@test.com', role: 'admin', tenantId: 'tenant_1' });
+      mockConfigured();
       const req = new Request('http://localhost/api/v1/settings/school-configuration', { method: 'GET' });
       const res = await GET(req);
-      expect(res.status).toBe(403);
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.configuration.metadata).toEqual({ tenantId: 'tenant_1', version: 3 });
+      expect(body.configuration.requiredTeachers).toEqual({ Math: 2 });
+      expect(body.history).toEqual([{ versionNumber: 3 }]);
     });
 
     test('GET: authorizes admin user with 200 OK', async () => {

@@ -5,6 +5,7 @@ import { useState, useMemo, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import RequirePermission from "@/components/RequirePermission";
+import AccessDenied from "@/components/AccessDenied";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useSchoolConfiguration, useSaveSchoolConfiguration } from "@/hooks/useSchoolConfiguration";
 import { useGeneralSettings } from "@/hooks/useGeneralSettings";
@@ -264,9 +265,18 @@ function SchoolConfigurationContent() {
 }
 
 export default function SchoolConfigurationPage() {
+  // Item D: permission is evaluated BEFORE the content (and its loading
+  // spinner) mounts. The inner RequirePermission sat behind a
+  // `isLoading || !data?.configuration` spinner that never resolved for
+  // a parent, so /admin/school-setup hung instead of denying them.
   return (
-    <Suspense fallback={<div className="flex h-72 items-center justify-center"><Loader2 className="animate-spin text-blue-600" /></div>}>
-      <SchoolConfigurationContent />
-    </Suspense>
+    <RequirePermission
+      permissions={[PERMISSIONS.settings.manage]}
+      fallback={<AccessDenied />}
+    >
+      <Suspense fallback={<div className="flex h-72 items-center justify-center"><Loader2 className="animate-spin text-blue-600" /></div>}>
+        <SchoolConfigurationContent />
+      </Suspense>
+    </RequirePermission>
   );
 }

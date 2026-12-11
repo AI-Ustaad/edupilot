@@ -17,6 +17,11 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
     "parents.view", "parents.create", "parents.update", "parents.manage", "parents.delete",
     "dashboard.view", "analytics.view",
     "settings.view", "settings.update", "settings.manage",
+    // Academic years: creation gates on academicYear.create and the
+    // Set Current action on academicYear.update, but no role held any
+    // academicYear.* permission — even admin got 403 (same bug class
+    // as B11/syllabus). Admin-only; no other role holds these.
+    "academicYear.view", "academicYear.create", "academicYear.update", "academicYear.manage",
     "billing.view", "billing.create", "billing.update", "billing.manage",
     "users.view", "users.create", "users.update", "users.delete",
     "audit.view",

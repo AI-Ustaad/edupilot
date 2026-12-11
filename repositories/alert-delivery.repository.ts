@@ -9,7 +9,8 @@
 // the remaining filter/sort in memory. A compound where() here would fail
 // in production with FAILED_PRECONDITION until an index is deployed.
 
-import { BaseRepository } from "./base.repository";
+import { BaseRepository, serializeDoc } from "./base.repository";
+import { parseStoredDate } from "@/lib/utils/format-date-time";
 import type { AlertDeliveryDocument, ParentAlertType, AlertDeliveryStatus } from "@/documents/AlertDeliveryDocument";
 
 const MAX_LIST_SCAN = 200;
@@ -49,7 +50,7 @@ export class AlertDeliveryRepository extends BaseRepository<AlertDeliveryDocumen
       .where("dedupeKey", "==", dedupeKey)
       .limit(10)
       .get();
-    const rows = snapshot.docs.map((doc) => ({ id: doc.id, ...(doc.data() as AlertDeliveryDocument) }));
+    const rows = snapshot.docs.map((doc) => serializeDoc<AlertDeliveryDocument>(doc));
     return rows.find((r) => r.status === "sent") ?? null;
   }
 
@@ -60,10 +61,14 @@ export class AlertDeliveryRepository extends BaseRepository<AlertDeliveryDocumen
       .where("tenantId", "==", tenantId)
       .limit(MAX_LIST_SCAN)
       .get();
-    const rows = snapshot.docs.map((doc) => ({ id: doc.id, ...(doc.data() as AlertDeliveryDocument) }));
+    // serializeDoc converts Firestore Timestamps (createdAt/updatedAt
+    // are server timestamps) to ISO strings. Returning doc.data()
+    // raw shipped {_seconds,_nanoseconds} objects to the client,
+    // where new Date(object) rendered "Invalid Date" in the log.
+    const rows = snapshot.docs.map((doc) => serializeDoc<AlertDeliveryDocument>(doc));
     rows.sort((a, b) => {
-      const ta = new Date((a as any).createdAt ?? 0).getTime();
-      const tb = new Date((b as any).createdAt ?? 0).getTime();
+      const ta = parseStoredDate((a as any).createdAt)?.getTime() ?? 0;
+      const tb = parseStoredDate((b as any).createdAt)?.getTime() ?? 0;
       return tb - ta;
     });
     return rows.slice(0, limit);

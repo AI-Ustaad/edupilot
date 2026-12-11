@@ -8,6 +8,8 @@ import { AcademicYearRepository } from "@/repositories/academic-year.repository"
 import type { IAcademicYearRepository } from "@/interfaces/IAcademicYearRepository";
 import type { AcademicYear } from "@/repositories/academic-year.repository";
 import { deriveAcademicYearName, normalizeAcademicYearName } from "@/lib/utils/academic-year";
+import { AuditService } from "@/services/AuditService";
+import { NotFoundException } from "@/errors/AppError";
 
 export interface CurrentAcademicYear {
   id: string | null;
@@ -33,9 +35,11 @@ function toDateString(value: unknown): string {
 
 export class AcademicYearService {
   private repository: IAcademicYearRepository;
+  private audit: AuditService;
 
-  constructor(repository?: IAcademicYearRepository) {
+  constructor(repository?: IAcademicYearRepository, audit?: AuditService) {
     this.repository = repository ?? new AcademicYearRepository();
+    this.audit = audit ?? new AuditService();
   }
 
   /** The tenant's real records only — sorted current-first, then newest first. */
@@ -102,6 +106,36 @@ export class AcademicYearService {
 
   async findById(id: string, tenantId: string): Promise<(AcademicYear & { id: string }) | null> {
     return this.repository.findById(id, tenantId);
+  }
+
+  /**
+   * Make one existing year the tenant's current year. The repository
+   * performs the switch in ONE atomic batch (target isCurrent=true,
+   * every other year false), which is also how legacy dual-Current
+   * data is corrected from the admin UI. Tenant isolation: the target
+   * must belong to the caller's tenant (tenantId, or the legacy
+   * schoolId alias); another tenant's year — or an unstamped one — is
+   * reported as not found so existence never leaks across tenants.
+   * The switch is audited (who / which year / what it replaced).
+   */
+  async setCurrent(id: string, tenantId: string, userId: string): Promise<{ id: string; name: string }> {
+    const years = await this.repository.findAllByTenant(tenantId);
+    const target = (years || []).find((y) => y.id === id);
+    const targetTenant = (target as any)?.tenantId ?? (target as any)?.schoolId;
+    if (!target || targetTenant !== tenantId) {
+      throw new NotFoundException("Academic year not found");
+    }
+    const previousCurrentIds = (years || []).filter((y) => y.isCurrent).map((y) => y.id);
+    await this.repository.setCurrent(id, tenantId);
+    await this.audit.log({
+      action: "academic_year.set_current",
+      userId,
+      tenantId,
+      entityId: id,
+      entityType: "academicYear",
+      metadata: { name: target.name, previousCurrentIds },
+    });
+    return { id, name: target.name };
   }
 
   async create(data: AcademicYear, tenantId: string, userId: string): Promise<string> {

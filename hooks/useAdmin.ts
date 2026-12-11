@@ -33,6 +33,25 @@ export const useSaveAcademicYear = () => {
   });
 };
 
+export const useSetCurrentAcademicYear = () => {
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const tenantId = user?.tenantId || "unknown";
+  const { showToast } = useToast();
+  return useMutation({
+    mutationFn: async (id: string) => apiClient.post(`/academic-year/${id}/set-current`, {}),
+    onSuccess: async () => {
+      // The list (Current badges) and every page reading the current
+      // year (Promote, Exams, Marks, ...) must agree immediately.
+      await queryClient.invalidateQueries({ queryKey: ["academicYears", tenantId] });
+      await queryClient.invalidateQueries({ queryKey: ["currentAcademicYear", tenantId] });
+      showToast("Current academic year updated.", "success");
+    },
+    onError: (err: any) =>
+      showToast(extractErrorMessage(err, "Failed to set the current academic year."), "error"),
+  });
+};
+
 // 3. Audit Logs
 export const useAuditLogs = (search = "") => {
   const { user } = useAuth();

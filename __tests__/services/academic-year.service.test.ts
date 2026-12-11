@@ -171,3 +171,51 @@ describe("AcademicYearService dual-current + create (Item 1)", () => {
     expect(repo.setCurrent).not.toHaveBeenCalled();
   });
 });
+
+describe("AcademicYearService.setCurrent (batch 2 item A)", () => {
+  const dualCurrent = [
+    { id: "ay_1", name: "2025-2026", startDate: "2025-04-01", endDate: "2026-03-31", isCurrent: true, tenantId: TENANT_A },
+    { id: "ay_2", name: "2026-2027", startDate: "2026-04-01", endDate: "2027-03-31", isCurrent: true, tenantId: TENANT_A },
+  ];
+
+  it("switches current via the atomic repository batch and audits who/which/replaced", async () => {
+    const repo = makeRepo({ findAllByTenant: jest.fn().mockResolvedValue(dualCurrent) });
+    const audit = { log: jest.fn().mockResolvedValue(undefined) } as any;
+    const service = new AcademicYearService(repo, audit);
+
+    const result = await service.setCurrent("ay_2", TENANT_A, "admin-1");
+
+    expect(result).toEqual({ id: "ay_2", name: "2026-2027" });
+    expect(repo.setCurrent).toHaveBeenCalledTimes(1);
+    expect(repo.setCurrent).toHaveBeenCalledWith("ay_2", TENANT_A);
+    expect(audit.log).toHaveBeenCalledWith({
+      action: "academic_year.set_current",
+      userId: "admin-1",
+      tenantId: TENANT_A,
+      entityId: "ay_2",
+      entityType: "academicYear",
+      metadata: { name: "2026-2027", previousCurrentIds: ["ay_1", "ay_2"] },
+    });
+  });
+
+  it("rejects another tenant's year as not found and writes/audits nothing", async () => {
+    const repo = makeRepo({
+      findAllByTenant: jest.fn().mockResolvedValue([
+        { id: "ay_b", name: "2026-2027", startDate: "2026-04-01", endDate: "2027-03-31", isCurrent: false, tenantId: TENANT_B },
+      ]),
+    });
+    const audit = { log: jest.fn().mockResolvedValue(undefined) } as any;
+    const service = new AcademicYearService(repo, audit);
+
+    await expect(service.setCurrent("ay_b", TENANT_A, "admin-1")).rejects.toMatchObject({ statusCode: 404 });
+    expect(repo.setCurrent).not.toHaveBeenCalled();
+    expect(audit.log).not.toHaveBeenCalled();
+  });
+
+  it("rejects a missing year as not found", async () => {
+    const repo = makeRepo({ findAllByTenant: jest.fn().mockResolvedValue(dualCurrent) });
+    const service = new AcademicYearService(repo, { log: jest.fn() } as any);
+    await expect(service.setCurrent("ay_nope", TENANT_A, "admin-1")).rejects.toMatchObject({ statusCode: 404 });
+    expect(repo.setCurrent).not.toHaveBeenCalled();
+  });
+});

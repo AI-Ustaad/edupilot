@@ -184,9 +184,26 @@ export class AuthService implements IAuthService {
   // zero permissions (no entry in ROLE_PERMISSIONS) and can only reach
   // /onboarding, the self-service school-setup flow that promotes the
   // profile to admin via ensureSchoolAdminProfile. No role is invented.
+  // Item D: legacy parent documents may match only by email (no userId,
+  // doc ID != Auth UID), while every parent read path
+  // (getChildren/getChildIds/isParentOf) looks the parent up by UID.
+  // Stamp the UID onto the authoritative record at login so those reads
+  // find it. Best-effort: a failed stamp must not block the login — the
+  // ParentsService UID fallback still resolves the record.
+  private async linkParentRecordToUid(parent: any, uid: string): Promise<void> {
+    if (!parent?.id || parent.id === uid || parent.userId === uid) return;
+    if (!parent.tenantId) return;
+    try {
+      await this.parentsRepo.update(parent.id, { userId: uid }, parent.tenantId);
+    } catch (err) {
+      logger.warn("LOGIN_PARENT_RECORD_LINK_FAILED", { uid });
+    }
+  }
+
   async resolveUnprovisionedUser(uid: string, email: string | undefined, context?: RequestContext): Promise<SessionUser> {
     const parent = await this.parentsRepo.findByAuthUidOrEmail(uid, email);
     if (parent) {
+      await this.linkParentRecordToUid(parent, uid);
       await this.createUserProfile(uid, email || parent.email || "", "parent", parent.tenantId ?? null);
       logger.info("LOGIN_PARENT_PROFILE_PROVISIONED", {
         uid,
@@ -222,6 +239,53 @@ export class AuthService implements IAuthService {
       // than provisioning anything on a failed read.
       if (!(err instanceof UserProfileNotFoundError)) throw err;
       sessionUser = await this.resolveUnprovisionedUser(decodedToken.uid, decodedToken.email, context);
+    }
+
+    // Item D: self-heal an EXISTING but wrong profile. The provisioning
+    // above only fires when no users doc exists; a parent whose doc was
+    // minted as "guest" (or as parent with a missing/wrong tenantId)
+    // stayed broken forever — tenant-scoped APIs 403'd and the portal
+    // never loaded. When the authoritative parent record matches this
+    // Auth identity, repair role+tenant from it. Only guest/parent
+    // profiles are repaired: a staff/admin profile that happens to share
+    // an email with a parent record is never re-roled at login.
+    if (sessionUser.role === "guest" || sessionUser.role === "parent") {
+      try {
+      const parent = await this.parentsRepo.findByAuthUidOrEmail(
+        decodedToken.uid,
+        decodedToken.email
+      );
+      if (parent?.tenantId) {
+        await this.linkParentRecordToUid(parent, decodedToken.uid);
+        if (
+          sessionUser.role !== "parent" ||
+          sessionUser.tenantId !== parent.tenantId
+        ) {
+          await this.userRepo.upsertRoleAndTenant(
+            decodedToken.uid,
+            "parent",
+            parent.tenantId
+          );
+          logger.info("LOGIN_PARENT_PROFILE_REPAIRED", {
+            uid: decodedToken.uid,
+            tenantId: parent.tenantId,
+            requestId: context?.requestId,
+          });
+          sessionUser = await this.findUserWithFallback(
+            decodedToken.uid,
+            decodedToken.email
+          );
+        }
+      }
+      } catch (err) {
+        // Repair is best-effort: a failed parent-record lookup must
+        // never block a login whose profile already resolved. The next
+        // login retries the repair.
+        logger.warn("LOGIN_PARENT_PROFILE_REPAIR_FAILED", {
+          uid: decodedToken.uid,
+          requestId: context?.requestId,
+        });
+      }
     }
 
     await this.claimsService.sync(sessionUser, context);
