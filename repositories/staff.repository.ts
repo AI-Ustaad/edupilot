@@ -11,11 +11,41 @@ import type { IStaffRepository } from "@/interfaces/IStaffRepository";
 import type { PaginatedResult } from "@/types/api";
 import { RepositoryException } from "@/errors/AppError";
 import { resolveStaffCategory } from "@/lib/mappers/StaffPersistenceMapper";
-import { countStaffByDepartment, isCountedStaffRecord } from "@/lib/aggregations/shared-metrics";
+import {
+  countStaffByDepartment,
+  isAdminNotCountedInStaffSeats,
+  isCountedForStaffSeat,
+  isCountedStaffRecord,
+} from "@/lib/aggregations/shared-metrics";
+import { countStaffOnApprovedLeave, tenantToday, type LeaveLike } from "@/lib/attendance/approved-leave";
+import { LeaveRepository } from "./leave.repository";
+import { logger } from "@/lib/logger/logger";
 
 export class StaffRepository extends BaseRepository<StaffDocument> implements IStaffRepository {
   constructor() {
     super("staff");
+  }
+
+  /**
+   * Item 4 (11 Dec 2026): the tenant's leave records, the source every
+   * On Leave count derives from (approved + covering today in the
+   * tenant timezone — the same records Staff Attendance reads). The
+   * old counts read the staff `status === "on-leave"` field, which
+   * approving a leave never sets, so the directory heading and staff
+   * analytics read 0 while Staff Attendance read 1. Read-only.
+   */
+  private async leaveRecords(tenantId: string): Promise<LeaveLike[]> {
+    try {
+      return (await new LeaveRepository().findAll(tenantId)) as LeaveLike[];
+    } catch (error) {
+      // A label count must never take the directory/analytics down
+      // with it (the Dashboard data repo degrades per collection the
+      // same way); the failure is logged, not silent.
+      logger.error("[StaffRepository] leave records read failed; on-leave count unavailable", {
+        metadata: { tenantId, error: error instanceof Error ? error.message : String(error) },
+      });
+      return [];
+    }
   }
 
   async save(document: StaffDocument, tenantId: string): Promise<StaffDocument> {
@@ -173,7 +203,7 @@ export class StaffRepository extends BaseRepository<StaffDocument> implements IS
     }
   }
 
-  async advancedFilter(tenantId: string, filter: StaffFilter): Promise<PaginatedResult<StaffDocument>> {
+  async advancedFilter(tenantId: string, filter: StaffFilter, today: string = tenantToday()): Promise<PaginatedResult<StaffDocument>> {
     try {
       // F4: the directory total counts exactly the records the Dashboard
       // counts (isCountedStaffRecord) — the old unfiltered findAll total
@@ -253,11 +283,19 @@ export class StaffRepository extends BaseRepository<StaffDocument> implements IS
       // "(N active, M on leave)" must come from this SAME filtered set as
       // the rows. It used to read a separate analytics query, which lagged
       // the list after the TEST-010 delete ("(10 active)" over 9 rows).
-      // Status semantics mirror staffAnalytics exactly.
+      // Active mirrors staffAnalytics exactly. On Leave is NOT a
+      // status bucket (item 4): it counts this same filtered set's
+      // members with an approved leave covering today, so the heading
+      // agrees with Staff Attendance and the Dashboard.
       const active = all.filter(s => (s.status || "active") === "active").length;
-      const onLeave = all.filter(s => s.status === "on-leave").length;
+      const onLeave = countStaffOnApprovedLeave(all, await this.leaveRecords(tenantId), today);
+      // Item 6: seat arithmetic for the heading, from this same
+      // filtered set — seatCount is the billing/payroll number,
+      // adminNotCounted the labelled admin rows beyond it.
+      const seatCount = all.filter(isCountedForStaffSeat).length;
+      const adminNotCounted = all.filter(isAdminNotCountedInStaffSeats).length;
 
-      return { data, total, page, totalPages, active, onLeave };
+      return { data, total, page, totalPages, active, onLeave, seatCount, adminNotCounted };
     } catch (error) {
       throw new RepositoryException("Failed to advanced filter staff", { filter, tenantId });
     }
@@ -354,7 +392,7 @@ export class StaffRepository extends BaseRepository<StaffDocument> implements IS
     return snapshot.docs.filter((doc) => isCountedStaffRecord(doc.data())).length;
   }
 
-  async staffAnalytics(tenantId: string): Promise<StaffAnalytics> {
+  async staffAnalytics(tenantId: string, today: string = tenantToday()): Promise<StaffAnalytics> {
     try {
       // F4: analytics count exactly the records the Dashboard and the
       // directory count (isCountedStaffRecord) — the old unfiltered
@@ -366,7 +404,9 @@ export class StaffRepository extends BaseRepository<StaffDocument> implements IS
         active: all.filter(s => (s.status || "active") === "active").length,
         terminated: all.filter(s => s.status === "terminated").length,
         resigned: all.filter(s => s.status === "resigned").length,
-        onLeave: all.filter(s => s.status === "on-leave").length,
+        // Item 4: approved leave records covering today, not the
+        // staff `status` field (see leaveRecords).
+        onLeave: countStaffOnApprovedLeave(all, await this.leaveRecords(tenantId), today),
         byDepartment: {},
         byCategory: {},
         byCampus: {},

@@ -86,7 +86,7 @@ export interface StudentFilter {
 
 export interface Student360Aggregate {
   student: Student & { id: string };
-  attendance: { present: number; absent: number; late: number; percentage: number; records?: any[] };
+  attendance: { present: number; absent: number; late: number; marked?: number; percentage: number | null; records?: any[] };
   fees: { totalDue: number; totalPaid: number; outstanding: number; records: any[] };
   marks: { exams: any[]; average: number; trend: string; records?: any[] };
   behavior: { logs: any[]; incidents: number };

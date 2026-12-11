@@ -166,3 +166,37 @@ describe('StudentService.promote', () => {
     }));
   });
 });
+
+describe('StudentService.student360 attendance percentage [Item 5]', () => {
+  const repo = {
+    findById: jest.fn().mockResolvedValue({
+      id: 'student-1', tenantId: 'tenant-a', fullName: 'Ada Lovelace',
+      classGrade: '10', section: 'A', metadata: {},
+    }),
+    timeline: jest.fn().mockResolvedValue([]),
+  } as any;
+  const sourcesWith = (attendance: any[]) => ({
+    attendance: { findByStudentId: jest.fn().mockResolvedValue(attendance) },
+    fees: { findByStudent: jest.fn().mockResolvedValue([]) },
+    marks: { findByStudent: jest.fn().mockResolvedValue([]) },
+    behavior: { findByStudent: jest.fn().mockResolvedValue([]) },
+  }) as any;
+
+  test('percentage comes from real records: 16/17 marked = 94%', async () => {
+    const records = [
+      ...Array.from({ length: 16 }, () => ({ status: 'Present' })),
+      { status: 'Absent' },
+    ];
+    const aggregate = await new StudentService(repo, sourcesWith(records)).student360('tenant-a', 'student-1');
+    expect(aggregate?.attendance).toEqual(expect.objectContaining({
+      present: 16, absent: 1, late: 0, marked: 17, percentage: 94,
+    }));
+  });
+
+  test('no attendance records -> percentage null, never invented 100%', async () => {
+    const aggregate = await new StudentService(repo, sourcesWith([])).student360('tenant-a', 'student-1');
+    expect(aggregate?.attendance.percentage).toBeNull();
+    expect(aggregate?.attendance.marked).toBe(0);
+    expect(aggregate?.attendance.records).toEqual([]);
+  });
+});

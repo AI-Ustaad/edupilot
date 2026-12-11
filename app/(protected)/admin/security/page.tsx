@@ -68,7 +68,9 @@ export default function SecurityCenterPage() {
       {
         id: "current-user-session",
         device: deviceName,
-        location: "Unknown location",
+        // No location: the app has no geo-IP lookup (and must not call
+        // an external one for this), so the session line shows the real
+        // IP only instead of a placeholder location slot.
         ip: sessionIp,
         lastActive: "Active now",
         isCurrent: true,
@@ -200,7 +202,7 @@ export default function SecurityCenterPage() {
                       )}
                     </div>
                     <p className="text-xs text-gray-500 mt-0.5">
-                      {session.location} • {session.ip} {session.email && `• ${session.email}`}
+                      IP: {session.ip}{session.email && ` • ${session.email}`}{session.role && ` • Role: ${session.role}`}
                     </p>
                   </div>
                 </div>

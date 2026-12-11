@@ -14,6 +14,9 @@ export interface DashboardRawCollections {
   staff: DashboardRawDoc[];
   fees: DashboardRawDoc[];
   attendance: DashboardRawDoc[];
+  /** Approved-leave source for the On Leave count; optional so older
+   *  test doubles without it still satisfy the interface. */
+  leaves?: DashboardRawDoc[];
 }
 
 export interface IDashboardDataRepository {

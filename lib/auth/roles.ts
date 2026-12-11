@@ -11,7 +11,10 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
     "fees.manage",
     "attendance.view", "attendance.create", "attendance.update", "attendance.delete", "attendance.mark",
     "classes.view", "classes.create", "classes.update", "classes.delete", "classes.manage",
-    "parents.view", "parents.create", "parents.manage", "parents.delete",
+    // parents.update gates the admin parent password reset (item 9): same
+    // admin-only level as parents.create / parents.delete. No non-admin
+    // role holds it, so a reset can never be done by teacher/parent/etc.
+    "parents.view", "parents.create", "parents.update", "parents.manage", "parents.delete",
     "dashboard.view", "analytics.view",
     "settings.view", "settings.update", "settings.manage",
     "billing.view", "billing.create", "billing.update", "billing.manage",

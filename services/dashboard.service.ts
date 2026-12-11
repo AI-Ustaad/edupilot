@@ -6,6 +6,7 @@ import { DashboardDataRepository } from "@/repositories/dashboard-data.repositor
 import type { IDashboardDataRepository } from "@/interfaces/IDashboardDataRepository";
 import type { IDashboardService, DashboardData } from "@/interfaces/IDashboardService";
 import { formatClassLabel } from "@/lib/utils/formatClassLabel";
+import { countStaffOnApprovedLeave, tenantToday } from "@/lib/attendance/approved-leave";
 import { resolveStaffCategory } from "@/lib/mappers/StaffPersistenceMapper";
 import { computeAttendanceTrend, computeClassDistribution, computeFeeSummary, computeTodayAttendancePercent, dedupeFeeRecordsByStudentMonth, filterFeesByMonth, isCountedStaffRecord, resolveFeeRecordAmounts, resolveStaffDepartment } from "@/lib/aggregations/shared-metrics";
 export class DashboardService implements IDashboardService {
@@ -26,7 +27,9 @@ export class DashboardService implements IDashboardService {
   }
 
   async getDashboardData(tenantId: string, clientDate?: string): Promise<DashboardData> {
-    const todayStr = clientDate || new Date().toISOString().slice(0, 10);
+    // "Today" is the tenant-timezone day, never the UTC date (which is
+    // still yesterday in Karachi until 05:00 PKT).
+    const todayStr = clientDate || tenantToday();
     try {
       const collections = await this.dashboardDataRepo.getRawCollections(tenantId);
 
@@ -74,7 +77,6 @@ export class DashboardService implements IDashboardService {
       let activeStaff = 0;
       let terminatedStaff = 0;
       let resignedStaff = 0;
-      let onLeaveStaff = 0;
 
       const byDepartment: Record<string, number> = {};
       const byCategory: Record<string, number> = {};
@@ -85,7 +87,10 @@ export class DashboardService implements IDashboardService {
         if (sStatus === "active") activeStaff++;
         else if (sStatus === "terminated") terminatedStaff++;
         else if (sStatus === "resigned") resignedStaff++;
-        else if (sStatus === "on-leave" || sStatus === "onleave" || sStatus === "leave") onLeaveStaff++;
+        else if (sStatus === "on-leave" || sStatus === "onleave" || sStatus === "leave") {
+          // Not the Active bucket (directory semantics); the On Leave
+          // count itself comes from approved leave records below.
+        }
         else activeStaff++;
 
         // N22: department via the shared resolver — the Departments page
@@ -101,6 +106,13 @@ export class DashboardService implements IDashboardService {
         const campusName = (st.campus || st.professional?.campus || "Main Campus").trim();
         byCampus[campusName] = (byCampus[campusName] || 0) + 1;
       }
+
+      // Item 4 (11 Dec 2026): On Leave derives from approved leave
+      // records covering today (tenant timezone) — the same source
+      // Staff Attendance reads. The old `status === "on-leave"` count
+      // read 0 while Staff Attendance read 1, because approving a
+      // leave never sets that status field.
+      const onLeaveStaff = countStaffOnApprovedLeave(rawStaff, collections.leaves ?? [], todayStr);
 
       // 3. Fees & Revenue Aggregation — see below (N26)
 

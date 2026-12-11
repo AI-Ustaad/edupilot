@@ -60,7 +60,16 @@ export class AcademicYearService {
       }).findCurrent(tenantId);
     }
     const records = await this.repository.findAllByTenant(tenantId);
-    return (records || []).find((r) => r.isCurrent) ?? null;
+    // Dual-current legacy data: latest startDate wins, deterministically
+    // (mirrors AcademicYearRepository.findCurrent).
+    const currents = (records || []).filter((r) => r.isCurrent);
+    currents.sort(
+      (a, b) =>
+        toDateString(b.startDate).localeCompare(toDateString(a.startDate)) ||
+        toDateString(b.endDate).localeCompare(toDateString(a.endDate)) ||
+        a.id.localeCompare(b.id)
+    );
+    return currents[0] ?? null;
   }
 
   /**
@@ -96,14 +105,11 @@ export class AcademicYearService {
   }
 
   async create(data: AcademicYear, tenantId: string, userId: string): Promise<string> {
-    const isCurrent = !!data.isCurrent;
-    if (isCurrent) {
-      await this.repository.setCurrent("", tenantId);
-    }
-    const id = await this.repository.create(data, tenantId);
-    if (isCurrent) {
-      await this.repository.setCurrent(id, tenantId);
-    }
-    return id;
+    // Single-current is enforced atomically inside
+    // AcademicYearRepository.create: a year created with isCurrent=true
+    // unsets isCurrent on all other years for the tenant in the same
+    // batch commit. (The old unset-all -> create -> set-current sequence
+    // left the tenant with NO current year if the create failed.)
+    return this.repository.create(data, tenantId);
   }
 }

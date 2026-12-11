@@ -5,7 +5,11 @@ import type {
   IDashboardDataRepository,
 } from "@/interfaces/IDashboardDataRepository";
 
-const COLLECTIONS = ["students", "staff", "fees", "attendance"] as const;
+// "leave_requests" feeds the Dashboard On Leave count (item 4, 11 Dec
+// 2026): it must derive from approved leave records covering today —
+// the same source Staff Attendance reads — not the staff `status`
+// field, which approving a leave never sets.
+const COLLECTIONS = ["students", "staff", "fees", "attendance", "leave_requests"] as const;
 
 export class DashboardDataRepository implements IDashboardDataRepository {
   private async listCollection(
@@ -24,9 +28,9 @@ export class DashboardDataRepository implements IDashboardDataRepository {
   }
 
   async getRawCollections(tenantId: string): Promise<DashboardRawCollections> {
-    const [students, staff, fees, attendance] = await Promise.all(
+    const [students, staff, fees, attendance, leaves] = await Promise.all(
       COLLECTIONS.map((collection) => this.listCollection(collection, tenantId))
     );
-    return { students, staff, fees, attendance };
+    return { students, staff, fees, attendance, leaves };
   }
 }

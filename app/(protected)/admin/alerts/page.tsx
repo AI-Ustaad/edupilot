@@ -10,16 +10,19 @@ import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/components/ToastProvider";
 import { TableSkeleton } from "@/components/Skeletons";
 
-// Parent email alerts (feature #2): delivery log + admin test action.
-// Absence, fee-due and results alerts are sent by email to the parent's
-// address (portal parent doc first, then the student record's guardian
-// email). Every attempt lands in the log below — sent, failed or no-email
-// — so a failed send is never silent. The test action sends ONLY to the
-// address typed here, never to real parents.
+// Parent email alerts (feature #2): per-type email toggles, delivery log
+// + admin test action. Absence, fee-due, results and payment-receipt
+// alerts are sent by email to the parent's address (portal parent doc
+// first, then the student record's guardian email) unless that type's
+// toggle below is off. Every attempt lands in the log below — sent,
+// failed, no-email or disabled — so a suppressed/failed send is never
+// silent. The test action sends ONLY to the address typed here, never to
+// real parents, and is not affected by the toggles.
 const TYPE_LABELS: Record<string, string> = {
   absence: "Absence",
   "fee-due": "Fee Due",
   results: "Results",
+  "payment-receipt": "Payment Received",
   test: "Test",
 };
 
@@ -27,7 +30,17 @@ const STATUS_STYLES: Record<string, string> = {
   sent: "bg-green-100 text-green-800",
   failed: "bg-red-100 text-red-800",
   "no-email": "bg-amber-100 text-amber-800",
+  disabled: "bg-gray-200 text-gray-700",
 };
+
+// The toggleable types are exactly the parent alert types the codebase
+// defines (the admin test alert is excluded on purpose).
+const TOGGLE_TYPES: { type: string; label: string; description: string }[] = [
+  { type: "absence", label: "Absence", description: "Email the parent when a student is marked absent." },
+  { type: "fee-due", label: "Fee Due", description: "Fee-due and instalment-due reminder emails." },
+  { type: "results", label: "Results Published", description: "Email the parent when exam results are published." },
+  { type: "payment-receipt", label: "Payment Received", description: "Email receipt after an online fee payment." },
+];
 
 export default function EmailAlertsPage() {
   const { user } = useAuth();
@@ -42,6 +55,24 @@ export default function EmailAlertsPage() {
     queryFn: async () => safeObject(await apiClient.get("/admin/alerts")),
   });
   const deliveries: any[] = safeArray((data as any)?.deliveries);
+  const toggles: Record<string, boolean> = safeObject((data as any)?.emailAlertToggles);
+
+  const toggleMutation = useMutation({
+    mutationFn: async ({ type, enabled }: { type: string; enabled: boolean }) =>
+      apiClient.put("/admin/alerts", { toggles: { [type]: enabled } }),
+    onSuccess: async (_res, { type, enabled }) => {
+      showToast(
+        `${TYPE_LABELS[type] || type} email alerts ${enabled ? "enabled" : "disabled"}.`,
+        "success"
+      );
+      await queryClient.invalidateQueries({ queryKey: ["alert-deliveries", tenantId] });
+    },
+    onError: (err: any) => {
+      const message =
+        err?.response?.data?.message || err?.response?.data?.error || "Failed to update the email alert setting.";
+      showToast(message, "error");
+    },
+  });
 
   const testMutation = useMutation({
     mutationFn: async (to: string) => apiClient.post("/admin/alerts/test", { to }),
@@ -66,9 +97,52 @@ export default function EmailAlertsPage() {
             <Mail size={24} /> Email Alerts
           </h1>
           <p className="text-sm text-gray-600 mt-1">
-            Absence, fee-due and results alerts sent to parents by email. Every attempt is logged below —
-            sent, failed, or no email on file. WhatsApp and SMS are not part of this feature.
+            Absence, fee-due, results and payment-received alerts sent to parents by email. Every attempt
+            is logged below — sent, failed, no email on file, or disabled. WhatsApp and SMS are not part
+            of this feature.
           </p>
+        </div>
+
+        <div className="bg-white rounded-lg shadow p-4 space-y-3">
+          <h2 className="font-semibold">Email alert types</h2>
+          <p className="text-sm text-gray-600">
+            Choose which alert types send email to parents. Turning a type off stops its emails only —
+            parents still see the alert in the portal, and the attempt is logged as “disabled” below.
+            The test alert below always works.
+          </p>
+          {isLoading ? (
+            <TableSkeleton />
+          ) : isError ? (
+            <p className="text-sm text-red-700">Failed to load the email alert settings.</p>
+          ) : (
+            <ul className="divide-y">
+              {TOGGLE_TYPES.map(({ type, label, description }) => {
+                const enabled = toggles[type] !== false;
+                return (
+                  <li key={type} className="py-3 flex items-center justify-between gap-4">
+                    <div>
+                      <p className="text-sm font-medium">{label}</p>
+                      <p className="text-sm text-gray-600">{description}</p>
+                    </div>
+                    <label className="flex items-center gap-2 text-sm shrink-0">
+                      <span className={enabled ? "text-green-700 font-semibold" : "text-gray-500"}>
+                        {enabled ? "On" : "Off"}
+                      </span>
+                      <input
+                        type="checkbox"
+                        role="switch"
+                        aria-label={`${label} email alerts`}
+                        checked={enabled}
+                        disabled={toggleMutation.isPending}
+                        onChange={(e) => toggleMutation.mutate({ type, enabled: e.target.checked })}
+                        className="h-5 w-5 accent-blue-600 disabled:opacity-50"
+                      />
+                    </label>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
         </div>
 
         <div className="bg-white rounded-lg shadow p-4 space-y-3">
@@ -140,7 +214,9 @@ export default function EmailAlertsPage() {
                         </span>
                       </td>
                       <td className="py-2 text-xs text-gray-600 break-all">
-                        {d.status === "failed" ? d.error || "Send failed" : d.providerMessageId || "—"}
+                        {d.status === "failed" || d.status === "disabled"
+                          ? d.error || (d.status === "disabled" ? "Email disabled for this type" : "Send failed")
+                          : d.providerMessageId || "—"}
                       </td>
                     </tr>
                   ))}

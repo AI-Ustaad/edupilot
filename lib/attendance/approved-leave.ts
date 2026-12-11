@@ -9,6 +9,25 @@
  * never Present.
  */
 
+/** The tenant timezone every "today" / leave-date read uses. */
+export const TENANT_TIME_ZONE = "Asia/Karachi";
+
+/**
+ * Today as "YYYY-MM-DD" in the tenant timezone. The old
+ * `new Date().toISOString().slice(0, 10)` is the UTC date, which is
+ * still yesterday in Karachi between 00:00 and 05:00 PKT — an approved
+ * leave covering the PKT day was missed (or yesterday's still counted)
+ * in that window.
+ */
+export function tenantToday(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: TENANT_TIME_ZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(now);
+}
+
 export type AttendanceStatus = "present" | "absent" | "late" | "leave" | "not_marked";
 
 export interface LeaveLike {
@@ -54,7 +73,7 @@ export function normalizeDay(value?: string | null): string | null {
     if (Number.isNaN(parsed.getTime())) return null;
     try {
       const parts = new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Asia/Karachi",
+        timeZone: TENANT_TIME_ZONE,
         year: "numeric",
         month: "2-digit",
         day: "2-digit",
@@ -122,4 +141,51 @@ export function applyMarkAllPresent(
     }
   }
   return { entries: updated, onLeaveCount };
+}
+
+/**
+ * How many of `staff` are on an approved leave covering `date`
+ * (default: today in the tenant timezone) — the ONE on-leave count
+ * every surface shows.
+ *
+ * 11 Dec 2026 live check (item 4): Staff Attendance showed On Leave 1
+ * (approved leave covering 2026-12-11) while the Dashboard Staff
+ * Overview and the directory heading showed 0, because those counted
+ * the staff record's `status === "on-leave"` field — which approving a
+ * leave never sets — instead of the approved leave records Staff
+ * Attendance reads. A person with two overlapping approved leaves
+ * counts once; a leave for someone not in `staff` (deleted / other
+ * tenant / filtered out) counts never, and neither does a leave for
+ * a non-active record (terminated / resigned / suspended / status
+ * "on-leave"): Staff Attendance lists status-active staff only, so
+ * counting anyone else would re-open the disagreement. Leave rows
+ * key the person by
+ * staff doc id, but legacy rows may carry the employeeId, so both
+ * (plus the nested professional/identity copies) match.
+ */
+export function countStaffOnApprovedLeave(
+  staff: StaffLike[] | null | undefined,
+  leaves: LeaveLike[] | null | undefined,
+  date: string = tenantToday()
+): number {
+  const onLeaveIds = getStaffOnApprovedLeave(leaves, date);
+  if (onLeaveIds.size === 0) return 0;
+  let count = 0;
+  for (const person of staff ?? []) {
+    const status = String(person.status || "active").trim().toLowerCase();
+    if (status !== "active") continue;
+    const professional = (person.professional || {}) as Record<string, unknown>;
+    const identity = (person.identity || {}) as Record<string, unknown>;
+    const candidates = [
+      person.id,
+      person.staffId,
+      person.employeeId,
+      professional.employeeId,
+      identity.employeeId,
+    ];
+    if (candidates.some((c) => c !== undefined && c !== null && onLeaveIds.has(String(c)))) {
+      count++;
+    }
+  }
+  return count;
 }

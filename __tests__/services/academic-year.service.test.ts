@@ -138,3 +138,36 @@ describe("AcademicYearService.getCurrentAcademicYear", () => {
     expect(b.source).toBe("record");
   });
 });
+
+describe("AcademicYearService dual-current + create (Item 1)", () => {
+  it("fallback findCurrent picks the latest startDate when two years are current", async () => {
+    const repo: any = {
+      findAllByTenant: jest.fn().mockResolvedValue([
+        { id: "ay_1", name: "2025-2026", startDate: "2025-04-01", endDate: "2026-03-31", isCurrent: true, tenantId: TENANT_A },
+        { id: "ay_2", name: "2026-2027", startDate: "2026-04-01", endDate: "2027-03-31", isCurrent: true, tenantId: TENANT_A },
+        { id: "ay_3", name: "2027-2028", startDate: "2027-04-01", endDate: "2028-03-31", isCurrent: false, tenantId: TENANT_A },
+      ]),
+    };
+    const service = new AcademicYearService(repo);
+
+    const current = await service.findCurrent(TENANT_A);
+
+    expect(current?.id).toBe("ay_2");
+    expect(current?.name).toBe("2026-2027");
+  });
+
+  it("create with isCurrent=true delegates once to the repository (atomic single-current there)", async () => {
+    const repo = makeRepo({ create: jest.fn().mockResolvedValue("ay_new") });
+    const service = new AcademicYearService(repo);
+    const data = { name: "2026-2027", startDate: "2026-04-01", endDate: "2027-03-31", isCurrent: true, tenantId: TENANT_A };
+
+    const id = await service.create(data as any, TENANT_A, "user-1");
+
+    expect(id).toBe("ay_new");
+    expect(repo.create).toHaveBeenCalledTimes(1);
+    expect(repo.create).toHaveBeenCalledWith(data, TENANT_A);
+    // No unset-all/set-current dance around the create: that sequence
+    // left the tenant with no current year if the create failed.
+    expect(repo.setCurrent).not.toHaveBeenCalled();
+  });
+});

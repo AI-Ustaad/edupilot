@@ -738,3 +738,53 @@ export function isCountedStaffRecord(staff: any): boolean {
   return !staff.deleted && !staff.deletedAt;
 }
 
+/**
+ * Item 6 (11 Dec 2026 live check) — staff-count ambiguity. The
+ * directory listed 10 names while billing (9/10 seats) and payroll
+ * (9 staff) counted 9: the extra row is the admin account's staff
+ * record, which neither billing nor payroll counts. Nothing on the
+ * directory said so, so the heading, the list, billing and payroll
+ * looked contradictory.
+ *
+ * The counting rule itself does NOT change (billing keeps counting
+ * exactly who it counted): a record counts for a staff seat iff it
+ * is a counted roster record and not terminated — the
+ * `countNonTerminated` billing rule, which is also payroll's
+ * exclusion. What changes is presentation: an admin/super-admin
+ * account record that does not count for a seat is labelled
+ * "Admin — not counted in staff seats" in the directory and the
+ * heading arithmetic shows it separately, instead of silently
+ * inflating the visible names over the counted staff.
+ */
+const ADMIN_ACCOUNT_ROLES = new Set([
+  "admin",
+  "schooladmin",
+  "superadmin",
+  "super_admin",
+  "super-admin",
+]);
+
+export function isAdminAccountStaffRecord(staff: any): boolean {
+  if (!staff) return false;
+  const candidates = [
+    staff.role,
+    staff.designation,
+    staff.professional?.role,
+    staff.professional?.designation,
+  ];
+  return candidates.some(
+    (c) => typeof c === "string" && ADMIN_ACCOUNT_ROLES.has(c.trim().toLowerCase())
+  );
+}
+
+/** Billing/payroll seat rule: counted roster record, not terminated. */
+export function isCountedForStaffSeat(staff: any): boolean {
+  if (!isCountedStaffRecord(staff)) return false;
+  return String(staff.status || "active").trim().toLowerCase() !== "terminated";
+}
+
+/** Admin account row the directory must label as not counted. */
+export function isAdminNotCountedInStaffSeats(staff: any): boolean {
+  return isAdminAccountStaffRecord(staff) && !isCountedForStaffSeat(staff);
+}
+

@@ -26,8 +26,8 @@ describe("B26 — Leave Requests page heading", () => {
     // The heading rename is only correct because the list is unfiltered and
     // each row shows its status; if the list is ever filtered to pending
     // only, this test must be revisited along with the heading.
-    expect(pageSource).toContain('leave.status === "approved"');
-    expect(pageSource).toContain('leave.status === "rejected"');
-    expect(pageSource).toContain('leave.status === "pending"');
+    expect(pageSource).toContain('leaveStatus === "approved"');
+    expect(pageSource).toContain('leaveStatus === "rejected"');
+    expect(pageSource).toContain('leaveStatus === "pending"');
   });
 });

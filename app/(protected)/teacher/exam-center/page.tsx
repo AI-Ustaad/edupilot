@@ -8,7 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import apiClient from "@/lib/api/client";
 import { safeArray } from "@/lib/api/safeResponse";
 import { useCurrentAcademicYear } from "@/hooks/useCurrentAcademicYear";
-import { formatClassLabel, normalizeSectionName, normalizeTerm } from "@/lib/utils/formatClassLabel";
+import { groupExamTerms } from "@/lib/marks/exam-terms";
 
 export default function ExamCenterPage() {
   // T2: the badge shows the tenant's current academic year — never a literal.
@@ -29,43 +29,28 @@ export default function ExamCenterPage() {
   // hardcoded three rows, including an invented "1 Student Recorded"
   // claim. A term with no recorded marks has no row; with no marks at all
   // the section below shows an empty state instead of invented rows.
-  const { data: allMarks = [] } = useQuery({
+  const {
+    data: allMarks = [],
+    isLoading: loadingMarks,
+    isError: marksError,
+  } = useQuery({
     queryKey: ["marks", "exam-center"],
     queryFn: async () => {
       const res = await apiClient.get("/marks");
-      const data = res.data;
-      return safeArray(data?.data || data);
+      return safeArray(res);
     },
     staleTime: 0,
   });
-  const activeExamTerms = useMemo(() => {
-    const groups = new Map<string, {
-      term: string; classGrade: string; section: string;
-      subjects: Set<string>; students: Set<string>;
-    }>();
-    for (const m of allMarks as any[]) {
-      const term = normalizeTerm(m.term || m.examType);
-      const classGrade = formatClassLabel(m.classGrade || m.className || "");
-      const section = normalizeSectionName(m.section || m.sectionName || "");
-      if (!term || !classGrade || !section) continue;
-      const key = `${term}||${classGrade}||${section}`;
-      let group = groups.get(key);
-      if (!group) {
-        group = { term, classGrade, section, subjects: new Set(), students: new Set() };
-        groups.set(key, group);
-      }
-      if (m.subject) group.subjects.add(String(m.subject));
-      const studentKey = m.studentId || m.rollNumber || m.studentName;
-      if (studentKey) group.students.add(String(studentKey));
-    }
-    return [...groups.values()].map((g) => ({
-      term: g.term,
-      classGrade: g.classGrade,
-      section: g.section,
-      status: "Marks Entered",
-      count: `${g.subjects.size} Subject${g.subjects.size === 1 ? "" : "s"} • ${g.students.size} Student${g.students.size === 1 ? "" : "s"} Recorded`,
-    }));
-  }, [allMarks]);
+  // groupExamTerms never drops a stored mark for a missing legacy
+  // class/section — see lib/marks/exam-terms.ts.
+  const activeExamTerms = useMemo(
+    () =>
+      groupExamTerms(allMarks as any[]).map((g) => ({
+        ...g,
+        status: "Marks Entered",
+      })),
+    [allMarks]
+  );
 
   return (
     <div className="p-6 max-w-5xl mx-auto space-y-6">
@@ -148,7 +133,11 @@ export default function ExamCenterPage() {
             Academic Year {loadingAcademicYear ? "…" : currentAcademicYear?.name ?? "…"}
           </span>
         </div>
-        {activeExamTerms.length === 0 ? (
+        {loadingMarks ? (
+          <p className="text-sm text-gray-400 font-medium py-2">Loading recorded marks…</p>
+        ) : marksError ? (
+          <p className="text-sm text-red-500 font-medium py-2">Could not load recorded marks. Please refresh the page to try again.</p>
+        ) : activeExamTerms.length === 0 ? (
           <p className="text-sm text-gray-400 font-medium py-2">No examination terms with recorded marks yet. Enter marks from Marks Entry and they will appear here.</p>
         ) : (
         <div className="divide-y divide-gray-100">
@@ -156,7 +145,12 @@ export default function ExamCenterPage() {
             <div key={idx} className="py-4 flex flex-wrap items-center justify-between gap-4">
               <div>
                 <h3 className="font-bold text-gray-900 flex items-center gap-2">
-                  {exam.term} <span className="text-xs font-normal text-gray-500">({exam.classGrade} - Section {exam.section})</span>
+                  {exam.term}
+                  {(exam.classGrade || exam.section) && (
+                    <span className="text-xs font-normal text-gray-500">
+                      ({[exam.classGrade, exam.section ? `Section ${exam.section}` : ""].filter(Boolean).join(" - ")})
+                    </span>
+                  )}
                 </h3>
                 <p className="text-xs text-gray-400 mt-0.5">{exam.count}</p>
               </div>
@@ -169,7 +163,11 @@ export default function ExamCenterPage() {
                   {exam.status}
                 </span>
                 <Link
-                  href={`/exams?class=${encodeURIComponent(exam.classGrade)}&section=${encodeURIComponent(exam.section)}&term=${encodeURIComponent(exam.term)}`}
+                  href={
+                    exam.classGrade && exam.section
+                      ? `/exams?class=${encodeURIComponent(exam.classGrade)}&section=${encodeURIComponent(exam.section)}&term=${encodeURIComponent(exam.term)}`
+                      : `/exams?term=${encodeURIComponent(exam.term)}`
+                  }
                   className="inline-flex items-center gap-1 text-xs font-bold text-blue-600 hover:text-blue-700 transition"
                 >
                   View Ledger <ArrowRight size={14} />

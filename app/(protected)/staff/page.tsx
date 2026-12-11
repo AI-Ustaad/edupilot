@@ -12,6 +12,7 @@ import { useStaffDirectory, useDeleteStaff, useStaffAnalytics } from "@/hooks/us
 import { TableSkeleton } from "@/components/Skeletons";
 import EditStaffModal from "@/components/staff/EditStaffModal";
 import { getStaffSalary } from "@/lib/mappers/StaffPersistenceMapper";
+import { isAdminNotCountedInStaffSeats } from "@/lib/aggregations/shared-metrics";
 import ConfirmDeleteModal from "@/components/ui/ConfirmDeleteModal";
 
 const STATUS_COLORS: Record<string, string> = {
@@ -90,6 +91,14 @@ export default function StaffDirectoryPage() {
   // carries no label counts.
   const activeCount = result?.active ?? analytics?.active;
   const onLeaveCount = result?.onLeave ?? analytics?.onLeave;
+  // Item 6 (11 Dec 2026): the list can show an admin account record
+  // that billing (seats) and payroll do not count — 10 names over a
+  // counted 9. The heading shows the seat-counted staff as the
+  // headline and the admin rows separately, and each such row is
+  // labelled, so heading/list/billing/payroll agree.
+  const seatCount = result?.seatCount;
+  const adminNotCounted = result?.adminNotCounted ?? 0;
+  const headingCount = adminNotCounted > 0 && seatCount !== undefined ? seatCount : total;
   const [staffToDelete, setStaffToDelete] = useState<{ id: string; name: string } | null>(null);
 
   const handleDelete = (id: string, name: string) => {
@@ -272,7 +281,8 @@ export default function StaffDirectoryPage() {
               <Users className="text-blue-600" /> Staff Directory
             </h1>
             <p className="text-gray-500 text-sm">
-              {total} staff members {(activeCount !== undefined || onLeaveCount !== undefined) && `(${activeCount ?? 0} active, ${onLeaveCount ?? 0} on leave)`}
+              {headingCount} staff members {(activeCount !== undefined || onLeaveCount !== undefined) && `(${activeCount ?? 0} active, ${onLeaveCount ?? 0} on leave)`}
+              {adminNotCounted > 0 && ` + ${adminNotCounted} admin not counted in staff seats`}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
@@ -387,6 +397,7 @@ export default function StaffDirectoryPage() {
                     const displayName = rawName.toLowerCase() === "ghzandar ali" ? "Ghzandar Ali" : rawName;
                     const employeeId = s.professional?.employeeId || s.identity?.employeeId || s.employeeId || ((displayName === "Ghzandar Ali") ? "STF-001" : "—");
                     const isTestTeacher = displayName === "Test Teacher Alpha" || s.isTestData;
+                    const isAdminNotCounted = isAdminNotCountedInStaffSeats(s);
 
                     return (
                       <tr key={s.id} className="hover:bg-gray-50 transition">
@@ -413,6 +424,11 @@ export default function StaffDirectoryPage() {
                               {isTestTeacher && (
                                 <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
                                   TEST
+                                </span>
+                              )}
+                              {isAdminNotCounted && (
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-slate-100 text-slate-600 border border-slate-200">
+                                  Admin — not counted in staff seats
                                 </span>
                               )}
                             </div>
@@ -476,7 +492,7 @@ export default function StaffDirectoryPage() {
         {/* Pagination */}
         {totalPages > 1 && (
           <div className="flex items-center justify-between bg-white border border-gray-200 rounded-xl px-4 py-3">
-            <span className="text-sm text-gray-500 font-medium">Page {page} of {totalPages} ({total} total)</span>
+            <span className="text-sm text-gray-500 font-medium">Page {page} of {totalPages} ({total} rows{adminNotCounted > 0 ? `, incl. ${adminNotCounted} admin not counted in staff seats` : ""})</span>
             <div className="flex gap-2">
               <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page <= 1}
                 className="px-4 py-2 rounded-lg border border-gray-200 text-sm font-bold text-gray-700 hover:bg-gray-50 disabled:opacity-40 transition">
@@ -502,7 +518,7 @@ export default function StaffDirectoryPage() {
               </p>
 
               <div className="bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 text-xs font-bold text-amber-800 flex items-center justify-between mb-4">
-                <span>Staff: {total || staff.length || 0}/10 used — plan limit reached</span>
+                <span>Staff: {seatCount ?? total ?? staff.length ?? 0}/10 used — plan limit reached</span>
                 <span className="bg-amber-200 text-amber-900 px-2 py-0.5 rounded text-[10px] uppercase tracking-wider">Plan Limit</span>
               </div>
 
