@@ -83,6 +83,13 @@ export default function StaffDirectoryPage() {
   const staff = result?.data || [];
   const totalPages = result?.totalPages || 1;
   const total = result?.total || 0;
+  // 11 Dec 2026 (staff-label defect): the "(N active, M on leave)"
+  // sub-heading derives from the SAME list response as the rows. The
+  // separate analytics query lagged the list after a delete ("(10 active)"
+  // over 9 rows); it is only a fallback for an older API response that
+  // carries no label counts.
+  const activeCount = result?.active ?? analytics?.active;
+  const onLeaveCount = result?.onLeave ?? analytics?.onLeave;
   const [staffToDelete, setStaffToDelete] = useState<{ id: string; name: string } | null>(null);
 
   const handleDelete = (id: string, name: string) => {
@@ -265,7 +272,7 @@ export default function StaffDirectoryPage() {
               <Users className="text-blue-600" /> Staff Directory
             </h1>
             <p className="text-gray-500 text-sm">
-              {total} staff members {analytics && `(${analytics.active} active, ${analytics.onLeave} on leave)`}
+              {total} staff members {(activeCount !== undefined || onLeaveCount !== undefined) && `(${activeCount ?? 0} active, ${onLeaveCount ?? 0} on leave)`}
             </p>
           </div>
           <div className="flex flex-wrap gap-2">

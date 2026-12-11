@@ -83,9 +83,29 @@ export class LeaveService {
     tenantId: string,
     userId?: string
   ): Promise<import("@/types/adjustment").AdjustmentRunSummary | null> {
+    // 10 Dec 2026 re-audit #38: rejecting/cancelling a leave must revert
+    // its auto-assigned substitute periods, exactly as deleting the leave
+    // already does (deleteLeave → cancelAssignmentsForLeave). The old code
+    // only ran the engine on approval, so an approved→rejected leave left
+    // its substitute periods scheduled and its debt standing — phantom
+    // coverage on the timetable. Pending→rejected creates nothing (the
+    // engine only runs on approval), so only a previously-APPROVED leave
+    // needs the revert. Read the previous status before the write; a read
+    // failure never blocks the status change itself.
+    let wasApproved = false;
+    try {
+      const previous = await this.leaveRepo.findById(id, tenantId);
+      wasApproved = String((previous as any)?.status || "").toLowerCase() === "approved";
+    } catch (err: any) {
+      logger.warn("[LeaveService] Could not read previous leave status for revert check", {
+        metadata: { leaveId: id, error: err?.message || String(err) },
+      });
+    }
+
     await this.leaveRepo.updateStatus(id, data, tenantId);
     let adjustments: import("@/types/adjustment").AdjustmentRunSummary | null = null;
-    if (String(data.status || "").toLowerCase() === "approved") {
+    const newStatus = String(data.status || "").toLowerCase();
+    if (newStatus === "approved") {
       try {
         adjustments = await this.adjustments.autoAssignForLeave(id, tenantId, userId);
       } catch (err: any) {
@@ -100,6 +120,18 @@ export class LeaveService {
           debtRepaid: 0,
           error: err?.message || "Auto-assignment failed",
         };
+      }
+    } else if (wasApproved) {
+      // Approved → rejected/cancelled/pending: revert the assignments the
+      // approval created (periods back to uncovered, debt reversed). A
+      // revert failure must never block the status change — it is logged
+      // and the admin can re-run the cancel from the Adjustments page.
+      try {
+        await this.adjustments.cancelAssignmentsForLeave(id, tenantId, userId);
+      } catch (err: any) {
+        logger.error("[LeaveService] Assignment revert failed for leave " + id, {
+          metadata: { error: err?.message || String(err) },
+        });
       }
     }
     await this.audit.log({

@@ -1,5 +1,5 @@
 import { StudentService } from '@/services/StudentService';
-import { dedupeMarksBySubjectAndTerm, dedupeMarksBySubject } from '@/lib/aggregations/shared-metrics';
+import { dedupeMarksBySubjectAndTerm, dedupeMarksBySubject, select360TermMarks } from '@/lib/aggregations/shared-metrics';
 
 // N25 rework — Student 360 "Recent Marks" STILL showed English 88 and
 // Mathematics 92 each twice after PR #38 merged (live 28 Nov 23:54 PKT).
@@ -8,8 +8,15 @@ import { dedupeMarksBySubjectAndTerm, dedupeMarksBySubject } from '@/lib/aggrega
 // reconciliation seed) and "Final Exams" (the Exams/Marks ledger, whose term
 // dropdown defaults to "Final Exams"). Per-term dedupe keeps both rows, and
 // the strip shows NO term at all, so the user reads them as duplicates.
-// The 360 strip therefore dedupes by canonical subject only (latest mark
+// The 360 strip therefore deduped by canonical subject only (latest mark
 // wins). Per-exam detail stays on the Marks/Exams pages, which filter by term.
+//
+// 10 Dec 2026 re-audit #11 — that "latest wins" rule was itself the next
+// failure: an older-term English 85 with a newer updatedAt beat the Final
+// Exams 88 the ledger shows. The strip is now TERM-SCOPED to the ledger's
+// default term (Final Exams when present, else the most recently updated
+// term) — see select360TermMarks. dedupeMarksBySubject keeps its old
+// behaviour for its other callers; only the 360 strip changed.
 
 function buildService(marksFixture: any[]) {
   const studentRepository = {
@@ -67,7 +74,24 @@ describe('N25 rework — student360 Recent Marks, live Ahmed Shah scenario', () 
     expect(aggregate?.marks.average).toBe(90);
   });
 
-  test('when the same subject differs across terms, the most recently updated row wins', async () => {
+  test('10 Dec 2026 re-audit #11 — an older-term English 85 with a NEWER updatedAt must NOT beat the Final Exams 88 the ledger shows', async () => {
+    const service = buildService([
+      { id: 'ahmed-shah-1_1stTerm_English', subject: 'English', term: '1st Term', marksObtained: 85, totalMarks: 100, percentage: 85, updatedAt: '2026-12-10T15:30:00.000Z' },
+      { id: 'ahmed-shah-1_FinalExams_English', subject: 'English', term: 'Final Exams', marksObtained: 88, totalMarks: 100, percentage: 88, updatedAt: '2026-12-09T10:00:00.000Z' },
+      { id: 'ahmed-shah-1_FinalExams_Mathematics', subject: 'Mathematics', term: 'Final Exams', marksObtained: 92, totalMarks: 100, percentage: 92, updatedAt: '2026-12-09T10:00:00.000Z' },
+    ]);
+
+    const aggregate = await service.student360('tenant-a', 'ahmed-shah-1');
+
+    expect(aggregate?.marks.exams).toHaveLength(2);
+    expect(aggregate?.marks.exams.map((m: any) => `${m.subject} ${m.marksObtained}`).sort()).toEqual([
+      'English 88',
+      'Mathematics 92',
+    ]);
+    expect(aggregate?.marks.average).toBe(90);
+  });
+
+  test('when the same subject differs across terms, the Final Exams row wins even when the other term was updated more recently', async () => {
     const service = buildService([
       { id: 'old-doc', subject: 'English', term: '1st Term', marksObtained: 80, totalMarks: 100, percentage: 80, updatedAt: '2026-11-20T09:00:00.000Z' },
       { id: 'new-doc', subject: 'English', term: 'Final Exams', marksObtained: 88, totalMarks: 100, percentage: 88, updatedAt: '2026-11-26T10:00:00.000Z' },
@@ -77,6 +101,18 @@ describe('N25 rework — student360 Recent Marks, live Ahmed Shah scenario', () 
 
     expect(aggregate?.marks.exams).toHaveLength(1);
     expect(aggregate?.marks.exams[0]).toEqual(expect.objectContaining({ id: 'new-doc', marksObtained: 88 }));
+  });
+
+  test('with no Final Exams marks, the strip falls back to the most recently updated term', async () => {
+    const service = buildService([
+      { id: 'term1-eng', subject: 'English', term: '1st Term', marksObtained: 80, totalMarks: 100, percentage: 80, updatedAt: '2026-11-20T09:00:00.000Z' },
+      { id: 'term2-eng', subject: 'English', term: '2nd Term', marksObtained: 86, totalMarks: 100, percentage: 86, updatedAt: '2026-12-01T09:00:00.000Z' },
+    ]);
+
+    const aggregate = await service.student360('tenant-a', 'ahmed-shah-1');
+
+    expect(aggregate?.marks.exams).toHaveLength(1);
+    expect(aggregate?.marks.exams[0]).toEqual(expect.objectContaining({ id: 'term2-eng', marksObtained: 86 }));
   });
 
   test('rows without a subject are never collapsed into each other', async () => {
@@ -196,5 +232,39 @@ describe('N25 — dedupeMarksBySubjectAndTerm (per-exam helper, unchanged)', () 
       { id: 'a', subject: 'English', term: '1st Term', marksObtained: 88, totalMarks: 100 },
     ]);
     expect(rows).toHaveLength(1);
+  });
+});
+
+describe('10 Dec 2026 re-audit #11 — select360TermMarks (pure)', () => {
+  test('returns [] for empty or non-array input', () => {
+    expect(select360TermMarks([])).toEqual([]);
+    expect(select360TermMarks(undefined as any)).toEqual([]);
+  });
+
+  test('prefers Final Exams rows even when another term was updated later', () => {
+    const rows = select360TermMarks([
+      { id: 'a', subject: 'English', term: '1st Term', marksObtained: 85, totalMarks: 100, updatedAt: '2026-12-10T15:30:00.000Z' },
+      { id: 'b', subject: 'English', term: 'Final Exams', marksObtained: 88, totalMarks: 100, updatedAt: '2026-12-09T10:00:00.000Z' },
+    ]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].id).toBe('b');
+  });
+
+  test('term-less legacy rows count as Final Exams, as the ledger treats them', () => {
+    const rows = select360TermMarks([
+      { id: 'a', subject: 'English', marksObtained: 88, totalMarks: 100 },
+      { id: 'b', subject: 'English', term: '1st Term', marksObtained: 85, totalMarks: 100 },
+    ]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].id).toBe('a');
+  });
+
+  test('falls back to the most recently updated term when no Final Exams marks exist', () => {
+    const rows = select360TermMarks([
+      { id: 'a', subject: 'English', term: '1st Term', marksObtained: 80, totalMarks: 100, updatedAt: '2026-11-20T09:00:00.000Z' },
+      { id: 'b', subject: 'English', term: '2nd Term', marksObtained: 86, totalMarks: 100, updatedAt: '2026-12-01T09:00:00.000Z' },
+    ]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].id).toBe('b');
   });
 });

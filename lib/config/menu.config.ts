@@ -20,6 +20,7 @@ import {
   Sparkles,
   Bus,
   CalendarDays,
+  CalendarClock,
   Bot,
   Film,
   Send,
@@ -82,6 +83,17 @@ export const ALL_MENU_GROUPS: MenuGroupDef[] = [
         icon: TrendingUp,
         path: "/admin/analytics",
         requiredPermission: "analytics.view",
+      },
+      {
+        // Top 10 #10 (PR #103): the report builder + scheduled reports +
+        // early-warning page existed at /admin/reports with its APIs, but
+        // had no sidebar entry — both 10 Dec 2026 audits found no report
+        // builder in any menu. Wire it next to Analytics.
+        id: "report-builder",
+        name: "Report Builder",
+        icon: FileText,
+        path: "/admin/reports",
+        requiredPermission: "reports.view",
       },
       {
         id: "config-dashboard",
@@ -258,6 +270,16 @@ export const ALL_MENU_GROUPS: MenuGroupDef[] = [
         icon: CreditCard,
         path: "/settings/billing",
         requiredPermission: "billing.view",
+      },
+      {
+        // 10 Dec 2026 re-audit #13: the instalments + reminders UI lives on
+        // /admin/payments (PR #104) but had no sidebar entry, so the fee
+        // flow showed no instalment or reminder UI anywhere reachable.
+        id: "online-payments",
+        name: "Online Payments",
+        icon: CalendarClock,
+        path: "/admin/payments",
+        requiredPermission: "payments.view",
       },
     ],
   },

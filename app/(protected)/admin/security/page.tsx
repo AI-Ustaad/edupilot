@@ -25,14 +25,35 @@ export default function SecurityCenterPage() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/v1/auth/session")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!cancelled && data?.ip) setSessionIp(data.ip);
-      })
-      .catch(() => {
+    // 10 Dec 2026 re-audit #47: the session-IP fetch was a bare fetch()
+    // with no retry and default cache behaviour, so a transient failure
+    // (cold start, a cached error response) left the Active Session card
+    // on "Unknown" for the whole visit. Fetch uncached with credentials,
+    // retry once, and only accept a real address — the server's "unknown"
+    // sentinel is not an IP and must never render as one. Deliberately NOT
+    // apiClient: its 401 interceptor would bounce this page to /login.
+    const loadIp = async (attempt: number): Promise<void> => {
+      try {
+        const res = await fetch("/api/v1/auth/session", {
+          credentials: "include",
+          cache: "no-store",
+        });
+        const data = res.ok ? await res.json().catch(() => null) : null;
+        const ip = typeof data?.ip === "string" ? data.ip.trim() : "";
+        if (!cancelled && ip && ip.toLowerCase() !== "unknown") {
+          setSessionIp(ip);
+          return;
+        }
+        throw new Error("session IP unavailable");
+      } catch {
+        if (!cancelled && attempt === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          if (!cancelled) await loadIp(1);
+        }
         // Keep "Unknown" — never fall back to a fabricated loopback IP.
-      });
+      }
+    };
+    void loadIp(0);
     return () => {
       cancelled = true;
     };

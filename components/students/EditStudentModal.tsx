@@ -8,7 +8,7 @@ import { useSections } from "@/hooks/useSections";
 import { useToast } from "@/components/ToastProvider";
 import {
   resolvePhoneForEdit,
-  validateGuardianEmail,
+  validateGuardianEmailForUpdate,
 } from "@/lib/validation/contact";
 
 interface EditStudentModalProps {
@@ -90,11 +90,15 @@ export default function EditStudentModal({ isOpen, onClose, student, onSuccess }
       return;
     }
 
-    // Guardian email is REQUIRED (feature #2 follow-up, 8 Dec 2026):
-    // parent alerts can only reach a parent when an email is on file, so
-    // an edit that leaves the record without a valid guardian email is
-    // blocked — same message as the server returns (400).
-    const emailResult = validateGuardianEmail(form.guardianEmail);
+    // Guardian email on EDIT (10 Dec 2026 re-audit #9, grandfather rule):
+    // an existing record without an email (e.g. Ahmed Shah) must stay
+    // editable without inventing one — the requirement applies to NEW
+    // students only. A non-empty email typed here must still be valid.
+    const originalGuardianEmail = getInitialForm(student).guardianEmail;
+    const emailResult = validateGuardianEmailForUpdate(
+      form.guardianEmail,
+      originalGuardianEmail
+    );
     if (emailResult.error) {
       showToast(emailResult.error, "error");
       return;
@@ -273,15 +277,17 @@ export default function EditStudentModal({ isOpen, onClose, student, onSuccess }
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-gray-700 mb-1">Guardian Email *</label>
+                <label className="block text-xs font-bold text-gray-700 mb-1">Guardian Email</label>
                 <input
                   type="email"
-                  required
                   value={form.guardianEmail}
                   onChange={e => handleChange("guardianEmail", e.target.value)}
                   className="w-full px-3.5 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
                   placeholder="e.g. guardian@example.com"
                 />
+                {!form.guardianEmail.trim() && (
+                  <p className="text-[11px] text-gray-500 mt-1">No email on file for this student — add one so absence, fee and result alerts can reach the parent.</p>
+                )}
               </div>
 
               <div>

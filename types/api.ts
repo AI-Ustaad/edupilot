@@ -29,4 +29,12 @@ export interface PaginatedResult<T> {
   total: number;
   page: number;
   totalPages: number;
+  /**
+   * Staff directory label counts (11 Dec 2026): the "(N active, M on
+   * leave)" sub-heading must come from the SAME filtered set as the rows
+   * in this response. It used to read a separate analytics query, which
+   * could lag the list after a delete ("(10 active)" over 9 rows).
+   */
+  active?: number;
+  onLeave?: number;
 }

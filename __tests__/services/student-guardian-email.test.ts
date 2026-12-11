@@ -10,10 +10,14 @@ import {
 jest.mock("@/repositories/student.repository");
 
 /**
- * Guardian email is REQUIRED on student save (feature #2 follow-up,
+ * Guardian email is REQUIRED on student CREATE (feature #2 follow-up,
  * 8 Dec 2026): parent alerts can only reach a parent when an email is on
- * file. Both create and update must reject a missing/invalid email with a
- * 400 ValidationError and a clear message — and accept a valid one.
+ * file. Create must reject a missing/invalid email with a 400
+ * ValidationError and a clear message — and accept a valid one.
+ *
+ * UPDATE grandfathers existing records (10 Dec 2026 re-audit #9): an edit
+ * of a record with no email on file must save without inventing one; only
+ * a non-empty email supplied by the edit itself is validated.
  */
 describe("StudentService guardian email required", () => {
   let studentRepo: jest.Mocked<StudentRepository>;
@@ -119,12 +123,25 @@ describe("StudentService guardian email required", () => {
   });
 
   describe("update", () => {
-    it("rejects saving a student that has no email anywhere", async () => {
+    // Grandfather rule (10 Dec 2026 re-audit #9): the email requirement
+    // applies to NEW students only. An edit of an existing record with
+    // no email anywhere must save — Ahmed Shah's real record has no
+    // guardian email and the old rule blocked every edit of it unless
+    // the admin invented an address.
+    it("allows saving a student that has no email anywhere (grandfathered)", async () => {
       studentRepo.findById.mockResolvedValue(existingWithoutEmail);
-      await expect(
-        service.update(tenantId, "stu_1", { fullName: "Ahmed Shah" }, userId)
-      ).rejects.toThrow(GUARDIAN_EMAIL_REQUIRED_MESSAGE);
-      expect(studentRepo.update).not.toHaveBeenCalled();
+      const updated = await service.update(
+        tenantId,
+        "stu_1",
+        { fullName: "Ahmed Shah" },
+        userId
+      );
+      expect(updated).not.toBeNull();
+      expect(studentRepo.update).toHaveBeenCalledWith(
+        "stu_1",
+        expect.objectContaining({ guardianEmail: "", email: "" }),
+        tenantId
+      );
     });
 
     it("rejects an invalid guardian email on update", async () => {
@@ -165,6 +182,37 @@ describe("StudentService guardian email required", () => {
         tenantId,
         "stu_1",
         { fullName: "Ahmed Shah" },
+        userId
+      );
+      expect(updated).not.toBeNull();
+      expect(studentRepo.update).toHaveBeenCalledWith(
+        "stu_1",
+        expect.objectContaining({ guardianEmail: "old@school.com" }),
+        tenantId
+      );
+    });
+
+    it("rejects a placeholder guardian email supplied on update", async () => {
+      studentRepo.findById.mockResolvedValue(existingWithoutEmail);
+      await expect(
+        service.update(
+          tenantId,
+          "stu_1",
+          { guardianEmail: "parent@example.com" },
+          userId
+        )
+      ).rejects.toThrow(PLACEHOLDER_EMAIL_MESSAGE);
+      expect(studentRepo.update).not.toHaveBeenCalled();
+    });
+
+    it("keeps the stored email when the edit supplies none (nested contacts input)", async () => {
+      // An edit that carries an (empty) contacts object supplies no email
+      // itself, so the stored email is what is persisted.
+      studentRepo.findById.mockResolvedValue(existingWithEmail);
+      const updated = await service.update(
+        tenantId,
+        "stu_1",
+        { fullName: "Ahmed Shah", contacts: {} },
         userId
       );
       expect(updated).not.toBeNull();

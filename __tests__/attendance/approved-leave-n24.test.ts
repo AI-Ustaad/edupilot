@@ -131,3 +131,53 @@ describe("applyMarkAllPresent", () => {
     expect(Object.keys(entries)).not.toContain("undefined");
   });
 });
+
+describe("10 Dec 2026 re-audit #16 — the live inversion must be impossible", () => {
+  // Live evidence: on 10 Dec Iqra Qureshi showed On Leave although her
+  // approved leave (2026-12-08 to 2026-12-09) had ended, while Ghzandar
+  // Ali (approved leave 2026-12-09 to 2026-12-10) showed Not Marked.
+  // The overlap rule below is the contract the page must satisfy for the
+  // viewed date: the ended leave never covers today, the covering leave
+  // always does.
+  const leaves = [
+    { teacherId: "iqra", status: "approved", startDate: "2026-12-08", endDate: "2026-12-09" },
+    { teacherId: "ghzandar", status: "approved", startDate: "2026-12-09", endDate: "2026-12-10" },
+  ];
+
+  it("an ended leave does not cover today; a covering leave does", () => {
+    const ids = getStaffOnApprovedLeave(leaves, "2026-12-10");
+    expect(ids.has("iqra")).toBe(false);
+    expect(ids.has("ghzandar")).toBe(true);
+  });
+
+  it("the same leaves read correctly for the previous day", () => {
+    const ids = getStaffOnApprovedLeave(leaves, "2026-12-09");
+    expect(ids.has("iqra")).toBe(true);
+    expect(ids.has("ghzandar")).toBe(true);
+  });
+
+  it("a leave stored as a Timestamp at PKT-midnight is read on its PKT day, not the previous UTC day", () => {
+    // 2026-12-09T00:00 PKT serializes to 2026-12-08T19:00:00.000Z. The old
+    // UTC slice read that as 2026-12-08 — a day early — so a leave covering
+    // 10 Dec could look like it ended on 9 Dec.
+    expect(normalizeDay("2026-12-08T19:00:00.000Z")).toBe("2026-12-09");
+    expect(normalizeDay("2026-12-09T19:00:00.000Z")).toBe("2026-12-10");
+    const ids = getStaffOnApprovedLeave(
+      [{ teacherId: "ghzandar", status: "approved", startDate: "2026-12-09T19:00:00.000Z", endDate: "2026-12-10T19:00:00.000Z" }],
+      "2026-12-10"
+    );
+    expect(ids.has("ghzandar")).toBe(true);
+  });
+
+  it("a UTC-midnight ISO datetime keeps its UTC day (05:00 PKT, same date)", () => {
+    expect(normalizeDay("2026-11-26T00:00:00.000Z")).toBe("2026-11-26");
+  });
+
+  it("a status with trailing whitespace still counts as approved", () => {
+    const ids = getStaffOnApprovedLeave(
+      [{ teacherId: "ghzandar", status: "approved ", startDate: "2026-12-09", endDate: "2026-12-10" }],
+      "2026-12-10"
+    );
+    expect(ids.has("ghzandar")).toBe(true);
+  });
+});

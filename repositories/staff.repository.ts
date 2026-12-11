@@ -249,7 +249,15 @@ export class StaffRepository extends BaseRepository<StaffDocument> implements IS
       const start = (page - 1) * limit;
       const data = all.slice(start, start + limit);
 
-      return { data, total, page, totalPages };
+      // 11 Dec 2026 (staff-label defect): the directory sub-heading
+      // "(N active, M on leave)" must come from this SAME filtered set as
+      // the rows. It used to read a separate analytics query, which lagged
+      // the list after the TEST-010 delete ("(10 active)" over 9 rows).
+      // Status semantics mirror staffAnalytics exactly.
+      const active = all.filter(s => (s.status || "active") === "active").length;
+      const onLeave = all.filter(s => s.status === "on-leave").length;
+
+      return { data, total, page, totalPages, active, onLeave };
     } catch (error) {
       throw new RepositoryException("Failed to advanced filter staff", { filter, tenantId });
     }

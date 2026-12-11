@@ -41,14 +41,17 @@ export class AuditRepository extends BaseRepository<AuditLog> implements IAuditR
       const snapshot = await query.get();
       return snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as AuditLog));
     } catch {
-      // Fallback without orderBy in case of missing index, then sort in memory
+      // Fallback without orderBy in case of missing index, then sort in memory.
+      // 10 Dec 2026 re-audit #46: the limit used to apply BEFORE the sort,
+      // so the fallback returned an ARBITRARY 100 rows (not the latest 100)
+      // and the search over them was nondeterministic. Fetch the window
+      // unfiltered, sort, THEN cut to the limit.
       let query = this.db
         .collection(this.collectionName)
         .where("tenantId", "==", tenantId);
 
       if (options?.action) query = query.where("action", "==", options.action);
       if (options?.entityType) query = query.where("entityType", "==", options.entityType);
-      if (options?.limit) query = query.limit(options.limit);
 
       const snapshot = await query.get();
       const docs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as AuditLog));
@@ -63,7 +66,7 @@ export class AuditRepository extends BaseRepository<AuditLog> implements IAuditR
         };
         return getMs(b.createdAt) - getMs(a.createdAt);
       });
-      return docs;
+      return options?.limit ? docs.slice(0, options.limit) : docs;
     }
   }
 

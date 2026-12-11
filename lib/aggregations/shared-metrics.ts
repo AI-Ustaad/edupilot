@@ -105,6 +105,54 @@ export function dedupeMarksBySubject<T extends Record<string, any>>(marks: T[]):
     .map((entry) => entry.record);
 }
 
+/**
+ * 10 Dec 2026 re-audit #11 — scope the Student 360 "Recent Marks" strip to
+ * ONE term: the same term the Exams/Result ledger defaults to.
+ *
+ * The strip shows NO term (subject + score only), but the old code fed it
+ * every term's marks and let "most recently updated" win per subject. A
+ * student can hold a different score per term — e.g. Final Exams
+ * English 88 (the ledger) vs an older-term English 85 — and whichever
+ * other-term doc was touched last won the strip, so 360 showed 85 while
+ * /exams, /result and /transcripts all showed 88. The winner was decided
+ * by write recency across terms, which no reader can see or predict.
+ *
+ * The strip now reads the same term-scoped source as the ledger: "Final
+ * Exams" (EXAM_TERMS[0] on /exams and /marks) when the student has any
+ * Final Exams marks — legacy term-less docs count as Final Exams, exactly
+ * as the ledger treats them — otherwise the term of the most recently
+ * updated mark. Within that term, per-subject+term dedupe still applies.
+ * The average below is computed from this list, so it agrees with the
+ * ledger's default view too. Per-exam detail is untouched — the Marks /
+ * Exams pages still filter by term and show every exam separately.
+ */
+export const LEDGER_DEFAULT_TERM = "Final Exams";
+
+export function select360TermMarks<T extends Record<string, any>>(marks: T[]): T[] {
+  if (!Array.isArray(marks)) return [];
+  const rows = marks.filter(Boolean);
+  if (rows.length === 0) return [];
+  const termOf = (mark: T): string => normalizeTerm(mark.term || mark.examType);
+  const scopedTo = (term: string): T[] =>
+    rows.filter((mark) => termOf(mark) === term);
+  const finalExams = scopedTo(LEDGER_DEFAULT_TERM);
+  if (finalExams.length > 0) {
+    return dedupeMarksBySubjectAndTerm(finalExams);
+  }
+  // No Final Exams marks: fall back to the term of the most recently
+  // updated mark (the old recency rule, used only to choose the TERM).
+  let latestTerm = termOf(rows[0]);
+  let latestRecency = Number.NEGATIVE_INFINITY;
+  for (const mark of rows) {
+    const recency = Math.max(markTimestamp(mark.updatedAt), markTimestamp(mark.createdAt));
+    if (recency > latestRecency) {
+      latestRecency = recency;
+      latestTerm = termOf(mark);
+    }
+  }
+  return dedupeMarksBySubjectAndTerm(scopedTo(latestTerm));
+}
+
 export interface FeeSummary {
   totalRecords: number;
   totalCollected: number;

@@ -159,6 +159,28 @@ describe("F4: one staff-count rule (isCountedStaffRecord)", () => {
     expect(await new StaffRepository().countActive(TENANT_ID)).toBe(9);
   });
 
+  it("advancedFilter label counts come from the same set as the rows (11 Dec 2026 staff-label defect)", async () => {
+    // Live: after the TEST-010 delete the directory showed 9 rows under a
+    // "(10 active, 0 on leave)" sub-heading — the label read a separate
+    // analytics query that lagged the list. The list response now carries
+    // active/onLeave computed from the SAME filtered set as total/data.
+    const repo = new StaffRepository();
+    const result = await repo.advancedFilter(TENANT_ID, { page: 1, limit: 20 });
+    expect(result.active).toBe(8);
+    expect(result.onLeave).toBe(0);
+    // Agrees with the analytics surface on the same roster.
+    const analytics = await repo.staffAnalytics(TENANT_ID);
+    expect(result.active).toBe(analytics.active);
+    expect(result.onLeave).toBe(analytics.onLeave);
+
+    // Under a filter, the label tracks the filtered rows, never the
+    // unfiltered roster.
+    const terminated = await repo.advancedFilter(TENANT_ID, { page: 1, limit: 20, status: "terminated" });
+    expect(terminated.total).toBe(1);
+    expect(terminated.active).toBe(0);
+    expect(terminated.onLeave).toBe(0);
+  });
+
   it("Analytics agrees with the Dashboard: staff 9, totalStaff 9", async () => {
     const analytics = await new AnalyticsService().getTenantAnalytics(TENANT_ID);
     expect(analytics.staff).toBe(9);

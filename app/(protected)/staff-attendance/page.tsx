@@ -259,6 +259,17 @@ export default function StaffAttendancePage() {
         </div>
       </div>
 
+      {/* 10 Dec 2026 re-audit #16: the On-Leave derivation overlaps the
+          VIEWED date with approved leave dates — so when the date picker
+          sits on a past day, the badges describe THAT day, not today. Say
+          so plainly: a stale date left over from an earlier session used
+          to read as today's attendance with no visible cue. */}
+      {selectedDate !== new Date().toISOString().split("T")[0] && (
+        <div className="bg-amber-50 border border-amber-200 rounded-2xl px-4 py-3 text-sm font-bold text-amber-800">
+          Viewing {selectedDate} — not today. On-Leave reflects approved leaves covering {selectedDate}; switch the date above to see today.
+        </div>
+      )}
+
       {/* KPI Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
         <div className="bg-white border border-gray-200 rounded-2xl p-4 shadow-sm">
