@@ -18,10 +18,20 @@ export default function NotificationsDropdown() {
     initialData: [],
   });
 
+  // Batch 3 item 2: the bell sits at the right edge of the 288px sidebar,
+  // so the old `absolute right-0 w-80` (320px) panel extended ~56px past
+  // the left viewport edge — heading clipped — and its z-50 tied with the
+  // LanguageSwitcher below it (relative z-50, later in DOM), which painted
+  // over the panel. Anchor the panel to the bell's left edge so it opens
+  // over the main content, pin it inside the viewport on small screens,
+  // and raise it above the language switcher.
   return (
     <div className="relative">
       <button
         onClick={() => setIsOpen(!isOpen)}
+        aria-label="Notifications"
+        aria-haspopup="true"
+        aria-expanded={isOpen}
         className="relative p-2 rounded-full hover:bg-gray-100 transition"
       >
         <Bell size={20} className="text-gray-600" />
@@ -36,12 +46,12 @@ export default function NotificationsDropdown() {
             initial={{ opacity: 0, y: 10, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10, scale: 0.95 }}
-            className="absolute right-0 mt-2 w-80 bg-white rounded-2xl shadow-xl border border-gray-100 overflow-hidden z-50"
+            className="fixed inset-x-4 top-24 z-[60] bg-white rounded-2xl shadow-xl border border-gray-100 overflow-hidden sm:absolute sm:inset-x-auto sm:left-0 sm:top-full sm:mt-2 sm:w-80 sm:max-w-[calc(100vw-2rem)]"
           >
             <div className="p-4 border-b border-gray-100 bg-gray-50">
               <h3 className="font-bold text-gray-900">Notifications</h3>
             </div>
-            <div className="max-h-96 overflow-y-auto">
+            <div className="max-h-[min(24rem,calc(100dvh-12rem))] overflow-y-auto">
               {notifications.length === 0 ? (
                 <div className="p-8 text-center text-gray-400 text-sm font-medium">No new notifications</div>
               ) : (

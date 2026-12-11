@@ -8,6 +8,7 @@ import { useParentDashboard, useParentAssignments } from "@/hooks/useParents";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import apiClient from "@/lib/api/client";
 import { useToast } from "@/components/ToastProvider";
+import { formatClassSectionLabel } from "@/lib/utils/formatClassLabel";
 
 function formatDate(raw: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw || "");
@@ -93,7 +94,7 @@ function AssignmentsContent() {
                   onClick={() => setSelectedId(c.student?.id)}
                   className={`px-4 py-2 rounded-xl font-bold text-sm border ${effectiveId === c.student?.id ? "bg-blue-600 text-white border-blue-600" : "bg-white text-gray-700 border-gray-200"}`}
                 >
-                  {c.student?.fullName} ({c.student?.classGrade})
+                  {c.student?.fullName} ({formatClassSectionLabel(c.student?.classGrade, c.student?.section) || "N/A"})
                 </button>
               ))}
             </div>
@@ -113,7 +114,7 @@ function AssignmentsContent() {
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="px-3 py-1 rounded-full text-xs font-bold bg-blue-100 text-blue-700">{a.subject || "—"}</span>
                       <span className="text-xs text-gray-500 font-bold">
-                        Class {a.classGrade || "—"}{a.section ? `-${a.section}` : ""}
+                        {formatClassSectionLabel(a.classGrade, a.section) || "—"}
                       </span>
                       {a.dueDate && (
                         <span className="px-3 py-1 rounded-full text-xs font-bold bg-yellow-100 text-yellow-700">

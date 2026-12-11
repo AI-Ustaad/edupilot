@@ -1,7 +1,7 @@
 // hooks/useParents.ts
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import apiClient from "@/lib/api/client";
-import { safeArray } from "@/lib/api/safeResponse";
+import { safeArray, safeObject } from "@/lib/api/safeResponse";
 import { QueryKeys } from "@/lib/api/queryKeys";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/components/ToastProvider";
@@ -18,6 +18,75 @@ export const useParentDashboard = () => {
       return safeArray(res);
     },
     enabled: !!tenantId && tenantId !== "unknown" && user?.role === 'parent',
+  });
+};
+
+// 🔄 Fetch Own Profile (Parent, batch 3 item 3) — account fields +
+// linked children. Scoped server-side to the session parent only.
+export interface ParentChildSummary {
+  id: string;
+  fullName: string;
+  classGrade: string;
+  section: string;
+  rollNumber: string | number | null;
+}
+
+export interface ParentProfile {
+  name: string;
+  email: string | null;
+  phone: string | null;
+  children: ParentChildSummary[];
+}
+
+export const useParentProfile = () => {
+  const { user } = useAuth();
+  const tenantId = user?.tenantId || "unknown";
+
+  return useQuery({
+    queryKey: ["parents", tenantId, "profile"],
+    queryFn: async (): Promise<ParentProfile> => {
+      const res = await apiClient.get("/parents/profile");
+      return safeObject(res) as ParentProfile;
+    },
+    enabled: !!tenantId && tenantId !== "unknown" && user?.role === "parent",
+  });
+};
+
+// 🔄 Fetch One Linked Child's Profile (Parent, batch 3 item 4).
+// Server answers 404 for any student not linked to the session
+// parent, so the page shows a plain not-found state.
+export interface ParentChildProfile extends ParentChildSummary {
+  guardian: {
+    name: string | null;
+    relation: string | null;
+    phone: string | null;
+    email: string | null;
+  };
+  emergencyContactPhone: string | null;
+  healthSummary: {
+    bloodGroup: string | null;
+    allergies: string[];
+    chronicConditions: string[];
+    emergencyContacts: { name: string; relation?: string; phone: string }[];
+  } | null;
+}
+
+export const useParentChild = (studentId?: string) => {
+  const { user } = useAuth();
+  const tenantId = user?.tenantId || "unknown";
+
+  return useQuery({
+    queryKey: ["parents", tenantId, "child", studentId || "none"],
+    queryFn: async (): Promise<ParentChildProfile> => {
+      const res = await apiClient.get(`/parents/child/${studentId}`);
+      return safeObject(res) as ParentChildProfile;
+    },
+    enabled:
+      !!studentId &&
+      !!tenantId &&
+      tenantId !== "unknown" &&
+      user?.role === "parent",
+    retry: false,
   });
 };
 

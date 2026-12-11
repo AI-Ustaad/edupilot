@@ -179,3 +179,41 @@ export function normalizeTerm(raw?: string | null): string {
 }
 
 
+
+/**
+ * Shared class+section label resolver (Phase B polish, item 5).
+ *
+ * One place decides how "class 1, section A" is written — "Class 1-A" —
+ * so parent dashboard/fees/attendance/results stop showing bare "Class 1"
+ * while homework/assignments/timetable show "Class 1-A". Handles the stored
+ * variants seen across collections: classGrade "Class 1" or "1" or already
+ * "Class 1-A" / "1 - A"; section "A", "Section A", or a custom name ("Blue").
+ *
+ * Honest fallback: no section stored -> just "Class 1" (never invents a
+ * section); no class stored -> "" so callers keep their own N/A placeholder.
+ */
+export function formatClassSectionLabel(
+  classGrade: string | number | undefined | null,
+  section?: string | number | undefined | null
+): string {
+  if (classGrade === undefined || classGrade === null) return "";
+  let rawClass = String(classGrade).trim();
+  if (!rawClass) return "";
+
+  let sec = normalizeSectionName(section === undefined || section === null ? "" : String(section));
+
+  // classGrade already carrying its section: "Class 1-A", "1-A", "Class 1 - A".
+  // Only split when the class part ends in a digit, so names like
+  // "Pre-Primary" are left alone.
+  const compound = rawClass.match(/^(.*\d)\s*-\s*([A-Za-z][A-Za-z ]*)$/);
+  if (compound) {
+    rawClass = compound[1].trim();
+    if (!sec) sec = normalizeSectionName(compound[2]);
+  }
+
+  const base = formatClassLabel(rawClass);
+  if (!base) return "";
+  if (!sec) return base;
+  if (base.toLowerCase().endsWith(`-${sec.toLowerCase()}`)) return base;
+  return `${base}-${sec}`;
+}

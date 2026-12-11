@@ -6,6 +6,7 @@ import { PERMISSIONS } from "@/lib/auth/permissions";
 
 // 🚀 Layered Architecture Hook
 import { useParentDashboard } from "@/hooks/useParents";
+import { formatClassSectionLabel } from "@/lib/utils/formatClassLabel";
 
 export default function ParentDashboard() {
   // 1. Fetch Live Parent Dashboard Data
@@ -43,15 +44,17 @@ export default function ParentDashboard() {
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {children.map((child: any, idx: number) => (
               <div key={child.id || idx} className="bg-white p-6 rounded-2xl border shadow-sm space-y-4">
-                <div className="flex items-center gap-4 border-b pb-4">
+                {/* Batch 3 item 4: card header opens the child profile
+                    (previously the card click did nothing). */}
+                <Link href={`/parent/child/${child.student?.id}`} className="flex items-center gap-4 border-b pb-4 group">
                   <div className="w-12 h-12 bg-blue-100 rounded-full flex items-center justify-center">
                     <GraduationCap className="text-blue-600" size={24} />
                   </div>
                   <div>
-                    <h2 className="text-lg font-black text-gray-900">{child.student?.fullName || "N/A"}</h2>
-                    <p className="text-xs text-gray-500 font-bold uppercase">Class: {child.student?.classGrade || "N/A"} | Roll: {child.student?.rollNumber || "N/A"}</p>
+                    <h2 className="text-lg font-black text-gray-900 group-hover:text-blue-700">{child.student?.fullName || "N/A"}</h2>
+                    <p className="text-xs text-gray-500 font-bold">{formatClassSectionLabel(child.student?.classGrade, child.student?.section) || "N/A"} | Roll: {child.student?.rollNumber || "N/A"}</p>
                   </div>
-                </div>
+                </Link>
                 
                 <div className={`grid gap-4 text-center ${child.nextExam ? "grid-cols-3" : "grid-cols-2"}`}>
                   <div>
@@ -75,6 +78,7 @@ export default function ParentDashboard() {
                 </div>
 
                 <div className="flex flex-wrap gap-2 pt-2 border-t">
+                  <Link href={`/parent/child/${child.student?.id}`} className="text-xs font-bold text-blue-600 hover:underline">View Profile</Link>
                   <Link href={`/parent/attendance?studentId=${child.student?.id}`} className="text-xs font-bold text-blue-600 hover:underline">Attendance</Link>
                   <Link href={`/parent/results?studentId=${child.student?.id}`} className="text-xs font-bold text-blue-600 hover:underline">Results</Link>
                   <Link href={`/parent/fees?studentId=${child.student?.id}`} className="text-xs font-bold text-blue-600 hover:underline">Fees</Link>

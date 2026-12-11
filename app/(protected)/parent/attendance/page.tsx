@@ -5,6 +5,7 @@ import { Loader2, AlertCircle, Users, CalendarCheck } from "lucide-react";
 import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useParentDashboard, useParentAttendance } from "@/hooks/useParents";
+import { formatClassSectionLabel } from "@/lib/utils/formatClassLabel";
 
 function formatDate(raw: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw || "");
@@ -63,7 +64,7 @@ function AttendanceContent() {
                   onClick={() => setSelectedId(c.student?.id)}
                   className={`px-4 py-2 rounded-xl font-bold text-sm border ${effectiveId === c.student?.id ? "bg-blue-600 text-white border-blue-600" : "bg-white text-gray-700 border-gray-200"}`}
                 >
-                  {c.student?.fullName} ({c.student?.classGrade})
+                  {c.student?.fullName} ({formatClassSectionLabel(c.student?.classGrade, c.student?.section) || "N/A"})
                 </button>
               ))}
             </div>

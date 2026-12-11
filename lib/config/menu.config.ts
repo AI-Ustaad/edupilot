@@ -681,6 +681,16 @@ export const ALL_MENU_GROUPS: MenuGroupDef[] = [
         requiredPermission: "health.view",
         allowedRoles: ["parent"],
       },
+      // Batch 3 item 3: parent profile/settings (own account + linked
+      // children + change password), parent-only like the entries above.
+      {
+        id: "parent-profile",
+        name: "My Profile",
+        icon: UserCircle,
+        path: "/parent/profile",
+        requiredPermission: "parents.view",
+        allowedRoles: ["parent"],
+      },
     ],
   },
   // ── 🚀 ENTERPRISE ADMIN TOOLS ───────────────
@@ -803,6 +813,25 @@ export const ALL_MENU_GROUPS: MenuGroupDef[] = [
   },
 ];
 
+/**
+ * Batch 3 item 8: hard scope for the student role, analogous to the
+ * parent /parent/* scope. There are no dedicated /student/* pages, so
+ * students are scoped to the existing student-appropriate entries only.
+ * Permission matching alone leaked staff surfaces to students: their
+ * students.view matched Students / Student 360 / Teacher Report Comments
+ * and ai.view matched Principal Copilot / AI Exam Generator / AI
+ * Timetable. Page/API permission checks still apply on top of this
+ * navigation scope.
+ */
+export const STUDENT_MENU_PATHS: readonly string[] = [
+  "/dashboard",
+  "/timetable",
+  "/syllabus",
+  "/video-lectures",
+  "/study-center",
+  "/ai-chatbot",
+];
+
 export function getFilteredMenu(
   userRole: string,
   permissions: string[],
@@ -820,6 +849,19 @@ export function getFilteredMenu(
       }
       if (userRole === "parent" && !item.path.startsWith("/parent/")) {
         return false;
+      }
+      // Batch 3 item 8: student hard scope (see STUDENT_MENU_PATHS).
+      // Allowlisted entries show regardless of the staff permission they
+      // carry (e.g. Dashboard's analytics.view); feature flags still apply.
+      if (userRole === "student") {
+        if (!STUDENT_MENU_PATHS.includes(item.path)) {
+          return false;
+        }
+        return !(
+          item.featureFlag &&
+          featureFlags.hasOwnProperty(item.featureFlag) &&
+          featureFlags[item.featureFlag] === false
+        );
       }
 
       // 1. Tenant-admin bypass — one RBAC rule for every admin spelling

@@ -1,7 +1,7 @@
 "use client";
 import { useRouter, usePathname } from "next/navigation";
 import Link from "next/link";
-import { LogOut, Home, CalendarCheck, Award, Wallet, Clock, BookOpen, MessageSquare, FileText, ClipboardList, Timer, Bus } from "lucide-react";
+import { LogOut, Home, CalendarCheck, Award, Wallet, Clock, BookOpen, MessageSquare, FileText, ClipboardList, Timer, Bus, UserCircle } from "lucide-react";
 import { signOut } from "firebase/auth";
 import { auth } from "@/lib/firebase";
 import RequirePermission from "@/components/RequirePermission";
@@ -20,6 +20,7 @@ const NAV_LINKS = [
   { href: "/parent/exams", label: "Exams", icon: Timer },
   { href: "/parent/library", label: "Library", icon: BookOpen },
   { href: "/parent/chat", label: "Chat", icon: MessageSquare },
+  { href: "/parent/profile", label: "Profile", icon: UserCircle },
 ];
 
 export default function ParentLayout({ children }: { children: React.ReactNode }) {

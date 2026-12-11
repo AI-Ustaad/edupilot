@@ -208,7 +208,7 @@ describe("Phase 8: Critical Journeys End-to-End Smoke Verification", () => {
       expect(body.message).toMatch(/unauthorized/i);
     });
 
-    it("redirects unauthorized roles (e.g. parent visiting /admin) to /dashboard?error=unauthorized", async () => {
+    it("passes non-staff roles (e.g. parent visiting /admin) through to the layout Access Denied (batch 3 item 6)", async () => {
       (verifyEdgeSession as jest.Mock).mockResolvedValue({
         uid: "parent_smoke_user",
         email: "parent@school.com",
@@ -220,11 +220,12 @@ describe("Phase 8: Critical Journeys End-to-End Smoke Verification", () => {
         headers: { cookie: "session=valid_parent_token" },
       });
 
+      // Middleware no longer redirects parent/student/guest to
+      // /dashboard?error=unauthorized; the protected layout renders the
+      // identical Access Denied page for every staff surface.
       const res = await middleware(req);
-      expect(res.status).toBe(307);
-      const location = res.headers.get("location") || "";
-      expect(location).toContain("/dashboard");
-      expect(location).toContain("error=unauthorized");
+      expect(res.status).toBe(200);
+      expect(res.headers.get("location")).toBeNull();
     });
   });
 
