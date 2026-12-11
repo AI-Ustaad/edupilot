@@ -203,17 +203,50 @@ export function isPlaceholderEmail(email: unknown): boolean {
   );
 }
 
-// Guardian email is REQUIRED (feature #2 follow-up, 8 Dec 2026): parent
-// alerts (absence, fee due, results) can only reach a parent when an email
-// is on file, so every student save must carry a valid guardian email.
-// Shared by the Add/Edit student forms, the bulk-import route and
-// StudentService — one message everywhere, so client and server can never
-// disagree about what is wrong.
+// Guardian email is REQUIRED on CREATE (feature #2 follow-up, 8 Dec 2026):
+// parent alerts (absence, fee due, results) can only reach a parent when
+// an email is on file, so every NEW student must carry a valid guardian
+// email. EDIT grandfathers existing records (10 Dec 2026 re-audit #9):
+// an edit that supplies no email keeps the stored value, even when empty
+// — see validateGuardianEmailForUpdate below. Shared by the Add/Edit
+// student forms, the bulk-import route and StudentService — one message
+// everywhere, so client and server can never disagree about what is wrong.
 export const GUARDIAN_EMAIL_REQUIRED_MESSAGE =
   "Guardian email is required so absence, fee and result alerts can reach the parent.";
 
 export const GUARDIAN_EMAIL_INVALID_MESSAGE =
   "Please enter a valid guardian email address (e.g. parent@example.com).";
+
+/**
+ * Validate a guardian email for UPDATE of an existing student record.
+ *
+ * Grandfather rule (10 Dec 2026 re-audit #9): the 48 real guardian records
+ * predate the email requirement and most have no email on file (e.g. Ahmed
+ * Shah — guardian Ayan Shah, phone 0303341057, no email). Forcing an email
+ * on EDIT blocked every save of those records unless the admin invented
+ * one, so an edit that supplies no email keeps the stored value — even
+ * when the stored value is empty. The requirement still applies to NEW
+ * students (create) and to any email actually supplied here: a non-empty
+ * supplied value must be a valid, non-placeholder address.
+ *
+ * `supplied` is ONLY what this edit itself provides (flat guardianEmail /
+ * email / contacts.email). `stored` is the email already on the record.
+ * Returns the email to persist plus an inline error message, or null
+ * when the value is acceptable.
+ */
+export function validateGuardianEmailForUpdate(
+  supplied: unknown,
+  stored: unknown
+): { value: string; error: string | null } {
+  const suppliedTrimmed =
+    supplied === null || supplied === undefined ? "" : String(supplied).trim();
+  if (suppliedTrimmed) {
+    return validateGuardianEmail(suppliedTrimmed);
+  }
+  const storedTrimmed =
+    stored === null || stored === undefined ? "" : String(stored).trim();
+  return { value: storedTrimmed, error: null };
+}
 
 /** Format-only check (no placeholder test — that is separate). */
 export function isValidEmailAddress(value: unknown): boolean {

@@ -76,6 +76,13 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
     "transcripts.view",
     "certificates.generate",
     "idCards.generate",
+    // Online fee payments (Dec 2026, Top 10 #3): the admin Online
+    // Payments page and its plan/config/transaction APIs gate on
+    // payments.*, but no role held any of them — the page rendered blank
+    // and every call 403'd for every role including admin (same bug class
+    // as B11/syllabus). The page also had no sidebar entry (10 Dec 2026
+    // re-audit #13), so instalments + reminders were unreachable.
+    "payments.view", "payments.create", "payments.update", "payments.delete", "payments.manage",
     "payroll.view", "payroll.manage",
     "leave.view", "leave.manage",
     "finance.view", "finance.create", "finance.update", "finance.delete",

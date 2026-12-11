@@ -7,8 +7,11 @@ import {
   resolvePhoneForParentCreate,
   isPlaceholderEmail,
   validateContactField,
+  validateGuardianEmail,
+  validateGuardianEmailForUpdate,
   PAKISTANI_PHONE_MESSAGE,
   PLACEHOLDER_EMAIL_MESSAGE,
+  GUARDIAN_EMAIL_INVALID_MESSAGE,
 } from "@/lib/validation/contact";
 
 // B21 — 10-digit phones + test emails: regression tests for the shared
@@ -295,5 +298,43 @@ describe("validateContactField — B21 live fix (inline blur/change feedback)", 
       error: null,
     });
     expect(validateContactField("email", "")).toEqual({ value: "", error: null });
+  });
+});
+
+describe("validateGuardianEmailForUpdate — 10 Dec 2026 re-audit #9 grandfather rule", () => {
+  test("create still requires an email (validateGuardianEmail unchanged)", () => {
+    expect(validateGuardianEmail("").error).not.toBeNull();
+    expect(validateGuardianEmail("parent@school.com").error).toBeNull();
+  });
+
+  test("update with no supplied and no stored email is allowed (empty persists)", () => {
+    expect(validateGuardianEmailForUpdate("", "")).toEqual({ value: "", error: null });
+    expect(validateGuardianEmailForUpdate(undefined, undefined)).toEqual({ value: "", error: null });
+  });
+
+  test("update with no supplied email keeps the stored email", () => {
+    expect(validateGuardianEmailForUpdate("", "old@school.com")).toEqual({
+      value: "old@school.com",
+      error: null,
+    });
+  });
+
+  test("update with a valid supplied email persists the supplied value (trimmed)", () => {
+    expect(validateGuardianEmailForUpdate("  new@school.com  ", "old@school.com")).toEqual({
+      value: "new@school.com",
+      error: null,
+    });
+  });
+
+  test("update with an invalid supplied email is still rejected", () => {
+    expect(validateGuardianEmailForUpdate("not-an-email", "").error).toBe(
+      GUARDIAN_EMAIL_INVALID_MESSAGE
+    );
+  });
+
+  test("update with a placeholder supplied email is still rejected", () => {
+    expect(validateGuardianEmailForUpdate("parent@example.com", "").error).toBe(
+      PLACEHOLDER_EMAIL_MESSAGE
+    );
   });
 });

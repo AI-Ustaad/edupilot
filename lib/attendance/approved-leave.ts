@@ -35,11 +35,37 @@ export interface AttendanceEntry {
  * Normalise a stored date to its "YYYY-MM-DD" day part, or null when the
  * value is missing/malformed. Leave dates are stored as "YYYY-MM-DD"
  * strings, but ISO datetimes ("2026-11-26T00:00:00.000Z") are tolerated.
+ *
+ * 10 Dec 2026 re-audit #16: a zoned ISO datetime is read in the TENANT
+ * timezone (Asia/Karachi), never by slicing the UTC date part. A leave
+ * stored as a Firestore Timestamp at PKT-midnight serializes to 19:00Z
+ * the previous day, so the old slice read the leave a day early — the
+ * exact shape of the live inversion (a leave ending 9 Dec still covering
+ * 10 Dec, or a leave covering 10 Dec not covering it). Plain date strings
+ * and naive datetimes pass through exactly as written.
  */
 export function normalizeDay(value?: string | null): string | null {
   if (value === undefined || value === null) return null;
   const raw = String(value).trim();
   if (!raw) return null;
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  if (/[Zz]$|[+-]\d{2}:?\d{2}$/.test(raw)) {
+    const parsed = new Date(raw);
+    if (Number.isNaN(parsed.getTime())) return null;
+    try {
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Karachi",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).formatToParts(parsed);
+      const get = (type: string) => parts.find((p) => p.type === type)?.value;
+      const day = `${get("year")}-${get("month")}-${get("day")}`;
+      return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null;
+    } catch {
+      return null;
+    }
+  }
   const day = raw.slice(0, 10);
   return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null;
 }
@@ -61,7 +87,9 @@ export function isDateWithinLeave(date: string, startDate?: string | null, endDa
 export function getStaffOnApprovedLeave(leaves: LeaveLike[] | null | undefined, date: string): Set<string> {
   const ids = new Set<string>();
   for (const leave of leaves ?? []) {
-    if (String(leave.status || "").toLowerCase() !== "approved") continue;
+    // 10 Dec 2026 re-audit #16: trim before comparing — a stored status
+    // with trailing whitespace ("approved ") is approved, not unknown.
+    if (String(leave.status || "").trim().toLowerCase() !== "approved") continue;
     const id = leave.teacherId || leave.staffId;
     if (!id) continue;
     if (isDateWithinLeave(date, leave.startDate, leave.endDate)) {

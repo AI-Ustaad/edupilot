@@ -23,11 +23,15 @@ export function AcademicStructureCard({ config }: { config: SchoolConfigurationV
           </div>
         </div>
 
-        {/* Sections List */}
+        {/* Sections List — the count is the real number of section
+            documents (config.sectionCount, same source as /classes and the
+            Config Dashboard), NOT classes × section letters: 11 classes ×
+            3 letters = 33 was template maths, while only 31 class/section
+            pairs actually exist. */}
         <div className="flex items-center justify-between border-b border-gray-50 pb-2 pt-1">
-          <span className="text-gray-500 font-medium">Sections Template:</span>
+          <span className="text-gray-500 font-medium">Sections:</span>
           <span className="text-gray-900 font-bold text-right">
-            Sections {config.sectionNames?.join(", ") || "A (default)"} ({(config.classes?.length || 10) * (config.sectionNames?.length || 1)} Sections)
+            Sections {config.sectionNames?.join(", ") || "A (default)"} ({typeof config.sectionCount === "number" ? config.sectionCount : (config.classes?.length || 10) * (config.sectionNames?.length || 1)} Sections)
           </span>
         </div>
 

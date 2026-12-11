@@ -3,10 +3,18 @@ import { withAuth, withTenant, withErrorHandler } from "@/route-helpers";
 import { withPermission } from "@/lib/auth/rbac";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { createSuccessResponse } from "@/lib/api/response";
-import { AuditService } from "@/services/AuditService";
+import { AuditService, matchesAuditSearch } from "@/services/AuditService";
 import { UserRepository } from "@/repositories/user.repository";
 import { StaffRepository } from "@/repositories/staff.repository";
 import type { TenantContext } from "@/types/api";
+
+// 10 Dec 2026 re-audit #46: a text search must see beyond the latest-100
+// window, or older matches are silently missed ("behavior" → 5, not 8).
+// With a search term the window widens to 1000 records (Firestore has no
+// substring search, so the match runs in JS after enrichment — see
+// matchesAuditSearch). Without a term the page keeps its latest-100 view.
+const AUDIT_SEARCH_WINDOW = 1000;
+const AUDIT_DEFAULT_LIMIT = 100;
 
 const auditService = new AuditService();
 const userRepo = new UserRepository();
@@ -16,7 +24,11 @@ export const GET = withErrorHandler(
   withAuth(
     withTenant(
       withPermission(PERMISSIONS.audit.view)(async (req: Request, { tenantId }: TenantContext) => {
-        const logs = await auditService.queryByTenant(tenantId, { limit: 100 });
+        const searchParams = new URL(req.url).searchParams;
+        const search = (searchParams.get("search") || "").trim();
+        const logs = await auditService.queryByTenant(tenantId, {
+          limit: search ? AUDIT_SEARCH_WINDOW : AUDIT_DEFAULT_LIMIT,
+        });
 
         // Build user map for fast name and email resolution
         const userMap = new Map<string, { name: string; email: string; role?: string }>();
@@ -75,7 +87,14 @@ export const GET = withErrorHandler(
           };
         });
 
-        return createSuccessResponse(enrichedLogs);
+        // 10 Dec 2026 re-audit #46: filter AFTER enrichment, so a search
+        // for a user name or email (resolved here, not stored on the log)
+        // matches too. Without a term the full latest-100 list is returned.
+        const resultLogs = search
+          ? enrichedLogs.filter((log) => matchesAuditSearch(log, search))
+          : enrichedLogs;
+
+        return createSuccessResponse(resultLogs);
       })
     )
   )

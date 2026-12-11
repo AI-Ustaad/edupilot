@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { motion } from "framer-motion";
 import { Loader2, Search, AlertCircle, Filter, Download, ShieldCheck, History, Calendar, UserCheck } from "lucide-react";
 import RequirePermission from "@/components/RequirePermission";
@@ -9,12 +9,25 @@ import { TableSkeleton } from "@/components/ui/skeleton/TableSkeleton";
 import { useToast } from "@/components/ToastProvider";
 
 export default function EnterpriseAuditCenter() {
-  const { data: logs = [], isLoading, isError } = useAuditLogs();
   const [filter, setFilter] = useState("");
   const [actionFilter, setActionFilter] = useState("all");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const { showToast } = useToast();
+
+  // 10 Dec 2026 re-audit #46: the text search runs on the SERVER over a
+  // 1000-record window (useAuditLogs passes the debounced term). The old
+  // client-only filter over the latest 100 could never return matches
+  // older than the window ("behavior" → 5, not 8), so no text predicate
+  // is applied locally anymore — the server result IS the match set.
+  // Action + date filters still apply locally over the returned rows.
+  const [debouncedFilter, setDebouncedFilter] = useState("");
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedFilter(filter), 300);
+    return () => clearTimeout(t);
+  }, [filter]);
+
+  const { data: logs = [], isLoading, isError } = useAuditLogs(debouncedFilter);
 
   const parseTimestamp = (date: any): Date | null => {
     if (!date) return null;
@@ -50,15 +63,6 @@ export default function EnterpriseAuditCenter() {
   const uniqueActions = ["all", ...new Set(logs.map((log: any) => log.action?.split('.')[0]).filter(Boolean))];
 
   const filteredLogs = logs.filter((log: any) => {
-    const searchLower = filter.toLowerCase().trim();
-    const searchMatch = filter === "" || 
-      log.action?.toLowerCase().includes(searchLower) ||
-      log.userId?.toLowerCase().includes(searchLower) ||
-      log.userName?.toLowerCase().includes(searchLower) ||
-      log.userEmail?.toLowerCase().includes(searchLower) ||
-      log.entityType?.toLowerCase().includes(searchLower) ||
-      log.entityId?.toLowerCase().includes(searchLower);
-    
     const actionMatch = actionFilter === "all" || log.action?.startsWith(actionFilter);
 
     // Date range filtering
@@ -81,7 +85,7 @@ export default function EnterpriseAuditCenter() {
       }
     }
     
-    return searchMatch && actionMatch && dateMatch;
+    return actionMatch && dateMatch;
   });
 
   const handleExport = () => {

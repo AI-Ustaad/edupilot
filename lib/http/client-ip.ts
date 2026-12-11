@@ -17,6 +17,20 @@ function isValidIp(value: string): boolean {
 }
 
 /**
+ * 10 Dec 2026 re-audit #47: some proxy hops append the source port to a
+ * forwarding entry ("203.0.113.7:51234", "[2001:db8::1]:443"). The port
+ * is not part of the address — strip it so the entry validates instead of
+ * falling through to "unknown".
+ */
+function stripPort(value: string): string {
+  const bracketed = value.match(/^\[(.+)\]:\d+$/);
+  if (bracketed) return bracketed[1];
+  const ipv4WithPort = value.match(/^(\d+\.\d+\.\d+\.\d+):\d+$/);
+  if (ipv4WithPort) return ipv4WithPort[1];
+  return value;
+}
+
+/**
  * Returns the real client IP for a request received behind a proxy
  * (Vercel). Prefers the first entry of `x-forwarded-for`, falls back to
  * `x-real-ip`. Never echoes an unvalidated header value: a missing,
@@ -27,9 +41,15 @@ export function getClientIp(request: Request): string {
   const forwarded = request.headers.get("x-forwarded-for");
   if (forwarded) {
     const first = forwarded.split(",")[0]?.trim();
-    if (first && isValidIp(first)) return first;
+    if (first) {
+      const ip = stripPort(first);
+      if (isValidIp(ip)) return ip;
+    }
   }
   const realIp = request.headers.get("x-real-ip")?.trim();
-  if (realIp && isValidIp(realIp)) return realIp;
+  if (realIp) {
+    const ip = stripPort(realIp);
+    if (isValidIp(ip)) return ip;
+  }
   return "unknown";
 }

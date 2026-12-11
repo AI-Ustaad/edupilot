@@ -326,3 +326,48 @@ describe("F3 — one menu definition, one filtering rule", () => {
     }
   });
 });
+
+describe("10 Dec 2026 re-audit #13 — Online Payments reachable + permitted for admin", () => {
+  it("menu contains /admin/payments under Finance with the payments.view gate", () => {
+    const finance = ALL_MENU_GROUPS.find((g) => g.key === "finance");
+    expect(finance).toBeDefined();
+    const item = finance!.items.find((i) => i.path === "/admin/payments");
+    expect(item).toBeDefined();
+    expect(item!.requiredPermission).toBe("payments.view");
+  });
+
+  it("admin holds the payments.* permissions the page and its APIs gate on", () => {
+    for (const perm of ["payments.view", "payments.manage"]) {
+      expect(ROLE_PERMISSIONS.admin).toContain(perm);
+    }
+  });
+
+  it("the admin filtered menu includes /admin/payments", () => {
+    const menu = getFilteredMenu("admin", ROLE_PERMISSIONS.admin, {});
+    const paths = menu.flatMap((g: any) => g.items.map((i: any) => i.path));
+    expect(paths).toContain("/admin/payments");
+  });
+
+});
+
+describe("Top 10 #10 — Report Builder reachable + permitted for admin", () => {
+  it("menu contains /admin/reports with the reports.view gate", () => {
+    const item = ALL_MENU_GROUPS.flatMap((g) => g.items).find(
+      (i) => i.path === "/admin/reports"
+    );
+    expect(item).toBeDefined();
+    expect(item!.requiredPermission).toBe("reports.view");
+  });
+
+  it("admin holds the reports.* permissions the page and its APIs gate on", () => {
+    for (const perm of ["reports.view", "reports.create"]) {
+      expect(ROLE_PERMISSIONS.admin).toContain(perm);
+    }
+  });
+
+  it("the admin filtered menu includes /admin/reports", () => {
+    const menu = getFilteredMenu("admin", ROLE_PERMISSIONS.admin, {});
+    const paths = menu.flatMap((g: any) => g.items.map((i: any) => i.path));
+    expect(paths).toContain("/admin/reports");
+  });
+});

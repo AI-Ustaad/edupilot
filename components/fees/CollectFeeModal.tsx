@@ -15,6 +15,7 @@
 // remaining due.
 "use client";
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { DollarSign, Loader2, Printer, X } from "lucide-react";
 import { useSaveFee } from "@/hooks/useFees";
@@ -298,6 +299,17 @@ export default function CollectFeeModal({ target, isOpen, onClose }: CollectFeeM
                 Collect Rs. {amountDue.toLocaleString()}
               </button>
             </div>
+
+            {/* 10 Dec 2026 re-audit #13: this modal is full-payment only.
+                Instalment plans (2–12) and fee reminders live on the
+                Online Payments page — link it from the fee flow so the
+                admin can split this fee instead of collecting it in full. */}
+            <p className="text-xs text-gray-500 text-center">
+              Need to split this fee?{" "}
+              <Link href="/admin/payments" onClick={handleClose} className="text-blue-600 font-bold hover:underline">
+                Create an instalment plan or manage reminders in Online Payments
+              </Link>
+            </p>
           </>
         )}
       </div>

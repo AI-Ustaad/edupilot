@@ -180,6 +180,15 @@ function SchoolConfigurationContent() {
       establishedYear: generalSettings?.establishedYear,
       classes,
       sectionNames,
+      // 10 Dec 2026 re-audit #42 — ONE source of truth for the section
+      // count: the live section documents from /classes (useClasses), the
+      // same list the /classes page renders as cards (31: 30 real + TEST
+      // CLASS) and the Config Dashboard counts via findAllActive (31).
+      // The old AcademicStructureCard multiplied distinct classes ×
+      // distinct section letters (11 × 3 = 33) — template maths, not a
+      // count: not every class has every section letter. Never derive the
+      // count from the template again.
+      sectionCount: classesData.length,
       subjectCount: base.subjectCount || dashboardData?.configuredSubjects || 8,
       state: "Published" as const,
       stateLabel: "Published",

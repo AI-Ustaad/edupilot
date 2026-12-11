@@ -1,6 +1,6 @@
 "use client";
 import { useState, useMemo } from "react";
-import { Loader2, Plus, Trash2 } from "lucide-react";
+import { Loader2, Plus, Trash2, Eye, X } from "lucide-react";
 import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useClasses } from "@/hooks/useClasses";
@@ -19,6 +19,11 @@ export default function LessonPlannerPage() {
   const createMutation = useCreateLessonPlan();
   const deleteMutation = useDeleteLessonPlan();
   const [planToDelete, setPlanToDelete] = useState<{ id: string; topic: string } | null>(null);
+  // 10 Dec 2026 re-audit #21: the list had no View/Open control (only
+  // Delete), so a saved plan's details could never be read back. The
+  // list query already returns the full record, so the viewer renders
+  // from the loaded row — no extra fetch.
+  const [planToView, setPlanToView] = useState<any | null>(null);
 
   const [form, setForm] = useState({ date: new Date().toISOString().slice(0, 10), classGrade: "", subject: "", topic: "", objective: "", materials: "", notes: "" });
 
@@ -76,6 +81,14 @@ export default function LessonPlannerPage() {
                   <td className="p-4 text-gray-700 font-medium">{p.topic}</td>
                   <td className="p-4 text-right">
                     <button
+                      onClick={() => setPlanToView(p)}
+                      className="text-blue-600 hover:bg-blue-50 p-2 rounded-lg transition"
+                      title="View Lesson Plan"
+                      aria-label={`View lesson plan ${p.topic}`}
+                    >
+                      <Eye size={16} />
+                    </button>
+                    <button
                       onClick={() => setPlanToDelete({ id: p.id, topic: p.topic })}
                       disabled={deleteMutation.isPending && deleteMutation.variables === p.id}
                       className="text-red-500 hover:bg-red-50 p-2 rounded-lg transition disabled:opacity-50"
@@ -109,6 +122,63 @@ export default function LessonPlannerPage() {
         }}
         onCancel={() => setPlanToDelete(null)}
       />
+
+      {/* View lesson plan — read-only details of the saved record. */}
+      {planToView && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-lg max-h-[90vh] flex flex-col overflow-hidden border border-gray-100">
+            <div className="flex items-center justify-between p-6 border-b border-gray-100 bg-gray-50/50">
+              <h2 className="text-xl font-black text-gray-900">Lesson Plan</h2>
+              <button
+                onClick={() => setPlanToView(null)}
+                className="p-2 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded-full transition"
+                aria-label="Close"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-6 space-y-4 text-sm">
+              <div className="flex justify-between border-b border-gray-100 pb-2">
+                <span className="text-gray-500 font-medium">Date</span>
+                <span className="font-bold text-gray-900">{planToView.date || "—"}</span>
+              </div>
+              <div className="flex justify-between border-b border-gray-100 pb-2">
+                <span className="text-gray-500 font-medium">Class</span>
+                <span className="font-bold text-gray-900">{planToView.classGrade || planToView.className || planToView.class || "—"}</span>
+              </div>
+              <div className="flex justify-between border-b border-gray-100 pb-2">
+                <span className="text-gray-500 font-medium">Subject</span>
+                <span className="font-bold text-gray-900">{planToView.subject || "—"}</span>
+              </div>
+              <div className="border-b border-gray-100 pb-2">
+                <span className="text-gray-500 font-medium block mb-1">Topic</span>
+                <span className="font-bold text-gray-900">{planToView.topic || "—"}</span>
+              </div>
+              <div className="border-b border-gray-100 pb-2">
+                <span className="text-gray-500 font-medium block mb-1">Objective</span>
+                <span className="text-gray-900 whitespace-pre-wrap">{planToView.objective || "—"}</span>
+              </div>
+              <div className="border-b border-gray-100 pb-2">
+                <span className="text-gray-500 font-medium block mb-1">Materials</span>
+                <span className="text-gray-900 whitespace-pre-wrap">{planToView.materials || "—"}</span>
+              </div>
+              <div>
+                <span className="text-gray-500 font-medium block mb-1">Notes</span>
+                <span className="text-gray-900 whitespace-pre-wrap">{planToView.notes || "—"}</span>
+              </div>
+            </div>
+            <div className="p-4 border-t border-gray-100 flex justify-end">
+              <button
+                type="button"
+                onClick={() => setPlanToView(null)}
+                className="px-5 py-2.5 rounded-xl font-bold text-sm text-gray-600 hover:bg-gray-100 transition"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

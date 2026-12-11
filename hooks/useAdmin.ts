@@ -34,12 +34,18 @@ export const useSaveAcademicYear = () => {
 };
 
 // 3. Audit Logs
-export const useAuditLogs = () => {
+export const useAuditLogs = (search = "") => {
   const { user } = useAuth();
   const tenantId = user?.tenantId || "unknown";
+  const term = search.trim();
   return useQuery({
-    queryKey: ["audit", tenantId],
-    queryFn: async () => safeArray(await apiClient.get("/audit")),
+    // 10 Dec 2026 re-audit #46: the search term is part of the key and is
+    // sent to the server, which searches a 1000-record window. The old
+    // client-only filter over the latest 100 could never return matches
+    // older than the window ("behavior" → 5, not 8).
+    queryKey: ["audit", tenantId, term],
+    queryFn: async () =>
+      safeArray(await apiClient.get("/audit", { params: term ? { search: term } : {} })),
     enabled: !!tenantId && tenantId !== "unknown",
     staleTime: 30_000,
   });

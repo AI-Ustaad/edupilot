@@ -3,7 +3,7 @@ import { CreateStudentSchema } from "@/dto/CreateStudentDTO";
 import type { CreateStudentDTO, UpdateStudentDTO } from "@/dto";
 import { StudentPersistenceMapper } from "@/lib/mappers/StudentPersistenceMapper";
 import { BusinessError, ValidationError } from "@/errors";
-import { validateGuardianEmail } from "@/lib/validation/contact";
+import { validateGuardianEmail, validateGuardianEmailForUpdate } from "@/lib/validation/contact";
 import { SubscriptionLimitException } from "@/errors/AppError";
 import { StudentRepository } from "@/repositories/student.repository";
 import { AttendanceRepository } from "@/repositories/attendance.repository";
@@ -25,7 +25,7 @@ import { eventBus } from "@/lib/events";
 import { EVENTS } from "@/lib/events/event-types";
 import { logger } from "@/lib/logger/logger";
 import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
-import { dedupeMarksBySubject } from "@/lib/aggregations/shared-metrics";
+import { select360TermMarks } from "@/lib/aggregations/shared-metrics";
 import { invalidateCache } from "@/lib/cache";
 import { findSmallestMissingRollNumber } from "@/lib/students/rollNumbers";
 import { cascadeDeleteStudent } from "@/lib/deletion/cascade";
@@ -335,13 +335,19 @@ export class StudentService implements IStudentService {
       metadata: { ...current.metadata, ...(data.metadata || {}) },
     };
 
-    // Guardian email is REQUIRED on every save (feature #2 follow-up,
-    // 8 Dec 2026): the effective email is the one supplied in this edit,
-    // else the one already stored on the record. Existing records are NOT
-    // migrated — the requirement bites only when a record is saved.
-    const updateEmailCheck = validateGuardianEmail(
-      flatGuardianEmail || flatEmail || merged.contacts?.email || (existing as any).guardianEmail || (existing as any).email || ""
-    );
+    // Guardian email on EDIT (10 Dec 2026 re-audit #9, grandfather rule):
+    // the requirement applies to NEW students only. An edit supplies an
+    // email only when the edit itself provides one; otherwise the stored
+    // value is kept — even when it is empty (real records exist with no
+    // guardian email, and the old "required on every save" rule blocked
+    // every edit of it unless the admin invented an address). A non-empty
+    // supplied email must still be valid. `merged.contacts.email` is NOT
+    // a supplied value: it carries the stored email through the merge.
+    const suppliedEmail =
+      flatGuardianEmail || flatEmail || (data as any)?.contacts?.email || "";
+    const storedEmail =
+      (existing as any).guardianEmail || (existing as any).email || "";
+    const updateEmailCheck = validateGuardianEmailForUpdate(suppliedEmail, storedEmail);
     if (updateEmailCheck.error) {
       throw new ValidationError(updateEmailCheck.error);
     }
@@ -649,12 +655,11 @@ export class StudentService implements IStudentService {
     const safeAttendance = Array.isArray(attendanceRecords) ? attendanceRecords : [];
     const safeFees = Array.isArray(feeRecords) ? feeRecords : [];
     const safeMarks = Array.isArray(marks) ? marks : [];
-    // N25 rework — one row per subject: the 360 "Recent Marks" strip shows
-    // NO term, so per-term dedupe still left English 88 / Mathematics 92
-    // twice each (the same scores exist in "1st Term" AND "Final Exams").
-    // The most recent mark per subject wins; per-exam detail stays on the
-    // Marks/Exams pages. The average below is computed from this list.
-    const dedupedMarks = dedupeMarksBySubject(safeMarks);
+    // 10 Dec 2026 re-audit #11 — the strip is term-scoped to the ledger's
+    // default term ("Final Exams" when present), NOT a recency race across
+    // terms: an older-term English 85 with a newer updatedAt used to beat
+    // the Final Exams 88 the ledger shows. See select360TermMarks.
+    const dedupedMarks = select360TermMarks(safeMarks);
     const safeBehavior = Array.isArray(behaviorLogs) ? behaviorLogs : [];
     const safeTimeline = Array.isArray(timeline) ? timeline : [];
 

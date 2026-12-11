@@ -40,3 +40,23 @@ describe("getClientIp (B20)", () => {
     expect(getClientIp(req())).not.toBe("127.0.0.1");
   });
 });
+
+describe("getClientIp — 10 Dec 2026 re-audit #47 (port-bearing entries)", () => {
+  it("strips the source port a proxy appended to an IPv4 entry", () => {
+    expect(
+      getClientIp(req({ "x-forwarded-for": "203.0.113.7:51234, 198.51.100.1" }))
+    ).toBe("203.0.113.7");
+    expect(getClientIp(req({ "x-real-ip": "198.51.100.9:443" }))).toBe("198.51.100.9");
+  });
+
+  it("unwraps a bracketed IPv6 entry with a port", () => {
+    expect(
+      getClientIp(req({ "x-forwarded-for": "[2001:db8::1]:443, 198.51.100.1" }))
+    ).toBe("2001:db8::1");
+  });
+
+  it("still rejects garbage that merely looks port-like", () => {
+    expect(getClientIp(req({ "x-forwarded-for": "not-an-ip:8080" }))).toBe("unknown");
+    expect(getClientIp(req({ "x-forwarded-for": "999.0.113.7:51234" }))).toBe("unknown");
+  });
+});
