@@ -5,6 +5,7 @@ import React, { createContext, useContext, ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import apiClient from "@/lib/api/client";
 import { SchoolConfigurationViewModel } from "@/types/viewmodels/school-configuration.viewmodel";
+import { useAuth } from "@/context/AuthContext";
 
 interface ConfigContextType {
   config: SchoolConfigurationViewModel | null; // 🚀 FIX: Changed Type to ViewModel
@@ -21,8 +22,12 @@ const ConfigurationContext = createContext<ConfigContextType>({
 });
 
 export function ConfigurationProvider({ children }: { children: ReactNode }) {
+  const { user } = useAuth();
   const { data, isLoading, error } = useQuery({
-    queryKey: ["enterprise-runtime-config"],
+    // Item D: scope the cache to the signed-in identity — an unscoped
+    // key let one account's configuration (or 403) serve the next
+    // account signed in on the same browser.
+    queryKey: ["enterprise-runtime-config", user?.uid ?? null, user?.tenantId ?? null],
     queryFn: async () => {
       const res = await apiClient.get("/settings/school-configuration");
       const payload = res.data?.data ?? res.data;

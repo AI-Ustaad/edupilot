@@ -54,6 +54,16 @@ export interface MenuItemDef {
   path: string;
   requiredPermission?: string;
   featureFlag?: string;
+  /**
+   * Item D (Phase B, 11 Dec 2026): audience restriction, checked before
+   * the tenant-admin bypass and before permissions. Permissions alone
+   * cannot scope navigation — the parent role's health.view/chat.send
+   * (meant for their own child / teacher chat) also matched the admin
+   * Health Records, Teacher Chat, Class Health and AI Assistant items,
+   * so parents saw teacher/admin sections. Items with allowedRoles are
+   * visible only to those roles, whoever else holds the permission.
+   */
+  allowedRoles?: string[];
 }
 
 export interface MenuGroupDef {
@@ -563,12 +573,97 @@ export const ALL_MENU_GROUPS: MenuGroupDef[] = [
         path: "/admin/parents",
         requiredPermission: "parents.manage",
       },
+      // Item D: every /parent/* page gets a menu entry, parent-only.
+      // Before this, only dashboard/chat/health were linked, so a parent
+      // had no navigation to fees/attendance/results/homework/timetable
+      // even though those pages exist.
       {
         id: "parent-portal",
         name: "Parent Dashboard",
         icon: Heart,
         path: "/parent/dashboard",
         requiredPermission: "parents.view",
+        allowedRoles: ["parent"],
+      },
+      {
+        id: "parent-attendance",
+        name: "Attendance",
+        icon: ClipboardCheck,
+        path: "/parent/attendance",
+        requiredPermission: "parents.view",
+        allowedRoles: ["parent"],
+      },
+      {
+        id: "parent-fees",
+        name: "Fees",
+        icon: Wallet,
+        path: "/parent/fees",
+        requiredPermission: "parents.view",
+        allowedRoles: ["parent"],
+      },
+      {
+        id: "parent-results",
+        name: "Results",
+        icon: Award,
+        path: "/parent/results",
+        requiredPermission: "parents.view",
+        allowedRoles: ["parent"],
+      },
+      {
+        id: "parent-homework",
+        name: "Homework",
+        icon: BookOpen,
+        path: "/parent/homework",
+        requiredPermission: "parents.view",
+        allowedRoles: ["parent"],
+      },
+      {
+        id: "parent-assignments",
+        name: "Assignments",
+        icon: FileText,
+        path: "/parent/assignments",
+        requiredPermission: "parents.view",
+        allowedRoles: ["parent"],
+      },
+      {
+        id: "parent-exams",
+        name: "Exams",
+        icon: GraduationCap,
+        path: "/parent/exams",
+        requiredPermission: "parents.view",
+        allowedRoles: ["parent"],
+      },
+      {
+        id: "parent-timetable",
+        name: "Timetable",
+        icon: Clock,
+        path: "/parent/timetable",
+        requiredPermission: "parents.view",
+        allowedRoles: ["parent"],
+      },
+      {
+        id: "parent-documents",
+        name: "Documents",
+        icon: FileText,
+        path: "/parent/documents",
+        requiredPermission: "parents.view",
+        allowedRoles: ["parent"],
+      },
+      {
+        id: "parent-library",
+        name: "Library",
+        icon: BookOpen,
+        path: "/parent/library",
+        requiredPermission: "parents.view",
+        allowedRoles: ["parent"],
+      },
+      {
+        id: "parent-transport",
+        name: "Transport",
+        icon: Bus,
+        path: "/parent/transport",
+        requiredPermission: "parents.view",
+        allowedRoles: ["parent"],
       },
       {
         id: "parent-chat",
@@ -576,6 +671,7 @@ export const ALL_MENU_GROUPS: MenuGroupDef[] = [
         icon: MessageSquare,
         path: "/parent/chat",
         requiredPermission: "parents.view",
+        allowedRoles: ["parent"],
       },
       {
         id: "child-health",
@@ -583,6 +679,7 @@ export const ALL_MENU_GROUPS: MenuGroupDef[] = [
         icon: HeartPulse,
         path: "/parent/health",
         requiredPermission: "health.view",
+        allowedRoles: ["parent"],
       },
     ],
   },
@@ -713,6 +810,18 @@ export function getFilteredMenu(
 ): MenuGroupDef[] {
   return ALL_MENU_GROUPS.map((group) => {
     const filteredItems = group.items.filter((item) => {
+      // 0. Audience restriction (Item D) — before the admin bypass, so
+      // parent-only pages stay out of staff menus, and a hard scope for
+      // the parent role: parents only ever see /parent/* navigation,
+      // even if a future staff item shares one of their permissions
+      // (health.view / chat.send leaked admin+teacher items pre-fix).
+      if (item.allowedRoles && !item.allowedRoles.includes(userRole)) {
+        return false;
+      }
+      if (userRole === "parent" && !item.path.startsWith("/parent/")) {
+        return false;
+      }
+
       // 1. Tenant-admin bypass — one RBAC rule for every admin spelling
       // (admin, schoolAdmin, principal, superAdmin / super_admin /
       // super-admin). Pages and APIs still enforce permissions; the menu

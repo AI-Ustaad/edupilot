@@ -3,14 +3,17 @@ import { useState } from "react";
 import { Loader2, Plus, Trash2, CalendarDays } from "lucide-react";
 import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
-import { useAcademicYears, useSaveAcademicYear } from "@/hooks/useAdmin";
+import { useAcademicYears, useSaveAcademicYear, useSetCurrentAcademicYear } from "@/hooks/useAdmin";
 import { TableSkeleton } from "@/components/Skeletons";
 import { deriveAcademicYearName } from "@/lib/utils/academic-year";
 
 export default function AcademicYearPage() {
   const { data: years = [], isLoading } = useAcademicYears();
   const saveMutation = useSaveAcademicYear();
+  const setCurrentMutation = useSetCurrentAcademicYear();
   const [form, setForm] = useState({ name: "", startDate: "", endDate: "", isCurrent: false });
+  const [pendingCurrent, setPendingCurrent] = useState<any | null>(null);
+  const currentCount = years.filter((y: any) => y.isCurrent).length;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -90,11 +93,12 @@ export default function AcademicYearPage() {
               <th className="p-4 text-slate-600 font-bold">Start Date</th>
               <th className="p-4 text-slate-600 font-bold">End Date</th>
               <th className="p-4 text-slate-600 font-bold">Status</th>
+              <th className="p-4 text-slate-600 font-bold">Actions</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
             {years.length === 0 ? (
-              <tr><td colSpan={4} className="p-10 text-center text-slate-400 font-medium">No academic years added yet.</td></tr>
+              <tr><td colSpan={5} className="p-10 text-center text-slate-400 font-medium">No academic years added yet.</td></tr>
             ) : (
               years.map((year: any) => (
                 <tr key={year.id} className="hover:bg-gray-50 transition-colors">
@@ -110,12 +114,66 @@ export default function AcademicYearPage() {
                       <span className="text-gray-400 text-xs font-bold">Inactive</span>
                     )}
                   </td>
+                  <td className="p-4">
+                    {/* Set Current on every row that is not already the
+                        ONLY current year. Legacy dual-Current data shows
+                        the action on both badged rows too — choosing one
+                        atomically unsets Current on the other. */}
+                    {!(year.isCurrent && currentCount === 1) && (
+                      <RequirePermission permissions={[PERMISSIONS.settings.manage]}>
+                        <button
+                          type="button"
+                          onClick={() => setPendingCurrent(year)}
+                          disabled={setCurrentMutation.isPending}
+                          className="bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 rounded-lg px-3 py-1.5 text-xs font-bold transition disabled:opacity-50"
+                        >
+                          Set Current
+                        </button>
+                      </RequirePermission>
+                    )}
+                  </td>
                 </tr>
               ))
             )}
           </tbody>
         </table>
       </div>
+
+      {pendingCurrent && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label="Confirm current academic year">
+          <div className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6">
+            <h2 className="text-lg font-bold text-slate-800 mb-2">Set current academic year?</h2>
+            <p className="text-sm text-slate-600 mb-6">
+              Make <span className="font-bold text-slate-800">{pendingCurrent.name}</span> the current
+              academic year? Every other year will stop being Current, and pages such as Promote,
+              Exams and Marks will use {pendingCurrent.name}.
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingCurrent(null)}
+                disabled={setCurrentMutation.isPending}
+                className="border border-gray-300 rounded-xl px-4 py-2 text-sm font-bold text-slate-700 hover:bg-gray-50 transition disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={setCurrentMutation.isPending}
+                onClick={() =>
+                  setCurrentMutation.mutate(pendingCurrent.id, {
+                    onSuccess: () => setPendingCurrent(null),
+                  })
+                }
+                className="bg-blue-600 hover:bg-blue-700 text-white rounded-xl px-4 py-2 text-sm font-bold transition disabled:opacity-50 flex items-center gap-2"
+              >
+                {setCurrentMutation.isPending && <Loader2 className="animate-spin" size={15} />}
+                Set Current
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

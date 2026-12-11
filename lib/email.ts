@@ -27,6 +27,18 @@ export interface SendEmailOptions {
   attachments?: EmailAttachment[];
 }
 
+/**
+ * Sender identity. RESEND_FROM_EMAIL lets the owner point sending at
+ * a domain verified in Resend (e.g. "EduPilot <noreply@school.edu>")
+ * without a code change; unset keeps the historical default. The
+ * domain in the from-address MUST be verified in Resend or every
+ * send fails with "The <domain> domain is not verified".
+ */
+export function resolveEmailFrom(): string {
+  const configured = process.env.RESEND_FROM_EMAIL?.trim();
+  return configured ? configured : "EduPilot <noreply@edupilot.com>";
+}
+
 export async function sendEmail(
   to: string,
   subject: string,
@@ -45,7 +57,7 @@ export async function sendEmail(
 
   try {
     const { data, error } = await client.emails.send({
-      from: "EduPilot <noreply@edupilot.com>",
+      from: resolveEmailFrom(),
       to,
       subject,
       html,

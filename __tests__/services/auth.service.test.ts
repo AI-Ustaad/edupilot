@@ -42,6 +42,7 @@ function makeService(overrides: Record<string, any> = {}) {
   };
   const parentsRepo = {
     findByAuthUidOrEmail: jest.fn().mockResolvedValue(null),
+    update: jest.fn().mockResolvedValue(undefined),
     ...overrides.parentsRepo,
   };
   const service = new AuthService(
@@ -160,6 +161,79 @@ describe("AuthService.processLogin — F1-residual fallback", () => {
     await expect(service.processLogin("id-token", CONTEXT)).rejects.toThrow("Firestore unavailable");
     expect(parentsRepo.findByAuthUidOrEmail).not.toHaveBeenCalled();
     expect(userRepo.create).not.toHaveBeenCalled();
+  });
+
+  // Item D (Phase B): an EXISTING wrong profile must self-heal too —
+  // provisioning only fired when no users doc existed, so a parent
+  // minted as guest (or parent with no tenant) stayed blocked forever.
+  it("repairs an existing guest profile from the authoritative parent record", async () => {
+    const guestUser = sessionUser({ role: "guest", tenantId: null });
+    const parentUser = sessionUser({ role: "parent" });
+    const { service, userRepo, parentsRepo } = makeService({
+      parentsRepo: {
+        findByAuthUidOrEmail: jest.fn().mockResolvedValue({
+          id: "legacy-random-doc-id",
+          email: EMAIL,
+          tenantId: TENANT,
+          studentIds: ["student-1"],
+        }),
+      },
+    });
+    userRepo.findByUidWithFallback
+      .mockResolvedValueOnce(guestUser)
+      .mockResolvedValueOnce(parentUser);
+
+    const res = await service.processLogin("id-token", CONTEXT);
+
+    expect(userRepo.upsertRoleAndTenant).toHaveBeenCalledWith(UID, "parent", TENANT);
+    // Legacy parent doc (matched by email only) gets the UID stamped so
+    // UID-keyed parent reads find it.
+    expect(parentsRepo.update).toHaveBeenCalledWith(
+      "legacy-random-doc-id",
+      { userId: UID },
+      TENANT
+    );
+    expect(res.user.role).toBe("parent");
+    expect(res.redirectTo).toBe("/parent/dashboard");
+  });
+
+  it("repairs a parent profile with a missing tenantId", async () => {
+    const brokenParent = sessionUser({ role: "parent", tenantId: null });
+    const parentUser = sessionUser({ role: "parent" });
+    const { service, userRepo } = makeService({
+      parentsRepo: {
+        findByAuthUidOrEmail: jest
+          .fn()
+          .mockResolvedValue({ id: UID, userId: UID, email: EMAIL, tenantId: TENANT }),
+      },
+    });
+    userRepo.findByUidWithFallback
+      .mockResolvedValueOnce(brokenParent)
+      .mockResolvedValueOnce(parentUser);
+
+    const res = await service.processLogin("id-token", CONTEXT);
+
+    expect(userRepo.upsertRoleAndTenant).toHaveBeenCalledWith(UID, "parent", TENANT);
+    expect(res.user.tenantId).toBe(TENANT);
+  });
+
+  it("never re-roles a staff profile that shares an email with a parent record", async () => {
+    const { service, userRepo, parentsRepo } = makeService({
+      userRepo: {
+        findByUidWithFallback: jest.fn().mockResolvedValue(sessionUser({ role: "admin" })),
+      },
+      parentsRepo: {
+        findByAuthUidOrEmail: jest
+          .fn()
+          .mockResolvedValue({ id: UID, email: EMAIL, tenantId: TENANT }),
+      },
+    });
+
+    const res = await service.processLogin("id-token", CONTEXT);
+
+    expect(res.user.role).toBe("admin");
+    expect(userRepo.upsertRoleAndTenant).not.toHaveBeenCalled();
+    expect(parentsRepo.findByAuthUidOrEmail).not.toHaveBeenCalled();
   });
 
   it("still rejects an invalid token with InvalidTokenError", async () => {

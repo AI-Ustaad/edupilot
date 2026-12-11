@@ -45,14 +45,29 @@ export class ParentsService implements IParentService {
     this.authService = authService ?? new AuthService();
   }
 
+  // Item D: new parent documents are stored under the Auth UID, but
+  // legacy records carry the UID in `userId` under a different doc ID.
+  // A findById-only lookup returned no children for those parents even
+  // though the record (and its studentIds) existed. Fall back to the
+  // UID lookup, tenant-checked so another tenant's record never leaks.
+  private async resolveParentDoc(userId: string, tenantId: string) {
+    const byId = await this.repository.findById(userId, tenantId);
+    if (byId) return byId;
+    const byUid = await this.repository.findByAuthUidOrEmail(userId);
+    if (!byUid) return null;
+    const docTenant = (byUid as any).tenantId ?? (byUid as any).schoolId;
+    if (docTenant !== tenantId) return null;
+    return byUid;
+  }
+
   async getParent(userId: string, tenantId: string): Promise<ParentEntity | null> {
-    const doc = await this.repository.findById(userId, tenantId);
+    const doc = await this.resolveParentDoc(userId, tenantId);
     if (!doc) return null;
     return ParentPersistenceMapper.fromFirestore(doc);
   }
 
   async getChildren(userId: string, tenantId: string): Promise<Student[]> {
-    const parent = await this.repository.findById(userId, tenantId);
+    const parent = await this.resolveParentDoc(userId, tenantId);
     if (!parent || !parent.studentIds || parent.studentIds.length === 0) {
       return [];
     }
@@ -62,12 +77,12 @@ export class ParentsService implements IParentService {
   }
 
   async getChildIds(userId: string, tenantId: string): Promise<string[]> {
-    const parent = await this.repository.findById(userId, tenantId);
+    const parent = await this.resolveParentDoc(userId, tenantId);
     return parent?.studentIds || [];
   }
 
   async isParentOf(userId: string, studentId: string, tenantId: string): Promise<boolean> {
-    const parent = await this.repository.findById(userId, tenantId);
+    const parent = await this.resolveParentDoc(userId, tenantId);
     return parent?.studentIds?.includes(studentId) ?? false;
   }
 

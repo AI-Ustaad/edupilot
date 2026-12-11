@@ -9,6 +9,7 @@ import { safeArray, safeObject } from "@/lib/api/safeResponse";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/components/ToastProvider";
 import { TableSkeleton } from "@/components/Skeletons";
+import { formatDateTime } from "@/lib/utils/format-date-time";
 
 // Parent email alerts (feature #2): per-type email toggles, delivery log
 // + admin test action. Absence, fee-due, results and payment-receipt
@@ -150,7 +151,9 @@ export default function EmailAlertsPage() {
           <p className="text-sm text-gray-600">
             Sends a test email only to the address you type — never to real parents. Use it to confirm
             delivery to a real inbox. If it fails with “Email service not configured”, the Resend key
-            (RESEND_API_KEY) is missing in the production environment.
+            (RESEND_API_KEY) is missing in the production environment. If it fails with “domain is not
+            verified”, verify the sender domain in Resend or set RESEND_FROM_EMAIL to an address on a
+            verified domain.
           </p>
           <div className="flex flex-col sm:flex-row gap-2">
             <input
@@ -203,7 +206,7 @@ export default function EmailAlertsPage() {
                   {deliveries.map((d: any) => (
                     <tr key={d.id} className="border-b last:border-0">
                       <td className="py-2 pr-2 whitespace-nowrap">
-                        {d.createdAt ? new Date(d.createdAt).toLocaleString() : "—"}
+                        {formatDateTime(d.createdAt)}
                       </td>
                       <td className="py-2 pr-2">{TYPE_LABELS[d.type] || d.type || "—"}</td>
                       <td className="py-2 pr-2">{d.studentName || "—"}</td>

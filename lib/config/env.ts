@@ -25,6 +25,7 @@ const optionalEnvVars = [
   "UPSTASH_REDIS_REST_URL",
   "UPSTASH_REDIS_REST_TOKEN",
   "RESEND_API_KEY",
+  "RESEND_FROM_EMAIL",
 ] as const;
 
 type RequiredEnvVar = typeof requiredEnvVars[number];
