@@ -218,15 +218,15 @@ function LoginContent() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
-      <div className="w-full max-w-md p-8 bg-white rounded-2xl shadow-lg border border-slate-100">
+    <div className="flex min-h-screen items-center justify-center ep-hero-bg px-4 py-10">
+      <div className="w-full max-w-md p-8 bg-white/95 backdrop-blur-xl rounded-3xl shadow-2xl border border-white/40">
         
         <div className="flex flex-col items-center mb-8">
-          <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-blue-600 mb-3 shadow-md">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl mb-3 shadow-lg" style={{ background: "var(--ep-grad-primary)" }}>
             <span className="text-2xl font-black text-white">E</span>
           </div>
           <h1 className="text-2xl font-black text-slate-900 tracking-tight">EduPilot SaaS Login</h1>
-          <p className="text-sm text-slate-500 mt-1">Sign in with your email or social identity</p>
+          <p className="text-sm font-medium text-slate-700 mt-1">Sign in with your email or social identity</p>
         </div>
         
         {error && (
@@ -246,13 +246,13 @@ function LoginContent() {
         <form onSubmit={handleEmailLogin} className="space-y-4">
           <div className="relative">
             <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
-              <Mail className="h-5 w-5 text-slate-400" />
+              <Mail className="h-5 w-5 text-slate-600" />
             </div>
             <input
               type="email"
               required
               placeholder="Email address"
-              className="block w-full rounded-xl border border-slate-200 py-3 pl-10 text-slate-900 shadow-sm focus:border-blue-600 focus:ring-1 focus:ring-blue-600 sm:text-sm outline-none transition disabled:bg-slate-100"
+              className="block w-full rounded-xl border border-slate-300 bg-white py-3 pl-10 text-slate-900 placeholder:text-slate-600 shadow-sm focus:border-blue-600 focus:ring-1 focus:ring-blue-600 sm:text-sm outline-none transition disabled:bg-slate-100"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               disabled={isLoading}
@@ -261,13 +261,13 @@ function LoginContent() {
 
           <div className="relative">
             <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
-              <Lock className="h-5 w-5 text-slate-400" />
+              <Lock className="h-5 w-5 text-slate-600" />
             </div>
             <input
               type="password"
               required
               placeholder="Password"
-              className="block w-full rounded-xl border border-slate-200 py-3 pl-10 text-slate-900 shadow-sm focus:border-blue-600 focus:ring-1 focus:ring-blue-600 sm:text-sm outline-none transition disabled:bg-slate-100"
+              className="block w-full rounded-xl border border-slate-300 bg-white py-3 pl-10 text-slate-900 placeholder:text-slate-600 shadow-sm focus:border-blue-600 focus:ring-1 focus:ring-blue-600 sm:text-sm outline-none transition disabled:bg-slate-100"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               disabled={isLoading}
@@ -276,7 +276,8 @@ function LoginContent() {
 
           <button 
             type="submit"
-            className="flex w-full justify-center items-center gap-2 rounded-xl bg-blue-600 px-4 py-3 text-sm font-bold text-white shadow-sm hover:bg-blue-700 disabled:opacity-60 transition-all cursor-pointer"
+            className="flex w-full justify-center items-center gap-2 rounded-xl px-4 py-3 text-sm font-bold text-white shadow-lg hover:opacity-90 disabled:opacity-60 transition-all cursor-pointer"
+            style={{ background: "var(--ep-grad-primary)" }}
             disabled={isLoading}
           >
             {isLoading && <Loader2 className="h-4 w-4 animate-spin" />}
@@ -290,7 +291,7 @@ function LoginContent() {
             <div className="w-full border-t border-slate-200"></div>
           </div>
           <div className="relative flex justify-center text-xs font-bold uppercase tracking-wider">
-            <span className="bg-white px-3 text-slate-400">or connect with</span>
+            <span className="bg-white px-3 text-slate-600">or connect with</span>
           </div>
         </div>
 
@@ -333,8 +334,8 @@ function LoginContent() {
 export default function EnterpriseLogin() {
   return (
     <Suspense fallback={
-      <div className="flex min-h-screen items-center justify-center bg-slate-50">
-        <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
+      <div className="flex min-h-screen items-center justify-center ep-hero-bg">
+        <Loader2 className="h-8 w-8 animate-spin text-white" />
       </div>
     }>
       <LoginContent />

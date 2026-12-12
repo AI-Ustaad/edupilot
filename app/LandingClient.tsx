@@ -8,6 +8,8 @@ import {
   ArrowRight, Sparkles, CheckCircle2, ClipboardList, MessageCircle,
 } from "lucide-react";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
+import { useAuth } from "@/context/AuthContext";
+import { resolveAuthenticatedHome } from "@/lib/api/client";
 
 /**
  * Landing page — Phase 2 (2027) redefine.
@@ -38,6 +40,21 @@ const MODULES = ["Students", "Fees", "Attendance", "Exams", "Timetable", "Staff 
 
 export default function LandingClient() {
   const reduce = useReducedMotion();
+  const { user, loading: authLoading } = useAuth();
+
+  // Signed-in visitors go to their role home (parent →
+  // /parent/dashboard, guest/no-tenant → /onboarding, everyone else
+  // → /dashboard, mirroring the login page). Logged-out visitors
+  // stay on the landing page — the /auth/me probe's 401 must not
+  // bounce them to /login (see shouldRedirectToLogin in
+  // lib/api/client.ts).
+  useEffect(() => {
+    if (authLoading) return;
+    const destination = resolveAuthenticatedHome(user);
+    if (destination) {
+      window.location.href = destination;
+    }
+  }, [user, authLoading]);
   const [open, setOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const { scrollYProgress } = useScroll();
