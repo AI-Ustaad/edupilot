@@ -14,6 +14,10 @@ import { useConfigurationDashboard } from "@/hooks/useConfigurationDashboard";
 import { useClasses } from "@/hooks/useClasses";
 import type { SchoolConfigurationViewModel } from "@/types/viewmodels/school-configuration.viewmodel";
 import { formatClassLabel, normalizeSectionName } from "@/lib/utils/formatClassLabel";
+import {
+  deriveConfigurationState,
+  formatPublishedDateLabel,
+} from "@/lib/mappers/configuration.viewmodel.mapper";
 import { PageHeader } from "./components/PageHeader";
 import { SchoolProfileCard } from "./components/SchoolProfileCard";
 import { AcademicStructureCard } from "./components/AcademicStructureCard";
@@ -110,11 +114,28 @@ function SchoolConfigurationContent() {
 
     const latestHistory = history[0];
     const activeVersionLabel = latestHistory?.versionLabel || base.versionLabel || "Not recorded";
+    // Batch 5: the API serves the raw stored configuration (no
+    // stateLabel/completionLabel fields) when health is CONFIGURED,
+    // so derive the status card from stored evidence: stored state,
+    // else stored publishedAt (view-model, version, or metadata),
+    // else a latest history publish event. No evidence at all shows
+    // honest "Not recorded" — never "N/A", never invented Published.
+    const rawBase = base as SchoolConfigurationViewModel & {
+      version?: { publishedAt?: string };
+      metadata?: { publishedAt?: string };
+    };
+    const storedPublishedAt =
+      rawBase.publishedAt || rawBase.version?.publishedAt || rawBase.metadata?.publishedAt;
+    const derivedState = deriveConfigurationState({
+      state: base.state,
+      publishedAt: storedPublishedAt,
+      latestHistoryReason: latestHistory?.reason,
+    });
+    // "Published At" shows the date alone: latest history date first,
+    // then the stored publishedAt; missing/invalid → "Not recorded".
     const activeCompletionLabel = latestHistory?.formattedDate
-      ? `Completed ${latestHistory.formattedDate}`
-      : (base.completionLabel && !base.completionLabel.includes("August 24")
-          ? base.completionLabel
-          : "Not recorded");
+      ? latestHistory.formattedDate
+      : formatPublishedDateLabel(storedPublishedAt);
 
     return {
       ...base,
@@ -138,10 +159,11 @@ function SchoolConfigurationContent() {
       // count from the template again.
       sectionCount: classesData.length,
       subjectCount: base.subjectCount || dashboardData?.configuredSubjects || 8,
-      // Batch 4 item 2: state from the stored configuration (via
-      // base), never hardcoded "Published".
-      state: base.state,
-      stateLabel: base.stateLabel, 
+      // Batch 4 item 2 + batch 5: state from stored evidence only
+      // (stored state / publishedAt / publish history), never
+      // hardcoded "Published" and never "N/A" beside real history.
+      state: derivedState?.state ?? base.state,
+      stateLabel: derivedState?.stateLabel ?? base.stateLabel ?? "Not recorded",
       versionLabel: activeVersionLabel,
       completionLabel: activeCompletionLabel,
     };

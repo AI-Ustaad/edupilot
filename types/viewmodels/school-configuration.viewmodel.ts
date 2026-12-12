@@ -34,7 +34,7 @@ export interface SchoolConfigurationViewModel extends BaseViewModel {
   versionNumber: number;
   versionLabel: string; // e.g., "Version 4"
   publishedAt?: string;
-  completionLabel: string; // e.g., "Completed 15 July 2026"
+  completionLabel: string; // published date alone, e.g. "August 24, 2026", or "Not recorded"
   
   // Features
   enabledFeatures: string[];
