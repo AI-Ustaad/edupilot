@@ -4,6 +4,7 @@ import apiClient from "@/lib/api/client";
 import { safeArray } from "@/lib/api/safeResponse";
 import { useAuth } from "@/context/AuthContext";
 import type { SaveMarkInput } from "@/validators/marks";
+import { queueOffline } from "@/components/gap/OfflineQueueBanner";
 
 // Fetch Marks by Class, Section, Term, (Optional) Subject
 export const useMarks = (classGrade: string, section: string, term: string, subject?: string) => {
@@ -29,6 +30,11 @@ export const useSaveMarks = () => {
   const tenantId = user?.tenantId || "unknown";
   return useMutation({
     mutationFn: async (data: SaveMarkInput) => {
+      // Gap point 8: offline-first marks queue, sync on reconnect.
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        queueOffline({ id: `marks-${Date.now()}`, kind: "marks", payload: data, queuedAt: new Date().toISOString() });
+        return { queuedOffline: 1 } as any;
+      }
       return apiClient.post("/marks", data);
     },
     onSuccess: () => {

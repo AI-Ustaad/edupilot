@@ -6,6 +6,7 @@ import { QueryKeys } from "@/lib/api/queryKeys";
 import { useAuth } from "@/context/AuthContext";
 import type { MarkAttendanceInput } from "@/validators/attendance";
 import type { Attendance } from "@/types/attendance";
+import { queueOffline } from "@/components/gap/OfflineQueueBanner";
 
 // 🔄 Fetch Attendance by Class, Section, Date
 export const useAttendance = (classGrade: string, section: string, date: string) => {
@@ -31,6 +32,14 @@ export const useSaveAttendance = () => {
 
   return useMutation({
     mutationFn: async (data: MarkAttendanceInput | MarkAttendanceInput[]) => {
+      // Gap point 8: offline-first — queue on device, sync on reconnect.
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        const rows = Array.isArray(data) ? data : [data];
+        for (const row of rows as any[]) {
+          queueOffline({ id: `att-${Date.now()}-${row.studentId}`, kind: "attendance", payload: row, queuedAt: new Date().toISOString() });
+        }
+        return { queuedOffline: rows.length } as any;
+      }
       return apiClient.post("/attendance", data);
     },
     onSuccess: (_data, variables) => {

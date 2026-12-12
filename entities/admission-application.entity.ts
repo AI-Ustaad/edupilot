@@ -14,9 +14,15 @@
 //   application can never become "enrolled" without approval + a student
 //   record. rejected and enrolled are terminal.
 
+// Gap point 4 (Dec 2026): full CRM pipeline — inquiry(new) -> contacted
+// -> visit -> test -> documents -> offer(approved) -> enrolled, lost
+// (rejected) exits any pre-offer stage. Legacy stage names kept so
+// existing records/tracker keep working.
 export const ADMISSION_STAGES = [
   "new",
   "contacted",
+  "visit",
+  "test",
   "documents",
   "approved",
   "rejected",
@@ -29,8 +35,10 @@ export const ADMISSION_STAGE_TRANSITIONS: Record<
   AdmissionApplicationStage,
   AdmissionApplicationStage[]
 > = {
-  new: ["contacted", "rejected"],
-  contacted: ["documents", "rejected"],
+  new: ["contacted", "visit", "rejected"],
+  contacted: ["visit", "test", "documents", "rejected"],
+  visit: ["test", "documents", "rejected"],
+  test: ["documents", "approved", "rejected"],
   documents: ["approved", "rejected"],
   approved: ["enrolled"],
   rejected: [],
@@ -39,11 +47,13 @@ export const ADMISSION_STAGE_TRANSITIONS: Record<
 
 /** Human label for a pipeline stage (admin board + public tracker). */
 export const ADMISSION_STAGE_LABELS: Record<AdmissionApplicationStage, string> = {
-  new: "New",
+  new: "Inquiry",
   contacted: "Contacted",
+  visit: "Visit",
+  test: "Test",
   documents: "Documents",
-  approved: "Approved",
-  rejected: "Rejected",
+  approved: "Offer",
+  rejected: "Lost",
   enrolled: "Enrolled",
 };
 
@@ -51,6 +61,8 @@ export const ADMISSION_STAGE_LABELS: Record<AdmissionApplicationStage, string> =
 export const ADMISSION_TRACKER_STAGES: AdmissionApplicationStage[] = [
   "new",
   "contacted",
+  "visit",
+  "test",
   "documents",
   "approved",
   "enrolled",
@@ -98,7 +110,8 @@ export interface AdmissionApplication {
   classAppliedFor: string;
   previousSchool: string;
   address: string;
-  source: "public-portal";
+  source: string;
+  followUpDate?: string | null;
   stage: AdmissionApplicationStage;
   notes: ApplicationNote[];
   /** Set on enrolment: the created student document id. */

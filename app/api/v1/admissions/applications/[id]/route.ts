@@ -88,7 +88,16 @@ export const PATCH = withErrorHandler(
             return createSuccessResponse(updated, { message: "Note added" });
           }
 
-          return createErrorResponse(400, "Provide a stage to move to or a note to add");
+          if (body?.followUpDate !== undefined || typeof body?.source === "string") {
+            const updated = await service.updateCrmFields(
+              tenantId, applicationId,
+              { followUpDate: body.followUpDate ?? null, source: body.source },
+              user.uid
+            );
+            return createSuccessResponse(updated, { message: "Follow-up updated" });
+          }
+
+          return createErrorResponse(400, "Provide a stage, a note, or a follow-up date");
         }
       )
     )

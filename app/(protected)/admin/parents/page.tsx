@@ -28,6 +28,8 @@ import { useStudents } from "@/hooks/useStudents";
 import { useParents, useCreateParent, useDeleteParent, useResetParentPassword } from "@/hooks/useParents";
 import { TableSkeleton } from "@/components/ui/skeleton/TableSkeleton";
 import { useToast } from "@/components/ToastProvider";
+import WhatsAppButton from "@/components/gap/WhatsAppButton";
+import { WA_TEMPLATES } from "@/lib/gap/core";
 import {
   resolvePhoneForEdit,
   resolvePhoneForParentCreate,
@@ -453,9 +455,11 @@ export default function ManageParents() {
                       </td>
                       <td className="p-4 text-xs space-y-1">
                         {parent.phone && parent.phone !== "—" && (
-                          <div className="flex items-center gap-1.5 text-gray-700 font-medium">
+                          <div className="flex items-center gap-2 text-gray-700 font-medium">
                             <Phone size={13} className="text-gray-400" />
                             {parent.phone}
+                            <WhatsAppButton phone={parent.phone} label="WhatsApp"
+                              message={WA_TEMPLATES.result("School", parent.students?.[0]?.name || parent.fullName)} />
                           </div>
                         )}
                         {parent.email && parent.email !== "—" && (

@@ -104,6 +104,18 @@ export default function EmailAlertsPage() {
           </p>
         </div>
 
+        {/* Gap point 3: domain-verification checklist (owner step). */}
+        <div className="bg-amber-50 border border-amber-200 rounded-lg p-4 space-y-2">
+          <h2 className="font-semibold text-amber-900">Domain verification checklist (owner step)</h2>
+          <ol className="list-decimal ml-6 text-sm text-amber-900 space-y-1">
+            <li>Own a domain (e.g. yourschool.edu.pk) — a *.vercel.app address can never be verified.</li>
+            <li>Resend → Domains → Add domain → add the DKIM/SPF DNS records shown.</li>
+            <li>Wait until Resend shows the domain as Verified.</li>
+            <li>Vercel env: RESEND_FROM_EMAIL=EduPilot &lt;noreply@yourdomain&gt; + RESEND_API_KEY from the same Resend account, then redeploy.</li>
+            <li>Use the test send on this page — the delivery log must show &quot;sent&quot;.</li>
+          </ol>
+        </div>
+
         <div className="bg-white rounded-lg shadow p-4 space-y-3">
           <h2 className="font-semibold">Email alert types</h2>
           <p className="text-sm text-gray-600">

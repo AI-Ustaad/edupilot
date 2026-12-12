@@ -18,10 +18,17 @@ import {
   ADMISSION_STAGE_TRANSITIONS,
 } from "@/entities/admission-application.entity";
 import type { AdmissionApplicationStage } from "@/entities/admission-application.entity";
+import { ColourTabs } from "@/components/ui/design-system";
+import WhatsAppButton from "@/components/gap/WhatsAppButton";
+import { WA_TEMPLATES, overdueFollowUps, ADMISSION_SOURCES } from "@/lib/gap/core";
+import apiClient from "@/lib/api/client";
+import { useQueryClient } from "@tanstack/react-query";
 
 const STAGE_BADGE: Record<AdmissionApplicationStage, string> = {
   new: "bg-blue-100 text-blue-700",
   contacted: "bg-amber-100 text-amber-700",
+  visit: "bg-cyan-100 text-cyan-700",
+  test: "bg-violet-100 text-violet-700",
   documents: "bg-purple-100 text-purple-700",
   approved: "bg-green-100 text-green-700",
   rejected: "bg-red-100 text-red-700",
@@ -38,6 +45,9 @@ function AdmissionsCrm() {
   const [stageFilter, setStageFilter] = useState<AdmissionApplicationStage | "all">("all");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [noteDraft, setNoteDraft] = useState("");
+  const [inquiry, setInquiry] = useState<any>({ source: "walk-in" });
+  const [creating, setCreating] = useState(false);
+  const queryClient = useQueryClient();
 
   const { data: applications = [], isLoading } = useApplications(stageFilter);
   // Counts come from the unfiltered list — the filtered list above only
@@ -83,31 +93,65 @@ function AdmissionsCrm() {
     enrollMutation.mutate({ id: selected.id });
   };
 
+  const overdue = overdueFollowUps(allApplications as any[]);
+  const createInquiry = async () => {
+    setCreating(true);
+    try {
+      await apiClient.post("/admissions/applications", inquiry);
+      setInquiry({ source: "walk-in" });
+      queryClient.invalidateQueries();
+    } finally { setCreating(false); }
+  };
+  const setFollowUp = async (id: string, followUpDate: string) => {
+    await apiClient.patch(`/admissions/applications/${id}`, { followUpDate });
+    queryClient.invalidateQueries();
+  };
+
   if (isLoading) {
     return <TableSkeleton rows={4} cols={4} />;
   }
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-2">
-        {(["all", ...ADMISSION_STAGES] as const).map((stage) => (
-          <button
-            key={stage}
-            onClick={() => {
-              setStageFilter(stage);
-              setSelectedId(null);
-            }}
-            className={`px-3 py-1.5 rounded-full text-sm font-bold border transition ${
-              stageFilter === stage
-                ? "bg-gray-900 text-white border-gray-900"
-                : "bg-white text-gray-700 border-gray-200 hover:border-gray-400"
-            }`}
-          >
-            {stage === "all" ? "All" : ADMISSION_STAGE_LABELS[stage]} ({counts[stage] ?? 0})
-          </button>
-        ))}
-      </div>
-
+      <ColourTabs ariaLabel="Admission stages" value={stageFilter}
+        onChange={(v) => { setStageFilter(v as any); setSelectedId(null); }}
+        tabs={([ "all", ...ADMISSION_STAGES] as const).map((stage) => ({
+          id: stage, label: `${stage === "all" ? "All" : ADMISSION_STAGE_LABELS[stage]} (${counts[stage] ?? 0})`,
+        }))} />
+      {overdue.length > 0 && (
+        <div className="bg-red-50 border border-red-200 rounded-2xl p-4">
+          <p className="font-black text-red-700">Overdue follow-ups ({overdue.length})</p>
+          <ul className="text-sm mt-2 space-y-1">
+            {overdue.map((a: any) => (
+              <li key={a.id} className="flex flex-wrap items-center gap-3">
+                <button className="font-bold underline" onClick={() => setSelectedId(a.id)}>{a.studentFirstName} {a.studentLastName}</button>
+                <span className="text-red-600">due {formatDate(a.followUpDate)} · {a.source || "public-portal"}</span>
+                <WhatsAppButton phone={a.guardianPhone} label="Follow up" message={WA_TEMPLATES.admissionFollowUp("School", `${a.studentFirstName} ${a.studentLastName}`)} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <RequirePermission permissions={[PERMISSIONS.admissions.create]}>
+        <div className="bg-white border border-gray-200 rounded-2xl p-4 flex flex-wrap gap-3 items-end">
+          <p className="w-full font-black">New inquiry (walk-in / phone / WhatsApp)</p>
+          {([["studentFirstName","Student first name"],["studentLastName","Last name"],["guardianName","Guardian"],["guardianPhone","Guardian mobile"],["guardianEmail","Guardian email"],["classAppliedFor","Class applied for"]] as const).map(([k,label]) => (
+            <label key={k} className="text-sm font-semibold">{label}
+              <input className="mt-1 block rounded-xl border border-gray-300 px-3 py-2" value={inquiry[k] || ""}
+                onChange={(e) => setInquiry({ ...inquiry, [k]: e.target.value })} /></label>
+          ))}
+          <label className="text-sm font-semibold">Source
+            <select className="mt-1 block rounded-xl border border-gray-300 px-3 py-2" value={inquiry.source}
+              onChange={(e) => setInquiry({ ...inquiry, source: e.target.value })}>
+              {ADMISSION_SOURCES.map((src) => <option key={src} value={src}>{src}</option>)}
+            </select></label>
+          <label className="text-sm font-semibold">Follow-up date
+            <input type="date" className="mt-1 block rounded-xl border border-gray-300 px-3 py-2"
+              onChange={(e) => setInquiry({ ...inquiry, followUpDate: e.target.value })} /></label>
+          <button disabled={creating} onClick={createInquiry}
+            className="rounded-xl bg-emerald-600 px-5 py-2.5 font-bold text-white disabled:opacity-50">Add inquiry</button>
+        </div>
+      </RequirePermission>
       {applications.length === 0 ? (
         <div className="bg-white border border-gray-200 rounded-2xl p-10 text-center text-gray-400 font-medium shadow-sm">
           No applications{stageFilter !== "all" ? ` in “${ADMISSION_STAGE_LABELS[stageFilter as AdmissionApplicationStage]}”` : ""} yet.
@@ -168,6 +212,13 @@ function AdmissionsCrm() {
                     <div className="flex justify-between"><dt className="text-gray-500">Guardian email</dt><dd className="break-all">{selected.guardianEmail}</dd></div>
                     <div className="flex justify-between"><dt className="text-gray-500">Address</dt><dd>{selected.address || "—"}</dd></div>
                     <div className="flex justify-between"><dt className="text-gray-500">Applied</dt><dd>{formatDate(selected.submittedAt)}</dd></div>
+                    <div className="flex justify-between"><dt className="text-gray-500">Source</dt><dd>{selected.source || "public-portal"}</dd></div>
+                    <div className="flex justify-between items-center"><dt className="text-gray-500">Follow-up</dt>
+                      <dd><input type="date" className="rounded-lg border border-gray-300 px-2 py-1 text-sm"
+                        defaultValue={(selected.followUpDate || "").slice(0, 10)}
+                        onChange={(e) => setFollowUp(selected.id, e.target.value)} /></dd></div>
+                    <div className="pt-1"><WhatsAppButton phone={selected.guardianPhone} label="WhatsApp guardian (free)"
+                      message={WA_TEMPLATES.admissionFollowUp("School", `${selected.studentFirstName} ${selected.studentLastName}`)} /></div>
                     {selected.studentId && (
                       <div className="flex justify-between"><dt className="text-gray-500">Student ID</dt><dd>{selected.studentId}</dd></div>
                     )}
@@ -356,7 +407,7 @@ export default function AdmissionsPage() {
         <h1 className="text-2xl font-black text-gray-900">Admissions CRM</h1>
         <p className="text-gray-600 font-medium mt-1">
           Online applications from the public portal (<span className="font-bold">/admissions</span>) move
-          through New → Contacted → Documents → Approved → Enrolled.
+          through Inquiry → Contacted → Visit → Test → Documents → Offer → Enrolled (Lost exits early).
         </p>
       </div>
 
