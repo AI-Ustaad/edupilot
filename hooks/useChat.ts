@@ -1,6 +1,6 @@
 // hooks/useChat.ts
 import { useEffect, useState } from "react";
-import { collection, query, where, onSnapshot, orderBy, addDoc, serverTimestamp } from "firebase/firestore";
+import { collection, query, where, onSnapshot, orderBy, limitToLast, addDoc, serverTimestamp } from "firebase/firestore";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/context/AuthContext";
 import { logger } from "@/lib/logger/logger";
@@ -18,6 +18,12 @@ export const useRealtimeChat = (otherUserId: string) => {
       return;
     }
 
+    // Thread switch: clear stale messages and show the spinner again
+    // (12 Dec 2026 audit — loading was never reset, so switches flashed
+    // the previous thread / "No messages yet").
+    setMessages([]);
+    setLoading(true);
+
     // ایک منفرد Chat ID بنائیں (دونوں یوزرز کے IDs کو Sort کر کے)
     const chatId = [user.uid, otherUserId].sort().join("_");
 
@@ -25,7 +31,10 @@ export const useRealtimeChat = (otherUserId: string) => {
       collection(db, "chat_messages"),
       where("chatId", "==", chatId),
       where("tenantId", "==", user.tenantId),
-      orderBy("createdAt", "asc")
+      orderBy("createdAt", "asc"),
+      // Bound the listener to the latest 100 messages — an unbounded
+      // thread history re-downloads on every open.
+      limitToLast(100)
     );
 
     // 🚀 Live Listener

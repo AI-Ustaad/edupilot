@@ -27,15 +27,11 @@ export class LeaveService {
   }
 
   async findAllByTenant(tenantId: string): Promise<(LeaveRequest & { id: string })[]> {
-    const list = await this.leaveRepo.findAll(tenantId);
-    const cleanList: (LeaveRequest & { id: string })[] = [];
-    for (const l of list) {
-      if (l.id === "3Rl6b5i6" || String(l.reason || "").includes("TEST — Audit leave") || String(l.notes || "").includes("TEST — Audit leave")) {
-        this.leaveRepo.delete(l.id, tenantId).catch(() => {});
-      } else {
-        cleanList.push(l);
-      }
-    }
+    // 12 Dec 2026: list reads are pure reads — the old TEST-residue
+    // prune deleted records on every list fetch (same defect class as
+    // N29 homework / N21 bus). TEST data is never deleted without an
+    // explicit owner order; cleanup belongs in admin clean-stuck-data.
+    const cleanList = [...(await this.leaveRepo.findAll(tenantId))];
     cleanList.sort((a, b) => {
       if (a.status === "pending" && b.status !== "pending") return -1;
       if (a.status !== "pending" && b.status === "pending") return 1;
@@ -47,16 +43,11 @@ export class LeaveService {
   }
 
   async findPendingByTenant(tenantId: string): Promise<(LeaveRequest & { id: string })[]> {
-    const list = await this.leaveRepo.findPendingByTenant(tenantId);
-    const cleanList: (LeaveRequest & { id: string })[] = [];
-    for (const l of list) {
-      if (l.id === "3Rl6b5i6" || String(l.reason || "").includes("TEST — Audit leave") || String(l.notes || "").includes("TEST — Audit leave")) {
-        this.leaveRepo.delete(l.id, tenantId).catch(() => {});
-      } else {
-        cleanList.push(l);
-      }
-    }
-    return cleanList;
+    // 12 Dec 2026: list reads are pure reads — the old TEST-residue
+    // prune deleted records on every list fetch (same defect class as
+    // N29 homework / N21 bus). TEST data is never deleted without an
+    // explicit owner order; cleanup belongs in admin clean-stuck-data.
+    return this.leaveRepo.findPendingByTenant(tenantId);
   }
 
   async createLeaveRequest(data: Omit<LeaveRequest, "id" | "tenantId">, tenantId: string, userId?: string): Promise<string> {

@@ -79,17 +79,12 @@ export class AssignmentService implements IAssignmentService {
   }
 
   async listAssignments(tenantId: string, page = 1, limit = 50): Promise<{ data: (Assignment & { id: string })[]; total: number; page: number; totalPages: number }> {
+    // 12 Dec 2026: list reads are pure reads — the old TEST-residue
+    // prune deleted records on every list fetch (same defect class as
+    // N29 homework / N21 bus). TEST data is never deleted without an
+    // explicit owner order; cleanup belongs in admin clean-stuck-data.
     const result = await this.repo.paginate(tenantId, page, limit, "createdAt", "desc");
-    const cleanData: (Assignment & { id: string })[] = [];
-    for (const a of result.data) {
-      // Clean only specific stuck test residue from the 23 Nov audit
-      if (String(a.title || "").trim() === "TEST — Audit Assignment") {
-        this.repo.delete(a.id, tenantId).catch(() => {});
-      } else {
-        cleanData.push(a);
-      }
-    }
-    return { ...result, data: cleanData, total: cleanData.length };
+    return { ...result, total: result.data.length };
   }
 
   async getAssignmentById(id: string, tenantId: string): Promise<(Assignment & { id: string }) | null> {

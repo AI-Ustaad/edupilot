@@ -7,6 +7,7 @@ import { withPermission } from "@/lib/auth/rbac";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { PayrollService } from "@/services/PayrollService";
 import type { TenantContext } from "@/types/api";
+import { currentMonthLabel } from "@/lib/utils/billingMonth";
 
 const payrollService = new PayrollService();
 
@@ -18,7 +19,7 @@ export const GET = withErrorHandler(
     withTenant(
       withPermission(PERMISSIONS.staff.view)(async (req: Request, { tenantId }: TenantContext) => {
         const { searchParams } = new URL(req.url);
-        const month = searchParams.get("month") || "November 2026";
+        const month = searchParams.get("month") || currentMonthLabel();
 
         const summary = await payrollService.getMonthlyPayroll(tenantId, month);
         return NextResponse.json({
@@ -38,7 +39,7 @@ export const POST = withErrorHandler(
     withTenant(
       withPermission(PERMISSIONS.staff.update)(async (req: Request, { tenantId, user }: TenantContext) => {
         const body = await req.json();
-        const { staffId, month = "November 2026", status = "Paid", paymentMethod = "Bank Transfer", markAll } = body;
+        const { staffId, month = currentMonthLabel(), status = "Paid", paymentMethod = "Bank Transfer", markAll } = body;
 
         if (markAll) {
           const count = await payrollService.markAllPaid(tenantId, month, paymentMethod, user.uid);

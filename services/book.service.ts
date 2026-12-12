@@ -23,16 +23,11 @@ export class BookService implements IBookService {
     const list = (filters?.classGrade || filters?.subject)
       ? await this.repo.findByFilter(tenantId, filters)
       : await this.repo.findAll(tenantId);
-    const cleanList: (Book & { id: string })[] = [];
-    for (const b of list) {
-      // Clean only specific stuck test residue from the 23 Nov audit
-      if (String(b.title || "").trim() === "TEST — Audit Book") {
-        this.repo.delete(b.id, tenantId).catch(() => {});
-      } else {
-        cleanList.push(b);
-      }
-    }
-    return cleanList;
+    // 12 Dec 2026: list reads are pure reads — the old TEST-residue
+    // prune deleted records on every list fetch (same defect class as
+    // N29 homework / N21 bus). TEST data is never deleted without an
+    // explicit owner order; cleanup belongs in admin clean-stuck-data.
+    return list as (Book & { id: string })[];
   }
 
   async createBook(data: unknown, tenantId: string): Promise<Book> {

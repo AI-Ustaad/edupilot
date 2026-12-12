@@ -75,12 +75,22 @@ export function extractUniqueClasses(items: any[] | undefined | null): string[] 
     }
   }
 
+  // Total order: numeric classes first in numeric order, non-numeric
+  // labels (e.g. "Class TEST Class") last alphabetically. The old
+  // comparator mixed numeric subtraction with localeCompare depending on
+  // the pair, which is not a consistent ordering — with a non-numeric
+  // label in the set the dropdown order depended on API row order, so
+  // the syllabus filter options did not reliably start at Class 1
+  // (12 Dec 2026 audit: selecting the Class 1 position landed on
+  // Class 9, reproduced twice).
   return Array.from(set).sort((a, b) => {
     const numA = parseInt(a.replace(/\D/g, ""), 10);
     const numB = parseInt(b.replace(/\D/g, ""), 10);
-    if (!isNaN(numA) && !isNaN(numB)) {
-      return numA - numB;
-    }
+    const aNumeric = !isNaN(numA);
+    const bNumeric = !isNaN(numB);
+    if (aNumeric && bNumeric) return numA - numB;
+    if (aNumeric) return -1;
+    if (bNumeric) return 1;
     return a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" });
   });
 }

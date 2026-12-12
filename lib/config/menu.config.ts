@@ -1,6 +1,6 @@
 // lib/config/menu.config.ts
 import type { LucideIcon } from "lucide-react";
-import { isTenantAdmin } from "@/lib/auth/rbac-guard";
+import { isSuperAdmin, isTenantAdmin } from "@/lib/auth/rbac-guard";
 import { ROLE_PERMISSIONS } from "@/lib/auth/roles";
 import {
   LayoutDashboard,
@@ -801,6 +801,7 @@ export const ALL_MENU_GROUPS: MenuGroupDef[] = [
         icon: TrendingUp,
         path: "/super-admin/analytics",
         requiredPermission: "settings.manage",
+        allowedRoles: ["superAdmin"],
       },
       {
         id: "superadmin-telemetry",
@@ -808,6 +809,7 @@ export const ALL_MENU_GROUPS: MenuGroupDef[] = [
         icon: Activity,
         path: "/super-admin/telemetry",
         requiredPermission: "settings.manage",
+        allowedRoles: ["superAdmin"],
       },
     ],
   },
@@ -845,6 +847,13 @@ export function getFilteredMenu(
       // even if a future staff item shares one of their permissions
       // (health.view / chat.send leaked admin+teacher items pre-fix).
       if (item.allowedRoles && !item.allowedRoles.includes(userRole)) {
+        return false;
+      }
+      // 12 Dec 2026 audit: Super Admin items were visible to tenant
+      // admins (settings.manage + tenant-admin bypass) while middleware
+      // redirected them unauthorized. Platform pages are super-admin
+      // only regardless of spelling or future item definitions.
+      if (item.path.startsWith("/super-admin") && !isSuperAdmin(userRole)) {
         return false;
       }
       if (userRole === "parent" && !item.path.startsWith("/parent/")) {

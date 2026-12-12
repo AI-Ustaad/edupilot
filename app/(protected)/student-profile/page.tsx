@@ -291,8 +291,8 @@ export default function StudentProfilePage() {
                   {(Array.isArray(profile.fees) && profile.fees.length > 0) ? (
                     profile.fees.slice(0, 5).map((f: any, idx: number) => (
                       <tr key={idx} className="hover:bg-gray-50">
-                        <td className="p-3 font-medium text-gray-800">{f.feeMonth || "November 2026"}</td>
-                        <td className="p-3 text-gray-900 font-bold">Rs {(Number(f.amount || f.totalAmount || f.financial?.amount || f.amountPaid || 5000)).toLocaleString()}</td>
+                        <td className="p-3 font-medium text-gray-800">{f.feeMonth || "—"}</td>
+                        <td className="p-3 text-gray-900 font-bold">Rs {(Number(f.amount || f.totalAmount || f.financial?.amount || f.amountPaid || 0)).toLocaleString()}</td>
                         <td className="p-3">
                           <span className={`font-bold px-2 py-0.5 rounded-full text-xs ${(f.status || "").toLowerCase() === 'paid' ? 'bg-green-100 text-green-700' : 'bg-orange-100 text-orange-700'}`}>
                             {f.status || "Pending"}
@@ -301,13 +301,9 @@ export default function StudentProfilePage() {
                       </tr>
                     ))
                   ) : (
-                    <tr className="hover:bg-gray-50">
-                      <td className="p-3 font-medium text-gray-800">November 2026</td>
-                      <td className="p-3 text-gray-900 font-bold">Rs 5,000</td>
-                      <td className="p-3">
-                        <span className="font-bold px-2 py-0.5 rounded-full text-xs bg-orange-100 text-orange-700">
-                          Pending
-                        </span>
+                    <tr>
+                      <td colSpan={3} className="p-6 text-center text-gray-400 font-medium">
+                        No fee records yet.
                       </td>
                     </tr>
                   )}

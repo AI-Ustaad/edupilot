@@ -554,6 +554,57 @@ export interface AttendanceTrendResult {
  * - markedTrendSeries contains ONLY days where attendance was actually marked (totalMarked > 0).
  * - average, highest, lowest, and markedDaysCount are computed DIRECTLY from markedTrendSeries.
  */
+
+/**
+ * Normalise a stored attendance `date` to "YYYY-MM-DD" for trend matching.
+ *
+ * 12 Dec 2026 audit: dashboard trend showed "No attendance recorded in
+ * the last 7 days" while marked days existed inside the window. The
+ * matcher used strict string equality, so any record stored as an ISO
+ * datetime ("2026-12-07T00:00:00.000Z"), DD-MM-YYYY, or a Firestore
+ * Timestamp was silently excluded. Write paths enforce YYYY-MM-DD, but
+ * legacy/imported docs pass through the mapper raw — normalise at match
+ * time instead of trusting storage. Returns "" when unparseable (the
+ * record then simply does not plot; nothing is invented).
+ */
+export function normalizeAttendanceDate(value: unknown): string {
+  if (value == null) return "";
+  if (value instanceof Date) {
+    return isNaN(value.getTime()) ? "" : value.toISOString().slice(0, 10);
+  }
+  if (typeof value === "object") {
+    const v: any = value as any;
+    if (typeof v.toDate === "function") {
+      const d = v.toDate();
+      return d instanceof Date && !isNaN(d.getTime())
+        ? d.toISOString().slice(0, 10)
+        : "";
+    }
+    const seconds = v._seconds ?? v.seconds;
+    if (typeof seconds === "number") {
+      return new Date(seconds * 1000).toISOString().slice(0, 10);
+    }
+    return "";
+  }
+  const str = String(value).trim();
+  if (!str) return "";
+  // YYYY-MM-DD or ISO datetime starting with it.
+  const iso = str.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+  // DD-MM-YYYY / DD/MM/YYYY (tenant display format; day-first).
+  const dmy = str.match(/^(\d{2})[-\/.](\d{2})[-\/.](\d{4})/);
+  if (dmy) {
+    const day = Number(dmy[1]);
+    const month = Number(dmy[2]);
+    if (day >= 1 && day <= 31 && month >= 1 && month <= 12) {
+      return `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
+    }
+    return "";
+  }
+  const parsed = Date.parse(str);
+  return isNaN(parsed) ? "" : new Date(parsed).toISOString().slice(0, 10);
+}
+
 export function computeAttendanceTrend(
   allAttendanceRecords: any[],
   endDateStr?: string,
@@ -571,7 +622,9 @@ export function computeAttendanceTrend(
     const dateStr = d.toISOString().slice(0, 10);
     const dayLabel = dateStr.slice(5); // "MM-DD"
 
-    const dayRecords = (allAttendanceRecords || []).filter((a: any) => a.date === dateStr);
+    const dayRecords = (allAttendanceRecords || []).filter(
+      (a: any) => normalizeAttendanceDate(a.date) === dateStr
+    );
     const totalMarked = dayRecords.length;
     const isMarked = totalMarked > 0;
 

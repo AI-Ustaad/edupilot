@@ -90,17 +90,10 @@ export class QuizService implements IQuizService {
   }
 
   async listQuizzes(tenantId: string): Promise<(Quiz & { id: string })[]> {
-    const list = await this.repo.findAll(tenantId);
-    const cleanList: (Quiz & { id: string })[] = [];
-    for (const q of list) {
-      // Clean only specific stuck test residue from the 23 Nov audit
-      if (String(q.title || "").trim() === "TEST — Audit Quiz") {
-        this.repo.delete(q.id, tenantId).catch(() => {});
-      } else {
-        cleanList.push(q);
-      }
-    }
-    return cleanList;
+    // 12 Dec 2026: list reads are pure reads — the old TEST-residue
+    // prune deleted records on every list fetch. TEST data is never
+    // deleted without an explicit owner order.
+    return (await this.repo.findAll(tenantId)) as (Quiz & { id: string })[];
   }
 
   async getQuizById(id: string, tenantId: string): Promise<(Quiz & { id: string }) | null> {

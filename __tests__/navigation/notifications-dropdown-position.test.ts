@@ -9,7 +9,7 @@
 // (relative z-50) in both the parent and admin shells (same component).
 // No JSX (repo convention — testMatch is *.test.ts only).
 import React from "react";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import NotificationsDropdown from "@/components/NotificationsDropdown";
 
 jest.mock("@/context/AuthContext", () => ({
@@ -18,6 +18,13 @@ jest.mock("@/context/AuthContext", () => ({
 
 jest.mock("@tanstack/react-query", () => ({
   useQuery: () => ({ data: [] }),
+}));
+
+let mockPathname = "/parent/dashboard";
+jest.mock("next/navigation", () => ({
+  usePathname: () => mockPathname,
+  useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 describe("notifications dropdown positioning (batch 3 item 2)", () => {
@@ -42,5 +49,37 @@ describe("notifications dropdown positioning (batch 3 item 2)", () => {
     // Above the LanguageSwitcher's relative z-50.
     expect(cls).toContain("z-[60]");
     expect(screen.getByText("No new notifications")).toBeTruthy();
+  });
+  it("closes on route change (12 Dec 2026 audit: panel overlayed top nav)", async () => {
+    mockPathname = "/parent/dashboard";
+    const { rerender } = render(React.createElement(NotificationsDropdown));
+    fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
+    expect(screen.getByText("No new notifications")).toBeTruthy();
+
+    // Sidebar navigation: layout persists, pathname changes.
+    mockPathname = "/parent/profile";
+    rerender(React.createElement(NotificationsDropdown));
+
+    await waitFor(() =>
+      expect(screen.queryByText("No new notifications")).toBeNull()
+    );
+  });
+
+  it("closes on Escape and outside click", async () => {
+    mockPathname = "/dashboard";
+    render(React.createElement(NotificationsDropdown));
+    fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
+    expect(screen.getByText("No new notifications")).toBeTruthy();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() =>
+      expect(screen.queryByText("No new notifications")).toBeNull()
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
+    expect(screen.getByText("No new notifications")).toBeTruthy();
+    fireEvent.mouseDown(document.body);
+    await waitFor(() =>
+      expect(screen.queryByText("No new notifications")).toBeNull()
+    );
   });
 });

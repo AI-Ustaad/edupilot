@@ -12,7 +12,7 @@ describe("Phase 1 P0 Core CRUD & Remediation QA Suite (R1, W2, N2, N21)", () => 
   const tenantId = "tenant_ghs_sahiwal";
 
   describe("1. R1: Assignments, Quizzes, Books Non-Destructive List Rendering", () => {
-    it("should render assignments with 'TEST' in title and only prune 'TEST — Audit Assignment'", async () => {
+    it("should render all assignments incl. TEST titles and delete nothing on read (12 Dec 2026)", async () => {
       const mockAssignments = [
         { id: "stuck_assign_1", title: "TEST — Audit Assignment", classGrade: "Class 1", tenantId },
         { id: "valid_assign_1", title: "TEST — Weekly Math Fractions", classGrade: "Class 1", tenantId },
@@ -31,13 +31,13 @@ describe("Phase 1 P0 Core CRUD & Remediation QA Suite (R1, W2, N2, N21)", () => 
       const service = new AssignmentService(mockRepo);
       const res = await service.listAssignments(tenantId);
 
-      expect(mockRepo.delete).toHaveBeenCalledWith("stuck_assign_1", tenantId);
-      expect(res.data.some((a) => a.id === "stuck_assign_1")).toBe(false);
+      expect(mockRepo.delete).not.toHaveBeenCalled();
+      expect(res.data.some((a) => a.id === "stuck_assign_1")).toBe(true);
       expect(res.data.some((a) => a.id === "valid_assign_1")).toBe(true);
       expect(res.data.some((a) => a.id === "valid_assign_2")).toBe(true);
     });
 
-    it("should render quizzes with 'TEST' in title and only prune 'TEST — Audit Quiz'", async () => {
+    it("should render all quizzes incl. TEST titles and delete nothing on read (12 Dec 2026)", async () => {
       const mockQuizzes = [
         { id: "stuck_quiz_1", title: "TEST — Audit Quiz", classGrade: "Class 10", tenantId },
         { id: "valid_quiz_1", title: "TEST — Physics Motion Quiz", classGrade: "Class 10", tenantId },
@@ -51,13 +51,13 @@ describe("Phase 1 P0 Core CRUD & Remediation QA Suite (R1, W2, N2, N21)", () => 
       const service = new QuizService(mockRepo);
       const list = await service.listQuizzes(tenantId);
 
-      expect(mockRepo.delete).toHaveBeenCalledWith("stuck_quiz_1", tenantId);
-      expect(list.some((q) => q.id === "stuck_quiz_1")).toBe(false);
+      expect(mockRepo.delete).not.toHaveBeenCalled();
+      expect(list.some((q) => q.id === "stuck_quiz_1")).toBe(true);
       expect(list.some((q) => q.id === "valid_quiz_1")).toBe(true);
       expect(list.some((q) => q.id === "valid_quiz_2")).toBe(true);
     });
 
-    it("should render books with 'TEST' in title and only prune 'TEST — Audit Book'", async () => {
+    it("should render all books incl. TEST titles and delete nothing on read (12 Dec 2026)", async () => {
       const mockBooks = [
         { id: "stuck_book_1", title: "TEST — Audit Book", author: "QA Auditor", tenantId },
         { id: "valid_book_1", title: "TEST — Advanced Algebra Book", author: "Dr. Khan", tenantId },
@@ -71,8 +71,8 @@ describe("Phase 1 P0 Core CRUD & Remediation QA Suite (R1, W2, N2, N21)", () => 
       const service = new BookService(mockRepo);
       const list = await service.listBooks(tenantId);
 
-      expect(mockRepo.delete).toHaveBeenCalledWith("stuck_book_1", tenantId);
-      expect(list.some((b) => b.id === "stuck_book_1")).toBe(false);
+      expect(mockRepo.delete).not.toHaveBeenCalled();
+      expect(list.some((b) => b.id === "stuck_book_1")).toBe(true);
       expect(list.some((b) => b.id === "valid_book_1")).toBe(true);
       expect(list.some((b) => b.id === "valid_book_2")).toBe(true);
     });
