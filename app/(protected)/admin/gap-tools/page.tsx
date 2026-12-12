@@ -67,7 +67,7 @@ export default function GapToolsPage() {
   const [statement, setStatement] = useState("");
   const [recon, setRecon] = useState<any>(null);
   const ageing = d.ageing || {};
-  const totalDefaulter = useMemo(() => ["current", "d30", "d60", "d90plus"].reduce((s, k) => s + (ageing[k]?.amount || 0), 0), [d]);
+  const totalDefaulter = useMemo(() => ["current", "d30", "d60", "d90", "d90plus"].reduce((s, k) => s + (ageing[k]?.amount || 0), 0), [d]);
 
   const field = (label: string, key: string, hint: string) => (
     <label className="block text-sm font-semibold text-slate-700">{label}
@@ -134,15 +134,20 @@ export default function GapToolsPage() {
 
             {tab === "defaulters" && (
               <section className="space-y-6">
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <div>
+                  <h2 className="text-xl font-black">Defaulter ageing — {d.ageingMeta?.monthLabel || "current month"} (current month)</h2>
+                  <p className="text-sm text-slate-500">Total {money(totalDefaulter)} across {d.ageingMeta?.currentMonthRecords ?? 0} records — reconciles with dashboard pending for {d.ageingMeta?.monthLabel || "this month"} ({money(d.ageingMeta?.currentMonthPending)}), one record per student per month. All periods combined: {money(d.ageingMeta?.allPeriodsPending)} across {d.ageingMeta?.allPeriodsRecords ?? 0} records{(d.ageingMeta?.months || []).length ? ` (${(d.ageingMeta.months as string[]).join(", ")})` : ""}.</p>
+                </div>
+                <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
                   <KpiCard title="Current dues" value={money(ageing.current?.amount)} subtitle={`${ageing.current?.count || 0} records`} tone="cyan" />
                   <KpiCard title="1–30 days overdue" value={money(ageing.d30?.amount)} subtitle={`${ageing.d30?.count || 0} records`} tone="amber" />
                   <KpiCard title="31–60 days overdue" value={money(ageing.d60?.amount)} subtitle={`${ageing.d60?.count || 0} records`} tone="pink" />
+                  <KpiCard title="61–90 days overdue" value={money(ageing.d90?.amount)} subtitle={`${ageing.d90?.count || 0} records`} tone="violet" />
                   <KpiCard title="90+ days overdue" value={money(ageing.d90plus?.amount)} subtitle={`${ageing.d90plus?.count || 0} records`} tone="red" />
                 </div>
                 <div className="bg-white rounded-2xl shadow p-6">
                   <h2 className="text-xl font-black mb-1">Family billing (siblings grouped)</h2>
-                  <p className="text-sm text-slate-500 mb-4">Total outstanding {money(totalDefaulter)}. WhatsApp button is free (manual send). Challan prints bank + student copies with Nastaliq heading.</p>
+                  <p className="text-sm text-slate-500 mb-4">Family totals cover all periods ({money(d.ageingMeta?.allPeriodsPending)}). WhatsApp button is free (manual send). Challan prints bank + student copies with Nastaliq heading.</p>
                   <div className="overflow-x-auto"><table className="w-full text-sm">
                     <thead><tr className="text-left text-slate-500"><th className="py-2">Guardian</th><th>Children</th><th>Outstanding</th><th>Actions</th></tr></thead>
                     <tbody>{safeArray(d.families).filter((f: any) => f.totalOutstanding > 0).map((f: any, i: number) => (
@@ -161,7 +166,7 @@ export default function GapToolsPage() {
                     {safeArray(d.students).filter((s: any) => (s.challan?.outstanding || 0) > 0).slice(0, 60).map((s: any) => (
                       <button key={s.id} onClick={() => printChallan(s, settings)}
                         className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-sm font-semibold hover:bg-slate-50">
-                        <Printer size={14} /> {s.name} · {money(s.challan.outstanding)}
+                        <Printer size={14} /> {s.name || `Roll ${s.rollNumber ?? s.id}`} · {money(s.challan.outstanding)}
                       </button>
                     ))}
                   </div>
@@ -205,7 +210,7 @@ export default function GapToolsPage() {
               <section className="bg-white rounded-2xl shadow p-6 space-y-5">
                 <h2 className="text-xl font-black">PEPRIS / SED compliance tracker</h2>
                 <div className="flex flex-wrap gap-3">
-                  <button className="rounded-xl bg-blue-600 px-5 py-2.5 font-bold text-white" onClick={() => DEFAULT_COMPLIANCE_ITEMS.forEach((c) => addItem.mutate({ name: "compliance", body: { ...c, status: "pending" } }))}>Add standard checklist</button>
+                  <button className="rounded-xl bg-blue-600 px-5 py-2.5 font-bold text-white" onClick={() => DEFAULT_COMPLIANCE_ITEMS.filter((c) => !safeArray(d.compliance).some((x: any) => x.title === c.title)).forEach((c) => addItem.mutate({ name: "compliance", body: { ...c, status: "pending" } }))}>Add standard checklist</button>
                   <button className="inline-flex items-center gap-2 rounded-xl bg-violet-600 px-5 py-2.5 font-bold text-white" onClick={() => downloadCsv("sed-compliance.csv",
                     "Title,Category,DueDate,Status\n" + safeArray(d.compliance).map((c: any) => `"${c.title}","${c.category || ""}","${c.dueDate || ""}","${c.computedStatus}"`).join("\n"))}><Download size={16} /> SED export (CSV)</button>
                 </div>
@@ -221,7 +226,7 @@ export default function GapToolsPage() {
                         {c.status === "done" ? "Reopen" : "Mark done"}</button>
                     </div>
                   ))}
-                  {safeArray(d.compliance).length === 0 && <p className="text-slate-500 text-sm">No items yet — add the standard checklist above.</p>}
+                  {safeArray(d.compliance).length === 0 && <p className="text-slate-500 text-sm">Checklist could not be seeded automatically — use “Add standard checklist” above.</p>}
                 </div>
               </section>
             )}
