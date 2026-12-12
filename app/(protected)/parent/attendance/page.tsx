@@ -48,6 +48,15 @@ function AttendanceContent() {
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-6">
       <h1 className="text-2xl font-black text-gray-900">Attendance History</h1>
+      {children.length > 0 && (() => {
+        const selected = (children as any[]).find((c) => c.student?.id === effectiveId) || (children as any[])[0];
+        const label = formatClassSectionLabel(selected?.student?.classGrade, selected?.student?.section);
+        return (
+          <p className="text-sm font-bold text-gray-500 -mt-4">
+            {selected?.student?.fullName}{label ? ` — ${label}` : ""}
+          </p>
+        );
+      })()}
 
       {children.length === 0 ? (
         <div className="bg-white border border-gray-200 rounded-2xl p-12 text-center text-gray-400 shadow-sm flex flex-col items-center gap-3">

@@ -41,11 +41,11 @@ export default function ParentLayout({ children }: { children: React.ReactNode }
     <RequirePermission permissions={[PERMISSIONS.parents.view]}>
       <div className="min-h-screen bg-slate-50">
         {/* سادہ نیویگیشن بار */}
-        <nav className="bg-white shadow-sm border-b px-6 py-3 flex justify-between items-center">
+        <nav className="bg-white shadow-sm border-b px-6 py-3 flex flex-wrap gap-x-4 gap-y-2 justify-between items-center">
           <Link href="/parent/dashboard" className="font-bold text-xl text-blue-600 flex items-center gap-2">
             <Home size={20} /> EduPilot Parent
           </Link>
-          <div className="hidden md:flex items-center gap-1">
+          <div className="hidden md:flex flex-wrap justify-end items-center gap-1 pr-2 min-w-0">
             {NAV_LINKS.map((link) => {
               const Icon = link.icon;
               const active = pathname === link.href;

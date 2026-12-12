@@ -164,15 +164,14 @@ describe("Phase 18 — Six Live Defects & Full Compliance Suite", () => {
   // Fix 4: School Setup Configuration History Backfill & Canonical 10 Classes
   // =========================================================================
   describe("Fix 4 (§4I): Configuration History & Canonical Classes Structure", () => {
-    it("should backfill Versions 1–5 when repository history is empty", async () => {
+    // Batch 4 item 1: rewritten — the old test asserted the fabricated
+    // canonical Versions 1-5 auto-backfill. Empty stored history must
+    // return [] (honest empty state), never invented versions.
+    it("should return empty history when repository history is empty (no fabricated backfill)", async () => {
       const configService = new ConfigurationService();
       const history = await configService.getConfigurationHistoryViewModel(TENANT_ID);
 
-      expect(history.length).toBeGreaterThanOrEqual(5);
-      expect(history[0].versionLabel).toBe("Version 5");
-      expect(history[0].reason).toContain("SNC Canonical Structure Published");
-      expect(history[4].versionLabel).toBe("Version 1");
-      expect(history[4].reason).toBe("Initial School Setup");
+      expect(history).toEqual([]);
     });
 
     // T8 (2026-12-09): rewritten — the old version asserted the fabricated
@@ -191,15 +190,20 @@ describe("Phase 18 — Six Live Defects & Full Compliance Suite", () => {
       expect(vm!.sectionCount).toBe(1);
     });
 
-    it("should bind active version to Version 5 and completionLabel to November 15, 2026 without stray August 24", async () => {
+    // Batch 4 item 2: rewritten — the old test asserted the fabricated
+    // Version 5 / 15 Nov 2026 binding. With no stored configuration the
+    // view model must be honest: Draft, no version, no completion date.
+    it("should report honest Draft state with no invented version/date when nothing is stored", async () => {
       const configService = new ConfigurationService();
       const vm = await configService.getConfigurationViewModel(TENANT_ID);
 
       expect(vm).not.toBeNull();
-      expect(vm!.versionNumber).toBeGreaterThanOrEqual(5);
-      expect(vm!.versionLabel).toBe("Version 5");
-      expect(vm!.completionLabel).toContain("November 15, 2026");
-      expect(vm!.completionLabel).not.toContain("August 24");
+      expect(vm!.state).toBe("Draft");
+      expect(vm!.stateLabel).toBe("Draft");
+      expect(vm!.versionNumber).toBe(0);
+      expect(vm!.versionLabel).toBe("Not recorded");
+      expect(vm!.completionLabel).toBe("Not recorded");
+      expect(vm!.publishedAt).toBe("");
     });
   });
 

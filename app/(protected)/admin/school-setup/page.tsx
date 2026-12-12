@@ -138,8 +138,10 @@ function SchoolConfigurationContent() {
       // count from the template again.
       sectionCount: classesData.length,
       subjectCount: base.subjectCount || dashboardData?.configuredSubjects || 8,
-      state: "Published" as const,
-      stateLabel: "Published",
+      // Batch 4 item 2: state from the stored configuration (via
+      // base), never hardcoded "Published".
+      state: base.state,
+      stateLabel: base.stateLabel, 
       versionLabel: activeVersionLabel,
       completionLabel: activeCompletionLabel,
     };

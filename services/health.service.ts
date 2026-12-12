@@ -247,14 +247,31 @@ export class HealthService implements IHealthService {
 
   // ── Helpers ────────────────────────────────────────────────────────
 
-  /** Same lookup as ParentsService.isParentOf: parent doc ID is the Auth UID. */
+  /**
+   * Same lookup as ParentsService.resolveParentDoc (batch 2 item D):
+   * new parent docs are stored under the Auth UID, but legacy records
+   * carry the UID in `userId` under a different doc ID. Batch 4
+   * item 3: HealthService lacked that fallback, so a legacy parent
+   * could 403 on /parent/health while the rest of the portal worked.
+   * Tenant-checked so another tenant's record never leaks.
+   */
+  private async resolveParentDoc(userId: string, tenantId: string) {
+    const byId = await this.parentsRepo.findById(userId, tenantId);
+    if (byId) return byId;
+    const byUid = await this.parentsRepo.findByAuthUidOrEmail(userId);
+    if (!byUid) return null;
+    const docTenant = (byUid as any).tenantId ?? (byUid as any).schoolId;
+    if (docTenant !== tenantId) return null;
+    return byUid;
+  }
+
   async isParentOf(userId: string, studentId: string, tenantId: string): Promise<boolean> {
-    const parent = await this.parentsRepo.findById(userId, tenantId);
+    const parent = await this.resolveParentDoc(userId, tenantId);
     return parent?.studentIds?.includes(studentId) ?? false;
   }
 
   async getChildIds(userId: string, tenantId: string): Promise<string[]> {
-    const parent = await this.parentsRepo.findById(userId, tenantId);
+    const parent = await this.resolveParentDoc(userId, tenantId);
     return parent?.studentIds || [];
   }
 

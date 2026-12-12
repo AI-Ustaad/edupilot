@@ -1,6 +1,6 @@
 // __tests__/repositories/configuration-t11.test.ts
 // T11 remainder (b): the new repository writes ConfigurationService now
-// relies on — ConfigurationRepository.addHistoryEntries,
+// relies on — ConfigurationRepository.getConfigurationHistory,
 // TenantRepository.updateProfile, FeeStructureRepository.ensureFeeHead,
 // ExamTermRepository.ensureExamTerm, SectionRepository.listRawByTenant /
 // ensureSection — against a real (in-memory) Firestore.
@@ -32,22 +32,23 @@ describe("T11 configuration repositories", () => {
     getDb().clear();
   });
 
-  it("addHistoryEntries writes the canonical entries under the history subcollection", async () => {
-    const repo = new ConfigurationRepository();
-    await repo.addHistoryEntries("t1", [
-      { id: "v_5_t1", versionNumber: 5, reason: "v5", createdBy: "system", createdAt: "2026-11-15T09:00:00.000Z" },
-      { id: "v_4_t1", versionNumber: 4, reason: "v4", createdBy: "system", createdAt: "2026-11-12T14:30:00.000Z" },
-    ]);
+  // Batch 4 item 1: addHistoryEntries (the auto-backfill write path for
+  // fabricated canonical history) was removed. getConfigurationHistory
+  // now returns raw stored docs — flat real entries included (the old
+  // orderBy("version.number") silently excluded them).
+  it("getConfigurationHistory returns raw stored docs incl. flat entries", async () => {
+    const db = getDb();
+    const hist = db.collection("tenants").doc("t1").collection("settings").doc("config").collection("history");
+    await hist.doc("v_2").set({ id: "v_2", versionNumber: 2, reason: "Sections updated", createdBy: "admin1", createdAt: "2026-12-01T10:00:00.000Z" });
+    await hist.doc("v_1").set({ id: "v_1", version: { number: 1, reason: "Setup", createdBy: "admin1", createdAt: "2026-11-20T10:00:00.000Z" } });
 
-    const snap = await getDb()
-      .collection("tenants").doc("t1").collection("settings").doc("config").collection("history")
-      .get();
-    expect(snap.docs.map((d: any) => d.id).sort()).toEqual(["v_4_t1", "v_5_t1"]);
-    const v5 = snap.docs.find((d: any) => d.id === "v_5_t1").data();
-    expect(v5.versionNumber).toBe(5);
-    expect(v5.version.number).toBe(5);
-    expect(v5.reason).toBe("v5");
-    await repo.addHistoryEntries("t1", []);
+    const repo = new ConfigurationRepository();
+    const history = await repo.getConfigurationHistory("t1");
+    expect(history).toHaveLength(2);
+    expect(history.map((h: any) => h.id).sort()).toEqual(["v_1", "v_2"]);
+    const flat = history.find((h: any) => h.id === "v_2")!;
+    expect(flat.reason).toBe("Sections updated");
+    expect(flat.versionNumber).toBe(2);
   });
 
   it("updateProfile merge-updates the tenant doc without dropping other fields", async () => {

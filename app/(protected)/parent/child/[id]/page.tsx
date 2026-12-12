@@ -19,6 +19,7 @@ import {
   Award,
   ArrowLeft,
 } from "lucide-react";
+import { formatClassSectionLabel } from "@/lib/utils/formatClassLabel";
 import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useParentChild } from "@/hooks/useParents";
@@ -68,9 +69,8 @@ export default function ParentChildPage({ params }: { params: { id: string } }) 
           </div>
           <div>
             <h1 className="text-2xl font-black text-gray-900">{child.fullName || "—"}</h1>
-            <p className="text-sm text-gray-500 font-bold uppercase">
-              {child.classGrade || "Class —"}
-              {child.section ? ` - Section ${child.section}` : ""} | Roll:{" "}
+            <p className="text-sm text-gray-500 font-bold">
+              {formatClassSectionLabel(child.classGrade, child.section) || "Class —"} | Roll:{" "}
               {child.rollNumber ?? "—"}
             </p>
           </div>

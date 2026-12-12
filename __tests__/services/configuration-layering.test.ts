@@ -1,7 +1,7 @@
 // __tests__/services/configuration-layering.test.ts
 // T11 remainder (b): ConfigurationService must reach Firestore only
 // through repositories — TenantRepository, SectionRepository,
-// ConfigurationRepository.addHistoryEntries, FeeStructureRepository and
+// ConfigurationRepository history reads, FeeStructureRepository and
 // ExamTermRepository — never via adminDb.
 import { ConfigurationService } from "@/services/configuration.service";
 
@@ -99,7 +99,10 @@ describe("T11 configuration layering — ConfigurationService via repositories o
     expect(result?.sectionNames).toEqual(["A", "B"]);
   });
 
-  it("getConfigurationHistoryViewModel backfills canonical versions via addHistoryEntries", async () => {
+  // Batch 4 item 1: the auto-backfill of fabricated canonical
+  // versions 1-5 (and its Firestore write on a GET) was removed.
+  // Empty history returns [] and nothing is written.
+  it("getConfigurationHistoryViewModel returns [] for empty history and writes nothing", async () => {
     const tenantId = "tenant-layering";
     const repoMock: any = {
       getConfigurationHistory: jest.fn().mockResolvedValue([]),
@@ -116,15 +119,8 @@ describe("T11 configuration layering — ConfigurationService via repositories o
 
     const result = await service.getConfigurationHistoryViewModel(tenantId);
 
-    expect(result).toHaveLength(5);
-    expect(repoMock.addHistoryEntries).toHaveBeenCalledWith(
-      tenantId,
-      expect.arrayContaining([
-        expect.objectContaining({ id: `v_5_${tenantId}`, versionNumber: 5 }),
-        expect.objectContaining({ id: `v_1_${tenantId}`, versionNumber: 1 }),
-      ])
-    );
-    expect(repoMock.addHistoryEntries.mock.calls[0][1]).toHaveLength(5);
+    expect(result).toEqual([]);
+    expect(repoMock.addHistoryEntries).not.toHaveBeenCalled();
   });
 
   it("saveAndPublishConfiguration syncs tenant profile, fee heads and exam terms via repositories", async () => {

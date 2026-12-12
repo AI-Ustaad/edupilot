@@ -10,10 +10,15 @@ export function mapConfigurationToViewModel(config: MasterSchoolConfiguration | 
   const profile = mapSchoolProfile(config);
   const academic = mapAcademic(config);
 
-  const versionNum = config.version?.number || 5;
-  const state = config.state || "Published";
-  const rawPublishedAt = config.version?.publishedAt || (versionNum >= 5 ? "2026-11-15T09:00:00.000Z" : undefined);
-  const publishedAt = rawPublishedAt && !String(rawPublishedAt).includes("2026-08-24") ? rawPublishedAt : "2026-11-15T09:00:00.000Z";
+  // Batch 4 item 2: honest defaults only. The old mapper invented
+  // Version 5, state "Published", and a 15 Nov 2026 published date
+  // whenever stored values were absent.
+  const versionNum = Number(config.version?.number) > 0 ? Number(config.version?.number) : 0;
+  const state = config.state || "Draft";
+  const rawPublishedAt = config.version?.publishedAt || config.metadata?.publishedAt;
+  const parsedPublishedAt = rawPublishedAt ? new Date(rawPublishedAt) : null;
+  const publishedAt =
+    parsedPublishedAt && !Number.isNaN(parsedPublishedAt.getTime()) ? String(rawPublishedAt) : "";
 
   return {
     id: config.id || "current_config",
@@ -28,9 +33,11 @@ export function mapConfigurationToViewModel(config: MasterSchoolConfiguration | 
     ...academic,
 
     versionNumber: versionNum,
-    versionLabel: `Version ${versionNum}`,
+    versionLabel: versionNum > 0 ? `Version ${versionNum}` : "Not recorded",
     publishedAt: publishedAt,
-    completionLabel: `Completed ${new Date(publishedAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}`,
+    completionLabel: publishedAt
+      ? `Completed ${new Date(publishedAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}`
+      : "Not recorded",
 
     enabledFeatures: Object.keys(config.features || {}).filter(key => config.features?.[key as keyof typeof config.features]?.enabled),
   };

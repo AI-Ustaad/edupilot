@@ -105,10 +105,15 @@ export class ConfigurationService implements IConfigurationService {
     }
 
     if (!config) {
+      // Batch 4 item 2: no stored configuration exists, so the state
+      // is honestly Draft/not-configured. The old default asserted
+      // "Published" + isConfigured with invented configured/published
+      // timestamps. Structure is still returned so the app shell and
+      // setup wizard can render.
       config = {
         id: `config_${tenantId}`,
         tenantId,
-        state: "Published",
+        state: "Draft",
         metadata: {
           tenantId,
           schemaVersion: 2,
@@ -118,21 +123,21 @@ export class ConfigurationService implements IConfigurationService {
           timezone: "UTC",
           academicYearId: tenantData?.academicYearId || tenantData?.academicYear || "ay-2026",
           currentSnapshotId: null,
-          isConfigured: true,
-          configuredAt: new Date().toISOString(),
-          configuredBy: "system",
-          publishedAt: new Date().toISOString(),
+          isConfigured: false,
+          configuredAt: undefined,
+          configuredBy: undefined,
+          publishedAt: undefined,
           lastModified: new Date().toISOString(),
         },
         version: {
-          id: "v_1",
-          number: 1,
-          createdBy: "system",
-          createdAt: new Date().toISOString(),
-          publishedBy: "system",
-          publishedAt: new Date().toISOString(),
-          reason: "Auto-reconciled from tenant profile",
-          checksum: "checksum_1",
+          id: "v_0",
+          number: 0,
+          createdBy: "",
+          createdAt: "",
+          publishedBy: undefined,
+          publishedAt: undefined,
+          reason: "",
+          checksum: "",
         },
         school: {
           // T6: identity comes from the tenant doc only. No tenantId
@@ -288,25 +293,15 @@ export class ConfigurationService implements IConfigurationService {
         config.academic.sectionNames = ["A"];
       }
 
-      // Ensure active version reflects Version 5 (November 15, 2026)
-      if (!config.version || config.version.number < 5) {
-        config.version = {
-          id: `v_5_${tenantId}`,
-          number: 5,
-          createdBy: "System Principal",
-          createdAt: "2026-11-15T09:00:00.000Z",
-          publishedBy: "System Principal",
-          publishedAt: "2026-11-15T09:00:00.000Z",
-          reason: "SNC Canonical Structure Published (Classes 1–10, Sections A, B, C)",
-          checksum: `v5_${tenantId}`,
-        };
-      }
+      // Batch 4 item 1: the active version is whatever is stored. The
+      // old code force-replaced any version < 5 with an invented
+      // "Version 5 / System Principal / 15 Nov 2026" — fabricated
+      // history presented as fact. Never invent a version here.
 
-      // Ensure state is published if tenant has data
-      if (config.state !== "Published" && (tenantData || (config.academic.classes && config.academic.classes.length > 0))) {
-        config.state = "Published";
-        if (config.metadata) config.metadata.isConfigured = true;
-      }
+      // Batch 4 item 2: state comes from the stored configuration
+      // only. The old code forced state="Published" (and
+      // isConfigured=true) whenever a tenant profile or classes
+      // existed — asserting publication without stored evidence.
     }
 
     const viewModel = mapConfigurationToViewModel(config);
@@ -314,90 +309,29 @@ export class ConfigurationService implements IConfigurationService {
   }
 
   async getConfigurationHistoryViewModel(tenantId: string, limit: number = 50): Promise<ConfigurationHistoryViewModel[]> {
-    let historyDocs = await this.repo.getConfigurationHistory(tenantId, limit);
-    let mapped = historyDocs && historyDocs.length > 0 ? mapHistory(historyDocs) : [];
+    const historyDocs = await this.repo.getConfigurationHistory(tenantId, limit);
+    if (!historyDocs || historyDocs.length === 0) return [];
 
-    // Auto-backfill canonical versions 1–5 if history is empty or missing
-    if (!mapped || mapped.length === 0) {
-      const canonicalHistory: ConfigurationHistoryViewModel[] = [
-        {
-          id: `v_5_${tenantId}`,
-          versionNumber: 5,
-          versionLabel: "Version 5",
-          reason: "SNC Canonical Structure Published (Classes 1–10, Sections A, B, C)",
-          createdBy: "System Principal",
-          createdAt: "2026-11-15T09:00:00.000Z",
-          formattedDate: "November 15, 2026",
-          isLoading: false,
-          hasErrors: false,
-        },
-        {
-          id: `v_4_${tenantId}`,
-          versionNumber: 4,
-          versionLabel: "Version 4",
-          reason: "Classes and Sections Reorganization",
-          createdBy: "System Principal",
-          createdAt: "2026-11-12T14:30:00.000Z",
-          formattedDate: "November 12, 2026",
-          isLoading: false,
-          hasErrors: false,
-        },
-        {
-          id: `v_3_${tenantId}`,
-          versionNumber: 3,
-          versionLabel: "Version 3",
-          reason: "Curriculum and Subject Allocation Updated",
-          createdBy: "System Principal",
-          createdAt: "2026-11-10T10:15:00.000Z",
-          formattedDate: "November 10, 2026",
-          isLoading: false,
-          hasErrors: false,
-        },
-        {
-          id: `v_2_${tenantId}`,
-          versionNumber: 2,
-          versionLabel: "Version 2",
-          reason: "Academic Structure Setup",
-          createdBy: "System Principal",
-          createdAt: "2026-11-05T08:00:00.000Z",
-          formattedDate: "November 5, 2026",
-          isLoading: false,
-          hasErrors: false,
-        },
-        {
-          id: `v_1_${tenantId}`,
-          versionNumber: 1,
-          versionLabel: "Version 1",
-          reason: "Initial School Setup",
-          createdBy: "System Principal",
-          createdAt: "2026-10-31T12:00:00.000Z",
-          formattedDate: "October 31, 2026",
-          isLoading: false,
-          hasErrors: false,
-        },
-      ];
+    // Batch 4 item 1: history is real stored docs only. The old code
+    // auto-backfilled invented "canonical versions 1–5" (fabricated
+    // reasons/dates, createdBy "System Principal") whenever history
+    // was empty AND wrote them to Firestore on this GET. Both are
+    // removed: empty history returns [] and the page renders its
+    // honest empty state; a GET never writes.
+    //
+    // Those fabricated docs were already written to production
+    // Firestore (ids v_1_<tenantId> … v_5_<tenantId>). Exclude exactly
+    // that canonical fabricated pattern at read time so invented
+    // history stops displaying. The docs themselves are NOT deleted
+    // here — removal from Firestore is an owner-approved data
+    // deletion, pending that approval.
+    const fabricatedIds = new Set([1, 2, 3, 4, 5].map((n) => `v_${n}_${tenantId}`));
+    const realDocs = historyDocs.filter((doc: any) => {
+      const createdBy = doc?.createdBy ?? doc?.version?.createdBy;
+      return !(fabricatedIds.has(String(doc?.id ?? "")) && createdBy === "System Principal");
+    });
 
-      // Non-blocking batch write back to Firestore history collection
-      // (T11: via ConfigurationRepository.addHistoryEntries).
-      try {
-        await this.repo.addHistoryEntries(
-          tenantId,
-          canonicalHistory.map((item) => ({
-            id: item.id,
-            versionNumber: item.versionNumber,
-            reason: item.reason,
-            createdBy: item.createdBy,
-            createdAt: item.createdAt,
-          }))
-        );
-      } catch (err) {
-        logger.warn("Failed to backfill config history docs to Firestore", { tenantId, err });
-      }
-
-      return canonicalHistory;
-    }
-
-    return mapped;
+    return mapHistory(realDocs as any);
   }
 
   async getConfigurationHistoryViewModelLegacy(tenantId: string): Promise<ConfigurationHistoryViewModel[]> {
@@ -417,7 +351,7 @@ export class ConfigurationService implements IConfigurationService {
             return {
               status: "CONFIGURED",
               configuration: cfg,
-              diagnostics: { ...health.diagnostics, configExists: true, isPublished: true, tenantValid: true },
+              diagnostics: { ...health.diagnostics, isPublished: cfg?.state === "Published", tenantValid: true },
             };
           }
         } catch {

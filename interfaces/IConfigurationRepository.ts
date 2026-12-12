@@ -13,18 +13,7 @@ export interface IConfigurationRepository {
   deleteConfiguration(tenantId: string): Promise<void>;
   configurationExists(tenantId: string): Promise<boolean>;
   loadCachedConfiguration(tenantId: string): Promise<MasterSchoolConfiguration | null>;
-  getConfigurationHistory(tenantId: string, limit?: number): Promise<MasterSchoolConfiguration[]>;
+  getConfigurationHistory(tenantId: string, limit?: number): Promise<Record<string, any>[]>;
   getTenantMetadata(tenantId: string): Promise<TenantMetadata | null>;
   updateTenantMetadata(tenantId: string, data: Partial<TenantMetadata>): Promise<void>;
-  /** T11: batch-write canonical history entries (auto-backfill). */
-  addHistoryEntries(tenantId: string, entries: ConfigurationHistoryEntryInput[]): Promise<void>;
-}
-
-/** One canonical history entry for addHistoryEntries [T11]. */
-export interface ConfigurationHistoryEntryInput {
-  id: string;
-  versionNumber: number;
-  reason: string;
-  createdBy: string;
-  createdAt: string;
 }
