@@ -291,6 +291,15 @@ export const ALL_MENU_GROUPS: MenuGroupDef[] = [
         path: "/admin/payments",
         requiredPermission: "payments.view",
       },
+      {
+        // Gap points 2-10 (Dec 2026): fee rails, defaulters/challan,
+        // BISE pack, compliance, academy mode, free WhatsApp.
+        id: "gap-tools",
+        name: "Growth Tools",
+        icon: CalendarClock,
+        path: "/admin/gap-tools",
+        requiredPermission: "fees.view",
+      },
     ],
   },
   // ── Operations ────────────────────────────

@@ -59,7 +59,8 @@ function toEntity(doc: StoredApplication): AdmissionApplication {
     classAppliedFor: doc.classAppliedFor || "",
     previousSchool: doc.previousSchool || "",
     address: doc.address || "",
-    source: "public-portal",
+    source: doc.source || "public-portal",
+    followUpDate: doc.followUpDate ?? null,
     stage: doc.stage || "new",
     notes: Array.isArray(doc.notes) ? doc.notes : [],
     studentId: doc.studentId ?? null,
@@ -130,6 +131,61 @@ export class AdmissionsPortalService implements IAdmissionsPortalService {
       throw new BusinessError("Application could not be saved. Please try again.");
     }
     return toEntity({ ...created, applicationId: created.id });
+  }
+
+  /** Gap point 4: admin-created inquiry (walk-in/phone/WhatsApp/referral). */
+  async createInquiry(
+    tenantId: string,
+    input: PublicApplicationInput & { source?: string; followUpDate?: string | null }
+  ): Promise<AdmissionApplication> {
+    const validated = PublicApplicationSchema.parse(input);
+    const sources = ["public-portal", "walk-in", "phone", "whatsapp", "facebook", "referral", "other"];
+    const now = nowISO();
+    const id = await this.repository.create(
+      {
+        tenantId,
+        studentFirstName: validated.studentFirstName,
+        studentLastName: validated.studentLastName || "",
+        dateOfBirth: validated.dateOfBirth || "",
+        gender: validated.gender || "Male",
+        guardianName: validated.guardianName,
+        guardianRelation: validated.guardianRelation || "Guardian",
+        guardianPhone: validated.guardianPhone,
+        guardianEmail: validated.guardianEmail,
+        classAppliedFor: formatClassLabel(validated.classAppliedFor),
+        previousSchool: validated.previousSchool || "",
+        address: validated.address || "",
+        source: sources.includes(input.source || "") ? input.source! : "walk-in",
+        followUpDate: input.followUpDate || null,
+        stage: "new",
+        notes: [],
+        studentId: null,
+        enrolledAt: null,
+        submittedAt: now,
+      },
+      tenantId
+    );
+    const created = await this.repository.findById(id, tenantId);
+    if (!created) throw new BusinessError("Inquiry could not be saved. Please try again.");
+    return toEntity({ ...created, applicationId: created.id });
+  }
+
+  /** Gap point 4: set/clear follow-up date + source on an application. */
+  async updateCrmFields(
+    tenantId: string,
+    applicationId: string,
+    fields: { followUpDate?: string | null; source?: string },
+    userId: string
+  ): Promise<AdmissionApplication> {
+    const doc = await this.repository.findById(applicationId, tenantId);
+    if (!doc) throw new BusinessError(`Application ${applicationId} not found`);
+    const patch: any = { updatedBy: userId };
+    if (fields.followUpDate !== undefined) patch.followUpDate = fields.followUpDate || null;
+    if (fields.source) patch.source = fields.source;
+    await this.repository.update(applicationId, patch, tenantId);
+    const updated = await this.repository.findById(applicationId, tenantId);
+    if (!updated) throw new BusinessError(`Application ${applicationId} not found`);
+    return toEntity(updated);
   }
 
   async getPublicStatus(

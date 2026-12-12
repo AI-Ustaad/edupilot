@@ -9,6 +9,7 @@ import { useAuth } from "@/context/AuthContext";
 import { motion, AnimatePresence } from "framer-motion";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import MobileBottomNav from "@/components/MobileBottomNav";
+import OfflineQueueBanner from "@/components/gap/OfflineQueueBanner";
 
 // 🚀 Enterprise Imports
 import GlobalSearch from "@/components/GlobalSearch";
@@ -400,6 +401,7 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
           {/* Main Content */}
           <main className="flex-1 overflow-y-auto relative z-10">
             <div key={pathname} className="ep-page p-4 md:p-8 max-w-[1600px] mx-auto pb-24 md:pb-8">
+              <OfflineQueueBanner />
               {children}
             </div>
             <MobileBottomNav />

@@ -29,3 +29,19 @@ export const GET = withErrorHandler(
     )
   )
 );
+
+// POST /api/v1/admissions/applications — admin creates an inquiry
+// (walk-in / phone / WhatsApp / referral) with source + follow-up date.
+export const POST = withErrorHandler(
+  withAuth(
+    withTenant(
+      withPermission(PERMISSIONS.admissions.create)(async (req: Request, { tenantId }: TenantContext) => {
+        const body = await req.json().catch(() => null);
+        if (!body) return createErrorResponse(400, "Invalid JSON");
+        const service = new AdmissionsPortalService();
+        const created = await service.createInquiry(tenantId, body);
+        return createSuccessResponse(created, { message: "Inquiry created" });
+      })
+    )
+  )
+);

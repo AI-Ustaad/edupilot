@@ -19,7 +19,8 @@ export interface AdmissionApplicationDocument {
   classAppliedFor: string;
   previousSchool: string;
   address: string;
-  source: "public-portal";
+  source: string;
+  followUpDate?: string | null;
   stage: AdmissionApplicationStage;
   notes: ApplicationNote[];
   studentId?: string | null;
