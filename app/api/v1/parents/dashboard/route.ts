@@ -6,6 +6,7 @@ import { AttendanceService } from "@/services/attendance.service";
 import { FeesService } from "@/services/fees.service";
 import { QuizService } from "@/services/quiz.service";
 import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
+import { normalizeAttendanceDate } from "@/lib/aggregations/shared-metrics";
 import type { TenantContext } from "@/types/api";
 import { withPermission } from '@/lib/auth/rbac';
 import { PERMISSIONS } from '@/lib/auth/permissions';
@@ -25,13 +26,27 @@ export const GET = withErrorHandler(
           return createSuccessResponse([]);
         }
 
-        const allAttendance = await attendanceService.findByStudentIds(tenantId, childIds, 5);
+        // 12 Dec 2026 audit: the widget labelled the first record found
+        // "TODAY" with no date check (and findByStudentIds has no
+        // orderBy, so it was not even the latest). Fetch a wider window,
+        // normalise + sort by date, and only call it today when the
+        // record's date is actually today in the tenant timezone.
+        const todayPk = new Intl.DateTimeFormat("en-CA", {
+          timeZone: "Asia/Karachi",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit",
+        }).format(new Date());
 
-        const attendanceByStudent: Record<string, string> = {};
+        const allAttendance = await attendanceService.findByStudentIds(tenantId, childIds, 30);
+
+        const latestByStudent: Record<string, { status: string; date: string }> = {};
         for (const rec of allAttendance) {
           const sid = (rec as any).studentId;
-          if (!attendanceByStudent[sid]) {
-            attendanceByStudent[sid] = (rec as any).status;
+          const date = normalizeAttendanceDate((rec as any).date);
+          if (!sid || !date) continue;
+          if (!latestByStudent[sid] || date > latestByStudent[sid].date) {
+            latestByStudent[sid] = { status: (rec as any).status, date };
           }
         }
 
@@ -43,12 +58,6 @@ export const GET = withErrorHandler(
         // Next assessment: the nearest upcoming quiz (dated) for the child's
         // class+section. Quizzes are the only dated assessment source —
         // Exam Center shows fixed terms only. No upcoming quiz => no tile.
-        const todayPk = new Intl.DateTimeFormat("en-CA", {
-          timeZone: "Asia/Karachi",
-          year: "numeric",
-          month: "2-digit",
-          day: "2-digit",
-        }).format(new Date());
         const quizService = new QuizService();
         const allQuizzes = await quizService.listQuizzes(tenantId).catch(() => [] as any[]);
 
@@ -65,7 +74,11 @@ export const GET = withErrorHandler(
           const next = upcoming[0];
           return {
             student: child,
-            todayAttendance: attendanceByStudent[child.id] || 'N/A',
+            todayAttendance:
+              latestByStudent[child.id]?.date === todayPk
+                ? latestByStudent[child.id].status
+                : 'Not marked',
+            latestAttendance: latestByStudent[child.id] || null,
             recentFee: feesResults[index]?.data?.[0] || null,
             nextExam: next
               ? { title: next.title, subject: next.subject, dueDate: next.dueDate }

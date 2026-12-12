@@ -5,6 +5,7 @@ import { HealthService } from "@/services/health.service";
 import { withPermission } from '@/lib/auth/rbac';
 import { PERMISSIONS } from '@/lib/auth/permissions';
 import type { TenantContext } from "@/types/api";
+import { isTenantAdmin } from "@/lib/auth/rbac-guard";
 
 // GET /api/v1/teacher/health — essential health info for the teacher's own
 // class students ONLY (blood group, allergies, chronic conditions,
@@ -19,6 +20,20 @@ export const GET = withErrorHandler(
         const studentId = url.searchParams.get('studentId') ?? undefined;
         const service = new HealthService();
         try {
+          // 12 Dec 2026 audit: Class Health is in the admin menu, but the
+          // teacher scoping (assigned classes by staff email) returned []
+          // for admins — "No students in your assigned classes yet" with
+          // 49 students enrolled. Tenant admins see the whole directory
+          // (same essential fields; listDirectory shape renders unchanged).
+          if (isTenantAdmin(user.role)) {
+            const directory = await service.listDirectory(tenantId);
+            if (studentId) {
+              const entry = directory.find((e) => e.studentId === studentId);
+              if (!entry) return createErrorResponse(404, "Student not found");
+              return createSuccessResponse(entry);
+            }
+            return createSuccessResponse(directory);
+          }
           if (studentId) {
             const entry = await service.getStudentHealthForTeacher(user.email, studentId, tenantId);
             return createSuccessResponse(entry);

@@ -59,8 +59,18 @@ export default function ParentDashboard() {
                 <div className={`grid gap-4 text-center ${child.nextExam ? "grid-cols-3" : "grid-cols-2"}`}>
                   <div>
                     <div className="bg-green-50 text-green-600 p-2 rounded-xl inline-block mb-1"><Clock size={16} /></div>
-                    <p className="text-gray-500 font-bold text-[10px] uppercase">Today</p>
-                    <p className="text-sm font-black text-gray-900">{child.todayAttendance || "N/A"}</p>
+                    <p className="text-gray-500 font-bold text-[10px] uppercase">
+                      {child.todayAttendance && child.todayAttendance !== "Not marked"
+                        ? "Today"
+                        : child.latestAttendance?.date
+                          ? `Latest • ${child.latestAttendance.date.split("-").reverse().join("-")}`
+                          : "Today"}
+                    </p>
+                    <p className="text-sm font-black text-gray-900">
+                      {child.todayAttendance && child.todayAttendance !== "Not marked"
+                        ? child.todayAttendance
+                        : child.latestAttendance?.status || "Not marked"}
+                    </p>
                   </div>
                   <div>
                     <div className="bg-red-50 text-red-600 p-2 rounded-xl inline-block mb-1"><GraduationCap size={16} /></div>

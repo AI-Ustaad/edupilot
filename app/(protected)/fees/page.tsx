@@ -23,12 +23,12 @@ import { isArchivableFeeRecord } from "@/lib/fees/archive";
 import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
 import { computeFeeSummary } from "@/lib/aggregations/shared-metrics";
 import { compareLedgerRecords } from "@/lib/students/rollNumbers";
+import { currentMonthLabel, monthOptions } from "@/lib/utils/billingMonth";
 
-const MONTHS = [
-  "January 2026", "February 2026", "March 2026", "April 2026",
-  "May 2026", "June 2026", "July 2026", "August 2026",
-  "September 2026", "October 2026", "November 2026", "December 2026",
-];
+// 12 Dec 2026 audit: was a fixed 2026 list with a hardcoded
+// "November 2026" default — the page opened a month behind the
+// dashboard. Options/default now derive from the current tenant month.
+const MONTHS = monthOptions();
 
 function formatClassSection(cls?: string, sec?: string): string {
   let c = (cls || "").trim();
@@ -53,7 +53,7 @@ export default function FeesPage() {
   const { data: settings } = useSettings();
   const schoolName = settings?.schoolName || settings?.school?.name || "Your School";
 
-  const [selectedMonth, setSelectedMonth] = useState("November 2026");
+  const [selectedMonth, setSelectedMonth] = useState(() => currentMonthLabel());
   const [selectedClass, setSelectedClass] = useState("");
   const [selectedSection, setSelectedSection] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");

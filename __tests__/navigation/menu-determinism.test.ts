@@ -96,11 +96,11 @@ describe("F3 — menu is deterministic for a given user/role/tenant", () => {
     }
   });
 
-  it("resolves IDENTICAL menus for every canonical admin spelling (incl. principal)", () => {
+  it("resolves IDENTICAL menus for every tenant-admin spelling (incl. principal)", () => {
     const adminPaths = itemPaths(
       getFilteredMenu("admin", ROLE_PERMISSIONS.admin, {})
     );
-    for (const role of ["schoolAdmin", "superAdmin", "super_admin", "super-admin", "principal"]) {
+    for (const role of ["schoolAdmin", "principal"]) {
       const resolved = resolveMenuForUser({
         role,
         featureFlags: {},
@@ -111,6 +111,25 @@ describe("F3 — menu is deterministic for a given user/role/tenant", () => {
         // Pre-fix: "principal" resolved to an EMPTY menu (no bypass, no
         // permission set) while "admin" saw the full menu.
         expect(itemPaths(resolved.groups)).toEqual(adminPaths);
+      }
+    }
+    // 12 Dec 2026 audit: Super Admin items are platform-only. Tenant
+    // admins must NOT see them (middleware redirected them unauthorized);
+    // every superAdmin spelling sees exactly the admin menu plus the two
+    // /super-admin items.
+    expect(adminPaths.some((p) => p.startsWith("/super-admin"))).toBe(false);
+    for (const role of ["superAdmin", "super_admin", "super-admin"]) {
+      const resolved = resolveMenuForUser({
+        role,
+        featureFlags: {},
+        featureFlagsLoaded: true,
+      });
+      expect(resolved.status).toBe("ready");
+      if (resolved.status === "ready") {
+        const paths = itemPaths(resolved.groups);
+        expect(paths.filter((p) => !p.startsWith("/super-admin"))).toEqual(adminPaths);
+        expect(paths).toContain("/super-admin/analytics");
+        expect(paths).toContain("/super-admin/telemetry");
       }
     }
   });

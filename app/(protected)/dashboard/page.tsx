@@ -14,6 +14,7 @@ import {
 // 🚀 Layered Architecture Hooks
 import { useDashboardMetrics, useRiskStudents } from "@/hooks/useDashboard";
 import { computeTodayAttendancePercent } from "@/lib/aggregations/shared-metrics";
+import { currentMonthLabel } from "@/lib/utils/billingMonth";
 import { useAuditLogs } from "@/hooks/useAdmin";
 import { formatAuditAction, formatActivityTime } from "@/lib/activity/recentActivity";
 
@@ -268,7 +269,7 @@ function DashboardContent() {
         <motion.div variants={fadeInUp} className="dash-chart-card bg-white border border-gray-100 rounded-2xl p-6">
           <div className="mb-4">
             <h3 className="text-lg font-bold flex items-center gap-2 text-gray-900">
-              <CreditCard size={20} className="text-green-600" /> Fee Collection ({view.feeMonth.periodLabel || "November 2026"})
+              <CreditCard size={20} className="text-green-600" /> Fee Collection ({view.feeMonth.periodLabel || currentMonthLabel()})
             </h3>
             <p className="text-xs text-gray-500 mt-0.5">
               {view.feeMonth.totalStudents || 50} students • <CountUp value={view.feeMonth.total} format="currency" duration={600} className="dash-count-up" /> total

@@ -1,5 +1,6 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { Bell } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/context/AuthContext";
@@ -9,6 +10,34 @@ export default function NotificationsDropdown() {
   const { user } = useAuth();
   const tenantId = user?.tenantId || "unknown";
   const [isOpen, setIsOpen] = useState(false);
+  const pathname = usePathname();
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  // 12 Dec 2026 audit: the panel stayed open across sidebar/top-nav
+  // navigation (the layout persists), overlaying the top bar until the
+  // bell was clicked again. Close on every route change, on outside
+  // click, and on Escape.
+  useEffect(() => {
+    setIsOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        setIsOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isOpen]);
 
   // Fetch from React Query Cache (جو Real-time Hook بھر رہا ہے)
   const { data: notifications = [] } = useQuery({
@@ -26,7 +55,7 @@ export default function NotificationsDropdown() {
   // over the main content, pin it inside the viewport on small screens,
   // and raise it above the language switcher.
   return (
-    <div className="relative">
+    <div className="relative" ref={rootRef}>
       <button
         onClick={() => setIsOpen(!isOpen)}
         aria-label="Notifications"

@@ -24,21 +24,11 @@ import { useToast } from "@/components/ToastProvider";
 import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useSettings } from "@/hooks/useSettings";
+import { currentMonthLabel, monthOptionsDescending } from "@/lib/utils/billingMonth";
 
-const MONTHS = [
-  "November 2026",
-  "October 2026",
-  "September 2026",
-  "August 2026",
-  "July 2026",
-  "June 2026",
-  "May 2026",
-  "April 2026",
-  "March 2026",
-  "February 2026",
-  "January 2026",
-  "December 2026",
-];
+// 12 Dec 2026 audit: was a fixed 2026 list (November first) with a
+// hardcoded "November 2026" default. Now current tenant month first.
+const MONTHS = monthOptionsDescending();
 
 export default function PayrollPage() {
   const { showToast } = useToast();
@@ -48,7 +38,7 @@ export default function PayrollPage() {
   const schoolName = settings?.schoolName || settings?.school?.name || "Your School";
   const subtitle = settings?.affiliation || "";
 
-  const [selectedMonth, setSelectedMonth] = useState("November 2026");
+  const [selectedMonth, setSelectedMonth] = useState(() => currentMonthLabel());
   const [searchTerm, setSearchTerm] = useState("");
   const [activePayslip, setActivePayslip] = useState<any | null>(null);
   const payslipRef = useRef<HTMLDivElement>(null);

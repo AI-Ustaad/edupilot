@@ -12,6 +12,18 @@ function enabledFor(user: any, role: string) {
   return Boolean(user?.tenantId && user.tenantId !== "unknown" && user?.role === role);
 }
 
+// Class Health is also an admin surface (menu + API admin branch); the
+// teacher-only gate meant admins never fetched and saw the empty state.
+const TEACHER_HEALTH_ROLES = new Set([
+  "teacher",
+  "admin",
+  "schoolAdmin",
+  "principal",
+  "superAdmin",
+  "super_admin",
+  "super-admin",
+]);
+
 export const useAdminHealth = (studentId?: string) => {
   const { user } = useAuth();
   const tenantId = user?.tenantId || "unknown";
@@ -45,7 +57,7 @@ export const useTeacherHealth = (studentId?: string) => {
       const res = await apiClient.get(`/teacher/health${qs}`);
       return studentId ? safeObject(res) : safeArray(res);
     },
-    enabled: enabledFor(user, "teacher"),
+    enabled: Boolean(user?.tenantId && user.tenantId !== "unknown" && TEACHER_HEALTH_ROLES.has(user?.role)),
   });
 };
 

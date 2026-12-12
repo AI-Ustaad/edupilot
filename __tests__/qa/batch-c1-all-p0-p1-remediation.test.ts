@@ -11,7 +11,7 @@ describe("Batch C1 Comprehensive QA Remediation Suite (R1, N2, N5, N6, W1, D2, D
   const tenantId = "tenant_ghs_sahiwal";
 
   describe("1. R1 & W2: Non-destructive List Rendering & Working Delete Controls", () => {
-    it("should render leave requests with TEST or ALPHA in teacher name and only prune stuck ID 3Rl6b5i6", async () => {
+    it("should render all leave requests incl. TEST records and delete nothing on read (12 Dec 2026)", async () => {
       const mockLeaves = [
         { id: "3Rl6b5i6", teacherName: "Test Teacher Alpha", status: "pending", tenantId },
         { id: "valid_leave_1", teacherName: "Test Teacher Alpha", status: "pending", tenantId, createdAt: new Date() },
@@ -25,13 +25,13 @@ describe("Batch C1 Comprehensive QA Remediation Suite (R1, N2, N5, N6, W1, D2, D
       const leaveService = new LeaveService(mockLeaveRepo);
       const pending = await leaveService.findPendingByTenant(tenantId);
 
-      expect(mockLeaveRepo.delete).toHaveBeenCalledWith("3Rl6b5i6", tenantId);
-      expect(pending.some((l) => l.id === "3Rl6b5i6")).toBe(false);
+      expect(mockLeaveRepo.delete).not.toHaveBeenCalled();
+      expect(pending.some((l) => l.id === "3Rl6b5i6")).toBe(true);
       expect(pending.some((l) => l.id === "valid_leave_1")).toBe(true);
       expect(pending.some((l) => l.id === "valid_leave_2")).toBe(true);
     });
 
-    it("should render lesson plans with TEST in topic and only prune stuck ID qvdwaxqZ", async () => {
+    it("should render all lesson plans incl. TEST topics and delete nothing on read (12 Dec 2026)", async () => {
       const mockPlans = [
         { id: "qvdwaxqZ", topic: "TEST — Math Fractions", classGrade: "Class 1", tenantId },
         { id: "valid_plan_1", topic: "TEST — Live Audit Topic", classGrade: "Class 1", tenantId },
@@ -43,8 +43,8 @@ describe("Batch C1 Comprehensive QA Remediation Suite (R1, N2, N5, N6, W1, D2, D
       const lessonPlanService = new LessonPlanService(mockPlanRepo);
       const result = await lessonPlanService.listLessonPlans(tenantId);
 
-      expect(mockPlanRepo.delete).toHaveBeenCalledWith("qvdwaxqZ", tenantId);
-      expect(result.data.some((p) => p.id === "qvdwaxqZ")).toBe(false);
+      expect(mockPlanRepo.delete).not.toHaveBeenCalled();
+      expect(result.data.some((p) => p.id === "qvdwaxqZ")).toBe(true);
       expect(result.data.some((p) => p.id === "valid_plan_1")).toBe(true);
     });
 
