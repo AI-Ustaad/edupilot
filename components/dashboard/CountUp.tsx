@@ -59,8 +59,13 @@ export default function CountUp({ value, format = "int", duration = 900, classNa
     };
   }, [target, duration]);
 
+  // Figures never wrap mid-number; currency also gets .ep-money so
+  // "Rs 5,000" stays on one line in KPI cards and ledger rows alike.
+  const mergedClassName = [className, "dash-count-up", format === "currency" ? "ep-money" : ""]
+    .filter(Boolean)
+    .join(" ");
   return (
-    <span className={className} aria-label={ariaLabel || formatCountUp(target, format)}>
+    <span className={mergedClassName} aria-label={ariaLabel || formatCountUp(target, format)}>
       {formatCountUp(display, format)}
     </span>
   );

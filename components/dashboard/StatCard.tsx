@@ -42,13 +42,16 @@ interface StatCardProps {
 export default function StatCard({ title, value, icon, tone = "blue", subtitle, className = "" }: StatCardProps) {
   return (
     <div
-      className={`dash-stat-card bg-gradient-to-br ${TONE_GRADIENTS[tone]} text-white p-6 rounded-2xl shadow-lg hover:shadow-xl hover:-translate-y-1 transition-all duration-300 ${className}`}
+      className={`dash-stat-card bg-gradient-to-br ${TONE_GRADIENTS[tone]} text-white p-6 rounded-2xl shadow-lg hover:shadow-xl hover:-translate-y-1 transition-[transform,box-shadow] duration-300 ${className}`}
     >
-      <div className="flex items-center justify-between">
+      <div className="relative z-[1] flex items-center justify-between">
         <div className="min-w-0">
-          <p className="text-sm font-medium opacity-90">{title}</p>
-          <p className="text-3xl font-black mt-2 tabular-nums leading-tight break-words">{value}</p>
-          {subtitle ? <p className="text-xs text-white/85 mt-1 font-medium leading-snug">{subtitle}</p> : null}
+          {/* Full-strength white (no opacity wash) so small labels keep
+              contrast on the green/orange gradients. */}
+          <p className="text-sm font-semibold text-white">{title}</p>
+          {/* nowrap + fluid size: "Rs 5,000" never wraps or clips. */}
+          <p className="text-[clamp(1.35rem,2.2vw,1.875rem)] font-black mt-2 tabular-nums leading-tight whitespace-nowrap">{value}</p>
+          {subtitle ? <p className="text-xs text-white mt-1 font-semibold leading-snug">{subtitle}</p> : null}
         </div>
         {icon ? <div className="opacity-50 shrink-0 ml-3 [&_svg]:w-10 [&_svg]:h-10">{icon}</div> : null}
       </div>

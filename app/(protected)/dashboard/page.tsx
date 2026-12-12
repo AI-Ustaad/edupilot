@@ -139,7 +139,7 @@ function DashboardContent() {
 
   return (
     <motion.div initial="hidden" animate="visible" variants={staggerContainer} className="space-y-8">
-      <motion.div variants={fadeInUp} className="flex justify-between items-center">
+      <motion.div variants={fadeInUp} className="flex flex-wrap justify-between items-center gap-x-4 gap-y-3">
         <div>
           <h1 className="text-4xl font-black ep-gradient-text">Command Center</h1>
           <p className="text-gray-500 mt-1">Welcome back! Here is what is happening today.</p>
@@ -180,7 +180,7 @@ function DashboardContent() {
       <motion.div variants={staggerContainer} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
         <StatCard title="Total Students" value={<CountUp value={data.students || 0} format="int" className="dash-count-up" />} icon={<Users size={24} />} tone="blue" />
         <StatCard title="Total Staff" value={<CountUp value={data.staff || 0} format="int" className="dash-count-up" />} icon={<Briefcase size={24} />} tone="purple" />
-        <StatCard title="Revenue (Month)" value={<CountUp value={data.revenue || 0} format="currency" className="dash-count-up" />} icon={<DollarSign size={24} />} tone="green" />
+        <StatCard title="Revenue (Month)" value={<CountUp value={data.revenue || 0} format="currency" className="dash-count-up ep-money" />} icon={<DollarSign size={24} />} tone="green" />
         <StatCard title="Today Attendance" value={<CountUp value={Number(attendancePercent)} format="percent" className="dash-count-up" />} subtitle={`${data.todayAttendance?.date || new Date().toISOString().slice(0, 10)} • ${presentCount}P / ${absentCount}A / ${lateCount}L / ${unmarkedCount}U${todayMarkedLabel}`} icon={<Activity size={24} />} tone="cyan" />
       </motion.div>
 
@@ -225,9 +225,9 @@ function DashboardContent() {
             </div>
           </div>
           {view.attendanceTrend.length === 0 ? (
-            <div className="h-[260px] flex flex-col items-center justify-center text-gray-400">
-              <CalendarDays size={32} className="mb-2 opacity-50" />
-              <p className="text-sm font-medium">No attendance recorded in the last 7 days</p>
+            <div className="flex flex-col items-center justify-center text-center text-gray-500 py-8">
+              <CalendarDays size={28} className="mb-2 text-blue-500" />
+              <p className="text-sm font-semibold">No attendance recorded in the last 7 days</p>
             </div>
           ) : (
             <ResponsiveContainer width="100%" height={260}>
@@ -259,7 +259,7 @@ function DashboardContent() {
               </AreaChart>
             </ResponsiveContainer>
           )}
-          <div className="grid grid-cols-3 gap-4 mt-4 text-center">
+          <div className={`grid grid-cols-3 gap-4 text-center ${view.attendanceTrend.length === 0 ? "mt-1 border-t border-gray-100 pt-3" : "mt-4"}`}>
             <div><p className="text-gray-500 text-xs">Average</p><p className="text-xl font-black text-gray-900 dash-count-up"><CountUp value={view.attendanceStats.avg} format="percent" duration={600} /></p></div>
             <div><p className="text-gray-500 text-xs">Highest</p><p className="text-xl font-black text-green-600 dash-count-up"><CountUp value={view.attendanceStats.highest} format="percent" duration={600} /></p></div>
             <div><p className="text-gray-500 text-xs">Lowest</p><p className={`text-xl font-black dash-count-up ${view.attendanceStats.lowest >= 75 ? "text-green-600" : "text-amber-500"}`}><CountUp value={view.attendanceStats.lowest} format="percent" duration={600} /></p></div>
@@ -272,15 +272,15 @@ function DashboardContent() {
               <CreditCard size={20} className="text-green-600" /> Fee Collection ({view.feeMonth.periodLabel || currentMonthLabel()})
             </h3>
             <p className="text-xs text-gray-500 mt-0.5">
-              {view.feeMonth.totalStudents || 50} students • <CountUp value={view.feeMonth.total} format="currency" duration={600} className="dash-count-up" /> total
+              {view.feeMonth.totalStudents || 50} students • <CountUp value={view.feeMonth.total} format="currency" duration={600} className="dash-count-up ep-money" /> total
               {classFilter ? ` • Showing ${classFilter} only` : ""}
             </p>
           </div>
           <div className="mb-6">
-            <div className="flex justify-between items-center text-sm mb-2">
-              <span className="text-gray-900 font-bold">Gross: <span className="text-blue-600"><CountUp value={view.feeMonth.total} format="currency" duration={600} className="dash-count-up" /></span></span>
-              <span className="text-gray-600 font-medium">Collected: <span className="font-bold text-green-600"><CountUp value={view.feeMonth.collected} format="currency" duration={600} className="dash-count-up" /></span></span>
-              <span className="text-gray-500 font-medium">Pending: <span className="font-bold text-orange-500"><CountUp value={view.feeMonth.pending} format="currency" duration={600} className="dash-count-up" /></span></span>
+            <div className="flex flex-wrap justify-between items-center gap-x-4 gap-y-1 text-sm mb-2">
+              <span className="text-gray-900 font-bold whitespace-nowrap">Gross: <span className="text-blue-600 ep-money"><CountUp value={view.feeMonth.total} format="currency" duration={600} className="dash-count-up ep-money" /></span></span>
+              <span className="text-gray-600 font-medium whitespace-nowrap">Collected: <span className="font-bold text-green-600 ep-money"><CountUp value={view.feeMonth.collected} format="currency" duration={600} className="dash-count-up ep-money" /></span></span>
+              <span className="text-gray-500 font-medium whitespace-nowrap">Pending: <span className="font-bold text-orange-500 ep-money"><CountUp value={view.feeMonth.pending} format="currency" duration={600} className="dash-count-up ep-money" /></span></span>
             </div>
             <div className="w-full bg-gray-100 rounded-full h-3">
               <div className="bg-gradient-to-r from-green-400 to-green-600 h-3 rounded-full transition-all duration-700 ease-out" style={{ width: ((view.feeMonth.collected / (view.feeMonth.total || 1)) * 100) + "%" }} />
@@ -291,10 +291,14 @@ function DashboardContent() {
           <div className="space-y-3">
             {view.classFeeSummary.map((c: any) => (
               <div key={c.class}>
-                <div className="flex justify-between items-center text-sm mb-1">
-                  <span className="text-gray-700 font-medium">{c.class}</span>
-                  <span className="text-gray-500 text-xs">
-                    Collected: <span className="font-bold text-green-600">Rs {(c.collected || 0).toLocaleString()}</span> | Pending: <span className="font-bold text-orange-500">Rs {(c.pending || 0).toLocaleString()}</span> | Total: <span className="font-bold text-blue-600">Rs {(c.total || ((c.collected || 0) + (c.pending || 0))).toLocaleString()}</span>
+                <div className="flex flex-wrap justify-between items-baseline gap-x-3 gap-y-1 text-sm mb-1">
+                  <span className="text-gray-700 font-medium shrink-0">{c.class}</span>
+                  <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-gray-500 text-xs">
+                    <span className="whitespace-nowrap">Collected: <span className="font-bold text-green-600 ep-money">Rs {(c.collected || 0).toLocaleString()}</span></span>
+                    <span aria-hidden="true">|</span>
+                    <span className="whitespace-nowrap">Pending: <span className="font-bold text-orange-500 ep-money">Rs {(c.pending || 0).toLocaleString()}</span></span>
+                    <span aria-hidden="true">|</span>
+                    <span className="whitespace-nowrap">Total: <span className="font-bold text-blue-600 ep-money">Rs {(c.total || ((c.collected || 0) + (c.pending || 0))).toLocaleString()}</span></span>
                   </span>
                 </div>
                 <div className="w-full bg-gray-100 rounded-full h-2">

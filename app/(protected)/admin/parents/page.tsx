@@ -36,6 +36,22 @@ import {
   PLACEHOLDER_EMAIL_MESSAGE,
 } from "@/lib/validation/contact";
 
+/**
+ * Stat count that shows a skeleton placeholder while the directory
+ * is loading instead of flashing "0" from the empty default list.
+ * The loaded value and its styling are exactly as before.
+ */
+function CountValue({ loading, value, className }: { loading: boolean; value: number; className: string }) {
+  if (loading) {
+    return (
+      <p className={className} aria-label="Loading">
+        <span className="inline-block h-6 w-10 rounded-md bg-gray-200 align-middle animate-pulse motion-reduce:animate-none" aria-hidden="true" />
+      </p>
+    );
+  }
+  return <p className={className}>{value}</p>;
+}
+
 export default function ManageParents() {
   const { data: students = [], isLoading: studentsLoading } = useStudents();
   const { data: parentsList = [], isLoading: parentsLoading } = useParents();
@@ -231,7 +247,7 @@ export default function ManageParents() {
             </div>
             <div>
               <p className="text-xs font-bold text-gray-400 uppercase">Total Contacts</p>
-              <p className="text-xl font-black text-gray-900">{parentsList.length}</p>
+              <CountValue loading={parentsLoading} value={parentsList.length} className="text-xl font-black text-gray-900" />
             </div>
           </div>
 
@@ -241,7 +257,7 @@ export default function ManageParents() {
             </div>
             <div>
               <p className="text-xs font-bold text-gray-400 uppercase">Portal Accounts</p>
-              <p className="text-xl font-black text-green-600">{portalAccountsCount}</p>
+              <CountValue loading={parentsLoading} value={portalAccountsCount} className="text-xl font-black text-green-600" />
             </div>
           </div>
 
@@ -251,7 +267,7 @@ export default function ManageParents() {
             </div>
             <div>
               <p className="text-xs font-bold text-gray-400 uppercase">Student Guardians</p>
-              <p className="text-xl font-black text-purple-600">{guardianRecordsCount}</p>
+              <CountValue loading={parentsLoading} value={guardianRecordsCount} className="text-xl font-black text-purple-600" />
             </div>
           </div>
         </div>
@@ -401,7 +417,11 @@ export default function ManageParents() {
               <Users size={18} /> Directory Roster
             </span>
             <span className="text-xs font-medium text-gray-500 bg-white px-3 py-1 rounded-full border">
-              {filteredParents.length} Contacts
+              {parentsLoading ? (
+                <span className="inline-block h-3.5 w-16 rounded bg-gray-200 align-middle animate-pulse motion-reduce:animate-none" aria-label="Loading" />
+              ) : (
+                <>{filteredParents.length} Contacts</>
+              )}
             </span>
           </div>
 

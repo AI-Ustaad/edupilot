@@ -27,6 +27,7 @@ import EditStudentModal from "@/components/students/EditStudentModal";
 import { useToast } from "@/components/ToastProvider";
 import { formatClassLabel } from "@/lib/utils/formatClassLabel";
 import ConfirmDeleteModal from "@/components/ui/ConfirmDeleteModal";
+import { ColourTabs, PageHeader } from "@/components/ui/design-system";
 import * as XLSX from "xlsx";
 
 export default function StudentsPage() {
@@ -257,18 +258,13 @@ export default function StudentsPage() {
 
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-6">
-      {/* Top Header */}
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <div>
-          <h1 className="text-2xl font-black text-gray-900 flex items-center gap-2 mb-1">
-            <Users className="text-blue-600" /> Students Directory
-          </h1>
-          <p className="text-sm text-gray-500">
-            Manage student admissions, profiles, and records. ({filteredStudents.length} of {students.length} students)
-          </p>
-        </div>
-        
-        <div className="flex gap-2 flex-wrap">
+      {/* Top Header — Phase 2 (2027) PageHeader, same title/subtitle/actions */}
+      <PageHeader
+        title="Students Directory"
+        subtitle={`Manage student admissions, profiles, and records. (${filteredStudents.length} of ${students.length} students)`}
+        icon={<Users />}
+        actions={
+          <>
           <button
             onClick={handleExportCSV}
             className="bg-white hover:bg-gray-50 text-gray-700 border border-gray-200 px-4 py-2.5 rounded-xl font-bold flex items-center gap-2 transition shadow-sm"
@@ -291,8 +287,23 @@ export default function StudentsPage() {
               <PlusCircle size={18} /> Add Student
             </Link>
           </RequirePermission>
-        </div>
-      </div>
+          </>
+        }
+      />
+
+      {/* Colourful class filter chips — bound to the exact same
+          selectedClass state/values as the Class select below, so the
+          two controls always stay in sync and filtering is unchanged.
+          (No section tabs: this page is one directory table.) */}
+      <ColourTabs
+        ariaLabel="Filter students by class"
+        tabs={[
+          { id: "ALL", label: "All Classes" },
+          ...availableClasses.map((c) => ({ id: c, label: formatClassLabel(c) })),
+        ]}
+        value={selectedClass}
+        onChange={setSelectedClass}
+      />
 
       {/* Search and Filters Bar */}
       <div className="bg-white p-4 rounded-2xl border border-gray-200 shadow-sm flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">

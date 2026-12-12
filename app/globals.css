@@ -154,9 +154,11 @@ body {
   border-color: var(--dash-border);
 }
 
-/* Count-up figures use tabular numerals so ticking digits don't jitter. */
+/* Count-up figures use tabular numerals so ticking digits don't jitter,
+   and never wrap ("Rs / 5,000" on two lines in a KPI card). */
 .dash-count-up {
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -236,8 +238,15 @@ main .bg-white.rounded-2xl:hover{box-shadow:var(--ep-shadow-hover)}
   background-size:100% 100%,250% 100%;background-position:0 0,120% 0;transition:background-position .8s ease;pointer-events:none}
 .ep-kpi:hover::after{background-position:0 0,-40% 0}
 .dash-stat-card{position:relative;overflow:hidden}
+/* Shine sits BEHIND the text (content lifted above it) and a faint dark
+   veil deepens the gradient, so white small labels on the green/orange
+   cards keep real contrast instead of being washed out by the shine. */
 .dash-stat-card::after{content:"";position:absolute;inset:0;pointer-events:none;
-  background:radial-gradient(300px 150px at 88% -25%,rgba(255,255,255,.32),transparent 60%)}
+  background:radial-gradient(300px 150px at 88% -25%,rgba(255,255,255,.22),transparent 60%),
+             linear-gradient(160deg,rgba(15,23,42,.05),rgba(15,23,42,.18))}
+.dash-stat-card>*{position:relative;z-index:1}
+.dash-stat-card p{text-shadow:0 1px 3px rgba(15,23,42,.38)}
+.ep-kpi>*{position:relative;z-index:1}
 
 /* Gradient text + headings */
 .ep-gradient-text{background:linear-gradient(92deg,#2563eb,#7c3aed 45%,#db2777 80%);
@@ -281,4 +290,41 @@ main table tbody tr:hover{background:rgba(238,242,255,.65)}
   .ep-page,.ep-float,.ep-aurora-text{animation:none}
   .ep-card,.ep-kpi,main button{transition:none}
   .ep-card:hover,.ep-kpi:hover{transform:none}
+}
+
+/* ========== UI2027 LIVE-DEFECT FIXES — batch B (12 Dec 2026) ==========
+   Presentation only: no labels, values, permissions or data change. */
+
+/* Currency never wraps mid-amount ("Rs / 5,000") in KPI cards, the
+   class-wise rows or ledger-style figures; tabular digits stay aligned. */
+.ep-money{white-space:nowrap;font-variant-numeric:tabular-nums}
+
+/* Text orphans: table headers ("ROLL NO") and buttons ("Collect Fee")
+   stay on one line instead of wrapping inside narrow columns/cards. */
+main table thead th{white-space:nowrap}
+main button{white-space:nowrap}
+
+/* Active nav pill keeps white-on-gradient in EVERY state. The sidebar
+   buttons carry Tailwind `transition-all`, which faded the pill through
+   pale lavender on hover/route change with a muted label; nav links now
+   transition only transform/shadow, and the active background is pinned
+   for hover/focus/active too. */
+aside nav button{transition:transform .18s ease,box-shadow .18s ease!important}
+.ep-nav-active,.ep-nav-active:hover,.ep-nav-active:focus,
+.ep-nav-active:focus-visible,.ep-nav-active:active{
+  background:var(--ep-grad-primary)!important;color:#fff!important;
+  border-color:transparent!important}
+.ep-nav-active span,.ep-nav-active svg{color:#fff!important}
+
+/* Contrast: strengthen grey helper text inside the app shell only
+   (main/aside) — the dark landing page has neither, so it is untouched.
+   gray-400 #9ca3af (~2.5:1 on white) -> #5b6b80 (~5.3:1);
+   gray-500 #6b7280 (~4.8:1) -> slate-600 #475569 (~7.2:1). */
+main .text-gray-400,aside .text-gray-400{color:#5b6b80}
+main .text-gray-500,aside .text-gray-500{color:#475569}
+/* Sidebar section (group) labels: slate-700, clearly readable. */
+aside nav button .uppercase{color:#334155}
+
+@media (prefers-reduced-motion:reduce){
+  aside nav button{transition:none!important}
 }

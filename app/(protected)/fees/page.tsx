@@ -1,6 +1,6 @@
 "use client";
 import React, { useState, useMemo } from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import {
   Wallet, Loader2, AlertCircle, CheckCircle,
@@ -16,6 +16,7 @@ import { useSettings } from "@/hooks/useSettings";
 import { useStudents } from "@/hooks/useStudents";
 import { useFees, useSaveFee, useDeleteFee } from "@/hooks/useFees";
 import ConfirmDeleteModal from "@/components/ui/ConfirmDeleteModal";
+import { ColourTabs, PageHeader } from "@/components/ui/design-system";
 import CollectFeeModal, { type CollectFeeTarget } from "@/components/fees/CollectFeeModal";
 import StatCard from "@/components/dashboard/StatCard";
 import CountUp from "@/components/dashboard/CountUp";
@@ -63,6 +64,13 @@ export default function FeesPage() {
   const [receiptModalFee, setReceiptModalFee] = useState<any | null>(null);
   const [feeToDelete, setFeeToDelete] = useState<any | null>(null);
   const [collectTarget, setCollectTarget] = useState<CollectFeeTarget | null>(null);
+  // Phase 2 (2027) colourful tabs: Fee Entry / Fee Ledger switch between
+  // the two existing stacked sections below (all state — filters, fee
+  // entries, totals — lives above and is untouched by switching). Fee
+  // Structure is its own route, so its tab navigates to the same
+  // /fees/structure destination the old header link pointed to.
+  const router = useRouter();
+  const [activeTab, setActiveTab] = useState<"entry" | "ledger">("entry");
 
   // 1. Fetch Live Classes
   const { data: classesData = [] } = useClasses();
@@ -334,14 +342,12 @@ export default function FeesPage() {
 
   return (
     <div className="p-6 max-w-7xl mx-auto space-y-6 animate-fade-in">
-      <div className="flex flex-wrap justify-between items-end gap-4">
-        <div>
-          <h1 className="text-2xl font-black text-gray-900 flex items-center gap-3">
-            <Wallet className="text-green-600" /> Fee Management
-          </h1>
-          <p className="text-sm text-gray-500 mt-1">Track and manage student fee collections securely.</p>
-        </div>
-        <div className="flex items-center gap-3">
+      <PageHeader
+        title="Fee Management"
+        subtitle="Track and manage student fee collections securely."
+        icon={<Wallet />}
+        actions={
+          <>
           <button
             onClick={handleExportCSV}
             className="border border-gray-300 hover:bg-gray-50 text-gray-700 px-4 py-2.5 rounded-xl font-bold flex items-center gap-2 shadow-sm transition"
@@ -349,12 +355,6 @@ export default function FeesPage() {
           >
             <Download size={18} /> Export CSV
           </button>
-          <Link
-            href="/fees/structure"
-            className="border border-gray-300 hover:bg-gray-50 text-gray-700 px-4 py-2.5 rounded-xl font-bold flex items-center gap-2 shadow-sm transition"
-          >
-            <Sliders size={18} /> Fee Structure
-          </Link>
           <RequirePermission permissions={[PERMISSIONS.fees.create]}>
             <button
               onClick={handleSaveAll}
@@ -365,8 +365,9 @@ export default function FeesPage() {
               Save All Fees
             </button>
           </RequirePermission>
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {success && (
         <div className="bg-green-50 text-green-700 p-3 rounded-lg flex items-center gap-2 font-bold border border-green-100">
@@ -385,7 +386,7 @@ export default function FeesPage() {
           value={isSummaryLoading ? (
             <span className="flex items-center gap-2 text-xl font-bold animate-pulse"><Loader2 className="animate-spin" size={22} />Loading...</span>
           ) : (
-            <CountUp value={feeSummary.totalCollected} format="currency" className="dash-count-up" />
+            <CountUp value={feeSummary.totalCollected} format="currency" className="dash-count-up whitespace-nowrap" />
           )}
         />
         <StatCard
@@ -395,7 +396,7 @@ export default function FeesPage() {
           value={isSummaryLoading ? (
             <span className="flex items-center gap-2 text-xl font-bold animate-pulse"><Loader2 className="animate-spin" size={22} />Loading...</span>
           ) : (
-            <CountUp value={feeSummary.totalPending} format="currency" className="dash-count-up" />
+            <CountUp value={feeSummary.totalPending} format="currency" className="dash-count-up whitespace-nowrap" />
           )}
         />
         <StatCard
@@ -442,6 +443,21 @@ export default function FeesPage() {
         </div>
       </div>
 
+      <ColourTabs
+        ariaLabel="Fee sections"
+        tabs={[
+          { id: "entry", label: "Fee Entry", icon: <DollarSign size={16} /> },
+          { id: "ledger", label: "Fee Ledger", icon: <Calendar size={16} /> },
+          { id: "structure", label: "Fee Structure", icon: <Sliders size={16} /> },
+        ]}
+        value={activeTab}
+        onChange={(id) => {
+          if (id === "structure") router.push("/fees/structure");
+          else setActiveTab(id);
+        }}
+      />
+
+      {activeTab === "entry" && (
       <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
         <div className="px-6 py-4 bg-gray-50 border-b border-gray-200 font-bold text-gray-700 flex items-center justify-between">
           <span className="flex items-center gap-2">
@@ -524,8 +540,9 @@ export default function FeesPage() {
           </div>
         )}
       </div>
+      )}
 
-      {filteredLedgerRecords.length > 0 && (
+      {activeTab === "ledger" && (filteredLedgerRecords.length > 0 ? (
         <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
           <div className="px-6 py-4 bg-gray-50 border-b border-gray-200 font-bold text-gray-700 flex items-center justify-between">
             <span className="flex items-center gap-2">
@@ -567,7 +584,7 @@ export default function FeesPage() {
                         <div className="text-xs text-gray-400">Roll #{rollNumber}</div>
                       </td>
                       <td className="px-6 py-3 text-gray-600 font-medium">{formatClassSection(studentClass, studentSection)}</td>
-                      <td className="px-6 py-3 font-black text-gray-900">Rs. {Number(displayAmount).toLocaleString()}</td>
+                      <td className="px-6 py-3 font-black text-gray-900 whitespace-nowrap">Rs. {Number(displayAmount).toLocaleString()}</td>
                       <td className="px-6 py-3">
                         <span className={`px-3 py-1 rounded-full text-xs font-bold border ${
                           isPaid
@@ -625,7 +642,7 @@ export default function FeesPage() {
                                   studentSection,
                                   rollNumber,
                                 })}
-                                className="text-green-700 hover:text-green-800 bg-green-50 hover:bg-green-100 px-2.5 py-1.5 rounded-lg transition flex items-center gap-1 text-xs font-bold"
+                                className="text-green-700 hover:text-green-800 bg-green-50 hover:bg-green-100 px-2.5 py-1.5 rounded-lg transition flex items-center gap-1 text-xs font-bold whitespace-nowrap"
                                 title="Collect fee payment"
                               >
                                 <DollarSign size={14} /> Collect Fee
@@ -656,7 +673,15 @@ export default function FeesPage() {
             </table>
           </div>
         </div>
-      )}
+      ) : (
+        <div className="bg-white rounded-2xl border border-gray-200 shadow-sm overflow-hidden">
+          {feesLoading ? (
+            <div className="p-8 flex justify-center"><Loader2 className="animate-spin text-green-500" size={32} /></div>
+          ) : (
+            <div className="p-8 text-center text-gray-400 font-bold">No fee records found for selected filters.</div>
+          )}
+        </div>
+      ))}
 
       {/* Archive Fee Record confirmation (staff-page pattern) */}
       <ConfirmDeleteModal
