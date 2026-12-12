@@ -1,281 +1,189 @@
 "use client";
-
-import React, { useEffect, useRef, useState } from "react";
-import { motion, useScroll, useTransform, AnimatePresence } from "framer-motion";
+import React, { useEffect, useState } from "react";
+import { motion, useReducedMotion, useScroll, useTransform } from "framer-motion";
 import Link from "next/link";
-import dynamic from 'next/dynamic';
 import {
-  Users, Calendar, Wallet, BarChart, Smartphone, Brain,
-  ShieldCheck, BookOpen, GraduationCap, Award,
-  Menu, X, Moon, Sun, CheckCircle, ArrowRight, Eye,
-  Sparkles, Rocket, Heart, Star
+  Users, CalendarCheck, Wallet, BarChart3, Smartphone, Brain,
+  ShieldCheck, BookOpen, GraduationCap, Award, Menu, X,
+  ArrowRight, Sparkles, CheckCircle2, ClipboardList, MessageCircle,
 } from "lucide-react";
-import { detectCurrency, formatPrice } from "@/lib/currency";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 
-// Safely import client-only components
-const Typewriter = dynamic(() => import('react-simple-typewriter').then(mod => mod.Typewriter), { ssr: false });
-const ParticleBackground = dynamic(() => import('@/components/ParticleBackground'), { ssr: false });
+/**
+ * Landing page — Phase 2 (2027) redefine.
+ * Modern animated SaaS look, honest copy only: features listed are
+ * modules that exist in the product; no invented testimonials,
+ * user counts, accuracy figures or pricing claims.
+ */
 
-// 🚀 LIGHTWEIGHT TRANSLATION FALLBACK (Bypasses next-intl crash)
-const useLocale = () => "en";
-const useTranslations = (namespace: string) => {
-  return (key: string) => {
-    const dict: Record<string, string> = {
-      features: "Features", pricing: "Pricing", security: "Security", login: "Login", startFree: "Start for Free",
-      badge: "EduPilot 2.0 Release", titleStart: "The Ultimate", titleEnd: "Management System",
-      description: "AI-powered school management system to streamline operations, fees, and results. Built for scale.",
-      startTrial: "Start Free Trial", liveDemo: "Live Demo", bookDemo: "Book a Demo",
-      heading: "Platform Features", subheading: "Everything you need to manage your institution efficiently.",
-      studentManagement: "Student Management", studentManagementDesc: "Complete student lifecycle tracking.",
-      attendanceAutomation: "Automated Attendance", attendanceAutomationDesc: "Smart attendance with instant notifications.",
-      financeFees: "Fee Management", financeFeesDesc: "Automated billing and secure fee collection.",
-      examsResults: "Exam Engine", examsResultsDesc: "Generate reports and transcripts instantly.",
-      parentPortal: "Parent Portal", parentPortalDesc: "Dedicated app for parents to stay updated.",
-      aiAnalytics: "AI Analytics", aiAnalyticsDesc: "Predictive insights and smart dashboards.",
-      starter: "Starter", starterTarget: "Up to 100 students", professional: "Professional", professionalTarget: "Up to 500 students",
-      enterprise: "Enterprise", enterpriseTarget: "Unlimited students", free: "Free", monthly: "/mo",
-      mostPopular: "Most Popular", getStarted: "Get Started", button: "Launch Your School Now",
-      tagline: "The modern operating system for education.", product: "Product", resources: "Resources", legal: "Legal",
-      documentation: "Documentation", api: "API Reference", support: "Help Center", privacy: "Privacy Policy",
-      terms: "Terms of Service", gdpr: "GDPR Compliance", copyright: "© 2026 EduPilot. All rights reserved.",
-      weakStudent: "Weak Student Detection", attendanceTrend: "Attendance Trends", reportGeneration: "Automated Reports",
-      aiTimetable: "AI Timetable Generation", performance: "Performance Forecasting", dashboardTitle: "AI Insights",
-      predictionLabel: "Pass Probability", predictionAccuracy: "95%", forecastLabel: "Revenue Forecast",
-      forecastConfidence: "High", performanceLabel: "Overall Growth", performanceAccuracy: "+12%"
-    };
-    return dict[key] || key;
-  };
+const fadeUp = {
+  hidden: { opacity: 0, y: 44 },
+  visible: { opacity: 1, y: 0, transition: { duration: 0.65, ease: [0.22, 1, 0.36, 1] as const } },
 };
+const stagger = { hidden: {}, visible: { transition: { staggerChildren: 0.09 } } };
 
-const handleAuthClick = async () => {
-  try {
-    const { loginWithGoogle } = await import("@/lib/auth/auth-client");
-    await loginWithGoogle();
-  } catch (err: any) {
-    alert("Auth Error: " + err.message);
-  }
-};
+const FEATURES = [
+  { icon: Users, tone: "var(--ep-grad-primary)", title: "Student Management", desc: "Complete student lifecycle — admissions, classes, sections, roll numbers and a 360° student profile." },
+  { icon: CalendarCheck, tone: "var(--ep-grad-green)", title: "Attendance", desc: "Daily student and staff attendance with leave management and honest attendance percentages." },
+  { icon: Wallet, tone: "var(--ep-grad-amber)", title: "Fee Management", desc: "Fee ledger, collection, receipts and month-wise totals that always agree with the dashboard." },
+  { icon: Award, tone: "var(--ep-grad-pink)", title: "Exams & Results", desc: "Marks entry, exam center, report cards, transcripts and GPA — one consistent source of truth." },
+  { icon: Smartphone, tone: "var(--ep-grad-cyan)", title: "Parent Portal", desc: "Parents see fees, attendance, results, homework and timetable — only their own child, securely." },
+  { icon: Brain, tone: "var(--ep-grad-violet)", title: "Smart Dashboards", desc: "Live analytics for fees, attendance and enrolment, with role-based access for every user." },
+  { icon: ClipboardList, tone: "var(--ep-grad-green)", title: "Timetable & Academics", desc: "Weekly timetables, lesson plans, homework, assignments, syllabus and video lectures." },
+  { icon: MessageCircle, tone: "var(--ep-grad-primary)", title: "Communication", desc: "Guardian directory, school chat and email alerts with per-type controls." },
+  { icon: ShieldCheck, tone: "var(--ep-grad-red)", title: "Security & Audit", desc: "Role permissions, audit center and security center — every action accounted for." },
+];
 
-const fadeUp = { hidden: { opacity: 0, y: 60 }, visible: { opacity: 1, y: 0, transition: { duration: 0.6, ease: "easeOut" } } };
-const staggerContainer = { hidden: { opacity: 0 }, visible: { opacity: 1, transition: { staggerChildren: 0.1, delayChildren: 0.2 } } };
-const cardHover = { hover: { scale: 1.05, y: -10, transition: { duration: 0.2 } } };
-
-const Navbar = () => {
-  const t = useTranslations("Landing.nav");
-  const [isOpen, setIsOpen] = useState(false);
-  const [scrolled, setScrolled] = useState(false);
-  const [darkMode, setDarkMode] = useState(false);
-
-  useEffect(() => {
-    const handleScroll = () => setScrolled(window.scrollY > 20);
-    window.addEventListener("scroll", handleScroll);
-    return () => window.removeEventListener("scroll", handleScroll);
-  }, []);
-
-  const toggleDarkMode = () => {
-    const newDark = !darkMode;
-    setDarkMode(newDark);
-    if (newDark) document.documentElement.classList.add("dark");
-    else document.documentElement.classList.remove("dark");
-  };
-
-  const navItems = [
-    { name: t("features"), path: "features" },
-    { name: t("pricing"), path: "pricing" },
-    { name: t("security"), path: "security" }
-  ];
-
-  return (
-    <motion.nav initial={{ y: -100 }} animate={{ y: 0 }} transition={{ duration: 0.5 }} className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${scrolled ? "glass-card !rounded-none !bg-white/40 backdrop-blur-xl" : "bg-transparent"}`}>
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex justify-between items-center h-16">
-          <Link href="/" className="flex items-center gap-2 group">
-            <div className="w-8 h-8 bg-gradient-to-br from-primary to-accent rounded-lg flex items-center justify-center shadow-lg"><span className="text-gray-900 font-black text-sm">EP</span></div>
-            <span className="text-xl font-black text-slate-800">EduPilot</span>
-          </Link>
-          <div className="hidden md:flex items-center gap-6">
-            {navItems.map((item) => (<a key={item.path} href={`#${item.path}`} className="text-sm font-medium text-slate-700 hover:text-primary transition-colors">{item.name}</a>))}
-            <LanguageSwitcher />
-            <button onClick={toggleDarkMode} className="p-2 rounded-lg glass-card !rounded-xl !p-2 text-slate-600">{darkMode ? <Sun size={18} /> : <Moon size={18} />}</button>
-            <Link href="/login" className="text-sm font-medium text-slate-700 hover:text-primary">{t("login")}</Link>
-            <button onClick={handleAuthClick} className="btn-primary flex items-center gap-2">{t("startFree")}</button>
-          </div>
-          <div className="flex items-center gap-2 md:hidden">
-            <button onClick={() => setIsOpen(!isOpen)} className="p-2 rounded-lg glass-card">{isOpen ? <X size={20} /> : <Menu size={20} />}</button>
-          </div>
-        </div>
-      </div>
-    </motion.nav>
-  );
-};
-
-const HeroSection = () => {
-  const t = useTranslations("Landing.hero");
-  const locale = useLocale();
-  const typewriterWords = locale === 'ur' ? ["تعلیمی ادارہ", "سکول", "کالج", "اکیڈمی"] : ["Educational Institution", "School", "College", "Academy"];
-
-  return (
-    <section className="relative min-h-screen flex items-center justify-center overflow-hidden pt-20">
-      <ParticleBackground />
-      <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-        <div className="inline-flex items-center gap-2 glass-card !rounded-full px-4 py-1.5 mb-6 !bg-white/20 backdrop-blur-md">
-          <span className="relative flex h-2 w-2"><span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span><span className="relative inline-flex rounded-full h-2 w-2 bg-green-500"></span></span>
-          <span className="text-xs font-medium text-slate-700">{t("badge")}</span>
-        </div>
-        <h1 className="text-4xl sm:text-6xl lg:text-7xl font-extrabold tracking-tight">
-          <span className="text-slate-800">{t("titleStart")}</span><br />
-          <span className="bg-gradient-to-r from-primary to-accent bg-clip-text text-transparent min-h-[1.5em] block">
-             <Typewriter words={typewriterWords} loop={0} cursor cursorStyle="|" typeSpeed={70} deleteSpeed={50} delaySpeed={2000} />
-          </span><br />
-          <span className="text-slate-800">{t("titleEnd")}</span>
-        </h1>
-        <p className="mt-6 text-lg sm:text-xl text-slate-600 max-w-3xl mx-auto">{t("description")}</p>
-        <div className="mt-8 flex flex-col sm:flex-row gap-4 justify-center">
-          <Link href="/signup" className="btn-primary flex items-center justify-center gap-2 group">{t("startTrial")} <ArrowRight size={20} className="group-hover:translate-x-1 transition-transform rtl:rotate-180" /></Link>
-          <a href="#features" className="glass-btn flex items-center justify-center gap-2">{t("bookDemo")}</a>
-        </div>
-      </div>
-    </section>
-  );
-};
-
-const TrustStats = () => {
-  return (
-    <section className="py-16 glass-card !rounded-none !bg-white/10">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-8 text-center">
-          {[ { value: "10,000+", label: "Students Managed", color: "text-primary" }, { value: "500+", label: "Teachers", color: "text-accent" }, { value: "99.9%", label: "Uptime", color: "text-success" }, { value: "150+", label: "Schools", color: "text-primary-light" } ].map((stat, idx) => (
-            <div key={idx} className="space-y-2">
-              <p className={`text-4xl font-black ${stat.color}`}>{stat.value}</p>
-              <p className="text-sm font-medium text-slate-600">{stat.label}</p>
-            </div>
-          ))}
-        </div>
-      </div>
-    </section>
-  );
-};
-
-const FeaturesSection = () => {
-  const t = useTranslations("Landing.features");
-  const features = [
-    { icon: Users, title: t("studentManagement"), desc: t("studentManagementDesc"), color: "from-primary to-primary-light" },
-    { icon: Calendar, title: t("attendanceAutomation"), desc: t("attendanceAutomationDesc"), color: "from-secondary to-info" },
-    { icon: Wallet, title: t("financeFees"), desc: t("financeFeesDesc"), color: "from-success to-green-300" },
-    { icon: BarChart, title: t("examsResults"), desc: t("examsResultsDesc"), color: "from-accent to-accent-light" },
-    { icon: Smartphone, title: t("parentPortal"), desc: t("parentPortalDesc"), color: "from-primary to-pink-300" },
-    { icon: Brain, title: t("aiAnalytics"), desc: t("aiAnalyticsDesc"), color: "from-secondary to-blue-300" }
-  ];
-
-  return (
-    <section id="features" className="py-24 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div className="text-center mb-16"><h2 className="text-3xl sm:text-4xl font-black text-slate-800">{t("heading")}</h2><p className="mt-4 text-lg text-slate-600">{t("subheading")}</p></div>
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
-        {features.map((feature, idx) => (
-          <div key={idx} className="group glass-card p-8">
-            <div className={`w-14 h-14 bg-gradient-to-br ${feature.color} rounded-2xl flex items-center justify-center mb-6 shadow-lg`}>
-              <feature.icon size={28} className="text-gray-900" />
-            </div>
-            <h3 className="text-xl font-bold text-slate-800 mb-2">{feature.title}</h3>
-            <p className="text-slate-600">{feature.desc}</p>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-};
-
-const AIIntelligence = () => {
-  const t = useTranslations("Landing.ai");
-  return (
-    <section className="py-24 bg-gradient-to-br from-primary/20 via-accent/20 to-info/20 relative overflow-hidden">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-        <div className="grid lg:grid-cols-2 gap-12 items-center">
-          <div>
-            <h2 className="text-4xl font-black mb-6 text-slate-800">{t("heading")}</h2>
-            <div className="space-y-4">
-              {[t("weakStudent"), t("attendanceTrend"), t("reportGeneration")].map((feature, idx) => (
-                <div key={idx} className="flex items-center gap-3"><CheckCircle size={20} className="text-success" /><span>{feature}</span></div>
-              ))}
-            </div>
-          </div>
-          <div className="glass-card p-8">
-            <div className="flex items-center gap-3 mb-4"><Rocket size={24} className="text-primary" /><h3 className="font-bold text-slate-800">{t("dashboardTitle")}</h3></div>
-            <div className="space-y-4">
-              <div className="flex justify-between items-center"><span className="text-slate-600">{t("predictionLabel")}</span><span className="text-primary font-bold">{t("predictionAccuracy")}</span></div>
-              <div className="w-full bg-slate-200 rounded-full h-2"><div className="bg-primary h-2 rounded-full w-[85%]" /></div>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-  );
-};
-
-const PricingSection = () => {
-  const t = useTranslations("Landing.pricing");
-  const plans = [
-    { name: t("starter"), usdPrice: 0, target: t("starterTarget"), features: ["Up to 100 students", "Email support"], popular: false },
-    { name: t("professional"), usdPrice: 2000, target: t("professionalTarget"), features: ["Up to 500 students", "Priority support"], popular: true }
-  ];
-
-  return (
-    <section id="pricing" className="py-24 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div className="text-center mb-16"><h2 className="text-3xl sm:text-4xl font-black text-slate-800">{t("heading")}</h2></div>
-      <div className="grid md:grid-cols-2 gap-8 max-w-4xl mx-auto">
-        {plans.map((plan, idx) => (
-          <div key={idx} className={`relative bg-white border rounded-2xl p-8 shadow-sm ${plan.popular ? "border-pink-400 ring-2 ring-pink-200" : "border-gray-200"}`}>
-            {plan.popular && <div className="absolute -top-3 left-1/2 -translate-x-1/2 bg-gradient-to-r from-pink-400 to-orange-300 text-white text-xs font-bold px-3 py-1 rounded-full">{t("mostPopular")}</div>}
-            <h3 className="text-xl font-bold text-gray-800">{plan.name}</h3>
-            <div className="mt-4 flex items-baseline gap-1"><span className="text-4xl font-black text-gray-800">{plan.usdPrice === 0 ? t("free") : `Rs ${plan.usdPrice.toLocaleString()}`}</span></div>
-            <p className="text-sm text-gray-500 mt-2">{plan.target}</p>
-            <button onClick={handleAuthClick} className="mt-8 block w-full text-center bg-gradient-to-r from-pink-400 to-orange-300 text-white py-3 rounded-xl font-bold">{t("getStarted")}</button>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-};
-
-const FinalCTA = () => {
-  const t = useTranslations("Landing.cta");
-  return (
-    <section className="py-24 bg-gradient-to-r from-primary via-accent to-info text-white relative overflow-hidden">
-      <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 text-center relative z-10">
-        <h2 className="text-4xl sm:text-5xl font-black mb-6">{t("heading")}</h2>
-        <button onClick={handleAuthClick} className="inline-flex items-center gap-2 bg-white text-primary px-8 py-4 rounded-xl font-bold text-lg hover:shadow-xl transition-all group">
-          {t("button")} <ArrowRight size={20} className="group-hover:translate-x-1 transition-transform" />
-        </button>
-      </div>
-    </section>
-  );
-};
-
-const Footer = () => {
-  const t = useTranslations("Landing.footer");
-  return (
-    <footer className="glass-card !rounded-none !bg-white/5 border-t border-white/10 py-12 text-center text-sm text-slate-500">
-      <p>{t("copyright")}</p>
-    </footer>
-  );
-};
+const MODULES = ["Students", "Fees", "Attendance", "Exams", "Timetable", "Staff & Payroll", "Parents", "Library", "Transport", "Analytics"];
 
 export default function LandingClient() {
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => { setMounted(true); }, []);
-  if (!mounted) return null;
-  
+  const reduce = useReducedMotion();
+  const [open, setOpen] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  const { scrollYProgress } = useScroll();
+  const heroY = useTransform(scrollYProgress, [0, 0.25], [0, reduce ? 0 : -60]);
+
+  useEffect(() => {
+    const on = () => setScrolled(window.scrollY > 24);
+    window.addEventListener("scroll", on);
+    return () => window.removeEventListener("scroll", on);
+  }, []);
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#e0f0ff] via-[#f0e6ff] to-[#ffe6f0]">
-      <Navbar />
-      <HeroSection />
-      <TrustStats />
-      <FeaturesSection />
-      <AIIntelligence />
-      <PricingSection />
-      <FinalCTA />
-      <Footer />
+    <div className="min-h-screen text-white ep-hero-bg overflow-x-hidden">
+      <motion.header initial={{ y: -80, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ duration: 0.55 }}
+        className={`fixed top-0 inset-x-0 z-50 transition-all ${scrolled ? "bg-[#070b1d]/80 backdrop-blur-xl border-b border-white/10" : ""}`}>
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-[72px] flex items-center justify-between">
+          <Link href="/" className="flex items-center gap-3">
+            <span className="w-10 h-10 rounded-2xl flex items-center justify-center shadow-lg ep-kpi" style={{ background: "var(--ep-grad-primary)" }}>
+              <GraduationCap className="w-6 h-6 relative z-10" />
+            </span>
+            <span className="text-xl font-black tracking-tight">EduPilot</span>
+          </Link>
+          <nav className="hidden md:flex items-center gap-8 text-sm font-semibold text-white/80">
+            <a href="#features" className="hover:text-white transition">Features</a>
+            <a href="#modules" className="hover:text-white transition">Modules</a>
+            <a href="#security" className="hover:text-white transition">Security</a>
+            <LanguageSwitcher />
+            <Link href="/login" className="hover:text-white transition">Login</Link>
+            <Link href="/login" className="ep-kpi px-5 py-2.5 font-bold text-sm inline-flex items-center gap-2" style={{ background: "var(--ep-grad-pink)" }}>
+              <span className="relative z-10 inline-flex items-center gap-2">Start Free <ArrowRight size={16} /></span>
+            </Link>
+          </nav>
+          <button className="md:hidden p-2" onClick={() => setOpen(!open)} aria-label="Toggle menu">
+            {open ? <X /> : <Menu />}
+          </button>
+        </div>
+        {open && (
+          <div className="md:hidden px-6 pb-6 flex flex-col gap-4 font-semibold text-white/85">
+            <a href="#features" onClick={() => setOpen(false)}>Features</a>
+            <a href="#modules" onClick={() => setOpen(false)}>Modules</a>
+            <a href="#security" onClick={() => setOpen(false)}>Security</a>
+            <Link href="/login">Login</Link>
+          </div>
+        )}
+      </motion.header>
+
+      <motion.section style={{ y: heroY }} className="relative pt-40 pb-24 px-4">
+        <div className="max-w-5xl mx-auto text-center">
+          <motion.div variants={stagger} initial="hidden" animate="visible">
+            <motion.p variants={fadeUp} className="inline-flex items-center gap-2 ep-glass-dark px-4 py-2 text-sm font-bold text-white/90">
+              <Sparkles size={16} className="text-amber-300" /> The modern operating system for schools
+            </motion.p>
+            <motion.h1 variants={fadeUp} className="mt-8 text-5xl sm:text-6xl lg:text-7xl font-black leading-[1.05] tracking-tight">
+              Run your whole school<br /><span className="ep-aurora-text">from one dashboard</span>
+            </motion.h1>
+            <motion.p variants={fadeUp} className="mt-6 text-lg sm:text-xl text-white/70 max-w-3xl mx-auto font-medium">
+              Students, fees, attendance, exams, staff and parents — EduPilot brings every
+              module together with live analytics and a secure parent portal.
+            </motion.p>
+            <motion.div variants={fadeUp} className="mt-10 flex flex-wrap justify-center gap-4">
+              <Link href="/login" className="ep-kpi px-8 py-4 font-black inline-flex items-center gap-2" style={{ background: "var(--ep-grad-primary)" }}>
+                <span className="relative z-10 inline-flex items-center gap-2">Get Started <ArrowRight size={18} /></span>
+              </Link>
+              <a href="#features" className="ep-glass-dark px-8 py-4 font-bold hover:bg-white/10 transition">Explore Features</a>
+            </motion.div>
+            <motion.div variants={fadeUp} className="mt-10 flex flex-wrap justify-center gap-x-8 gap-y-3 text-sm font-semibold text-white/75">
+              {["Role-based access", "Parent portal included", "Live fee & attendance analytics"].map((t) => (
+                <span key={t} className="inline-flex items-center gap-2"><CheckCircle2 size={16} className="text-emerald-300" />{t}</span>
+              ))}
+            </motion.div>
+          </motion.div>
+
+          <motion.div initial={{ opacity: 0, y: 60 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.35, duration: 0.8 }}
+            className="mt-16 grid sm:grid-cols-3 gap-5 text-left">
+            {[
+              { icon: Wallet, tone: "var(--ep-grad-green)", title: "Fee Collection", line: "Ledger, receipts and pending — always in sync." },
+              { icon: CalendarCheck, tone: "var(--ep-grad-cyan)", title: "Attendance Today", line: "Marked present, absent and leave at a glance." },
+              { icon: BarChart3, tone: "var(--ep-grad-violet)", title: "Results & GPA", line: "Report cards and transcripts in one click." },
+            ].map((c, i) => (
+              <div key={c.title} className={`ep-glass-dark p-6 ${reduce ? "" : "ep-float"}`} style={{ animationDelay: `${i * 1.2}s` }}>
+                <span className="ep-kpi w-12 h-12 flex items-center justify-center" style={{ background: c.tone }}>
+                  <c.icon className="w-6 h-6 relative z-10" />
+                </span>
+                <h3 className="mt-4 font-extrabold text-lg">{c.title}</h3>
+                <p className="mt-1 text-white/65 font-medium text-sm">{c.line}</p>
+              </div>
+            ))}
+          </motion.div>
+        </div>
+      </motion.section>
+
+      <section id="modules" className="py-10 border-y border-white/10 bg-white/[0.03]">
+        <div className="max-w-7xl mx-auto px-4 flex flex-wrap justify-center gap-3">
+          {MODULES.map((m, i) => (
+            <motion.span key={m} initial={{ opacity: 0, scale: 0.9 }} whileInView={{ opacity: 1, scale: 1 }}
+              viewport={{ once: true }} transition={{ delay: i * 0.05 }}
+              className="ep-glass-dark px-5 py-2.5 font-bold text-sm">{m}</motion.span>
+          ))}
+        </div>
+      </section>
+
+      <section id="features" className="py-24 px-4">
+        <div className="max-w-7xl mx-auto">
+          <motion.div variants={stagger} initial="hidden" whileInView="visible" viewport={{ once: true, margin: "-80px" }} className="text-center">
+            <motion.h2 variants={fadeUp} className="text-4xl sm:text-5xl font-black">Everything your institution needs</motion.h2>
+            <motion.p variants={fadeUp} className="mt-4 text-white/65 text-lg font-medium max-w-2xl mx-auto">
+              One connected platform for administration, academics, finance and parents.
+            </motion.p>
+          </motion.div>
+          <motion.div variants={stagger} initial="hidden" whileInView="visible" viewport={{ once: true, margin: "-60px" }}
+            className="mt-14 grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            {FEATURES.map((f) => (
+              <motion.article key={f.title} variants={fadeUp} whileHover={reduce ? undefined : { y: -8 }}
+                className="ep-glass-dark p-7 hover:bg-white/[0.09] transition-colors">
+                <span className="ep-kpi w-14 h-14 flex items-center justify-center" style={{ background: f.tone }}>
+                  <f.icon className="w-7 h-7 relative z-10" />
+                </span>
+                <h3 className="mt-5 text-xl font-extrabold">{f.title}</h3>
+                <p className="mt-2 text-white/65 font-medium leading-relaxed">{f.desc}</p>
+              </motion.article>
+            ))}
+          </motion.div>
+        </div>
+      </section>
+
+      <section id="security" className="pb-24 px-4">
+        <motion.div initial={{ opacity: 0, y: 44 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }}
+          transition={{ duration: 0.7 }} className="max-w-5xl mx-auto ep-glass-dark p-10 sm:p-14 text-center relative overflow-hidden">
+          <ShieldCheck className="w-14 h-14 mx-auto text-emerald-300" />
+          <h2 className="mt-6 text-3xl sm:text-4xl font-black">Secure by design, honest by default</h2>
+          <p className="mt-4 text-white/65 text-lg font-medium max-w-2xl mx-auto">
+            Role-based permissions, a full audit center, and figures that come from your
+            real records — never invented numbers.
+          </p>
+          <Link href="/login" className="ep-kpi mt-9 px-9 py-4 font-black inline-flex items-center gap-2" style={{ background: "var(--ep-grad-green)" }}>
+            <span className="relative z-10 inline-flex items-center gap-2">Launch Your School <ArrowRight size={18} /></span>
+          </Link>
+        </motion.div>
+      </section>
+
+      <footer className="border-t border-white/10 py-10 px-4">
+        <div className="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4 text-sm font-semibold text-white/55">
+          <span className="inline-flex items-center gap-2"><BookOpen size={16} /> EduPilot — School Management</span>
+          <span>© 2026 EduPilot. All rights reserved.</span>
+        </div>
+      </footer>
     </div>
   );
 }
