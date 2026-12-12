@@ -263,7 +263,7 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
   return (
     <ConfigurationProvider>
       <RuntimeProvider>
-        <div className="flex h-screen bg-slate-50 overflow-hidden">
+        <div className="flex h-screen overflow-hidden ep-aurora">
           {/* Mobile Menu Button */}
           <button
             className="md:hidden fixed top-4 right-4 z-50 p-2.5 bg-white rounded-xl shadow-lg border border-gray-100 hover:bg-gray-50 transition"
@@ -294,7 +294,7 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
           <motion.aside
             initial={false}
             animate={{ x: isMobileMenuOpen ? 0 : typeof window !== 'undefined' && window.innerWidth < 768 ? -288 : 0 }}
-            className={`fixed inset-y-0 left-0 z-40 w-72 flex flex-col bg-white border-r border-gray-100 shadow-sm md:relative md:translate-x-0 transition-transform duration-300 ease-in-out ${
+            className={`fixed inset-y-0 left-0 z-40 w-72 flex flex-col bg-white/85 backdrop-blur-xl border-r border-indigo-100/70 shadow-[0_0_40px_rgba(79,70,229,0.08)] md:relative md:translate-x-0 transition-transform duration-300 ease-in-out ${
               isMobileMenuOpen ? "translate-x-0" : "-translate-x-full md:translate-x-0"
             }`}
           >
@@ -368,8 +368,8 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
                                 }}
                                 className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all ${
                                   isItemActive
-                                    ? "bg-gradient-to-r from-blue-50 to-indigo-50 text-blue-700 shadow-sm border border-blue-100"
-                                    : "text-gray-600 hover:bg-gray-50 hover:text-gray-900"
+                                    ? "ep-nav-active border"
+                                    : "text-gray-600 hover:bg-indigo-50 hover:text-gray-900 hover:translate-x-0.5"
                                 }`}
                               >
                                 <item.icon size={18} className={isItemActive ? "text-blue-600" : "text-gray-400"} />
@@ -398,8 +398,8 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
           </motion.aside>
 
           {/* Main Content */}
-          <main className="flex-1 overflow-y-auto bg-slate-50">
-            <div className="p-4 md:p-8 max-w-[1600px] mx-auto pb-24 md:pb-8">
+          <main className="flex-1 overflow-y-auto relative z-10">
+            <div key={pathname} className="ep-page p-4 md:p-8 max-w-[1600px] mx-auto pb-24 md:pb-8">
               {children}
             </div>
             <MobileBottomNav />

@@ -32,7 +32,7 @@ export default function ParentDashboard() {
   return (
     <RequirePermission permissions={[PERMISSIONS.parents.view]}>
       <div className="p-6 max-w-6xl mx-auto space-y-6">
-        <h1 className="text-2xl font-black text-gray-900">Parent Dashboard</h1>
+        <h1 className="text-3xl font-black ep-gradient-text">Parent Dashboard</h1>
         <p className="text-gray-500">Welcome! Here is an overview of your children.</p>
 
         {children.length === 0 ? (
