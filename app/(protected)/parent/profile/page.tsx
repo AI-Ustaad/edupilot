@@ -18,6 +18,7 @@ import {
   Lock,
   CheckCircle2,
 } from "lucide-react";
+import { formatClassSectionLabel } from "@/lib/utils/formatClassLabel";
 import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useParentProfile } from "@/hooks/useParents";
@@ -188,9 +189,8 @@ export default function ParentProfilePage() {
                     </div>
                     <div>
                       <p className="font-bold text-gray-900 group-hover:text-blue-700">{child.fullName || "—"}</p>
-                      <p className="text-xs text-gray-500 font-bold uppercase">
-                        {child.classGrade || "Class —"}
-                        {child.section ? ` - Section ${child.section}` : ""} | Roll:{" "}
+                      <p className="text-xs text-gray-500 font-bold">
+                        {formatClassSectionLabel(child.classGrade, child.section) || "Class —"} | Roll:{" "}
                         {child.rollNumber ?? "—"}
                       </p>
                     </div>

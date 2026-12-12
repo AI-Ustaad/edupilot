@@ -101,6 +101,15 @@ function FeesContent() {
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-6">
       <h1 className="text-2xl font-black text-gray-900">Fee History & Receipts</h1>
+      {children.length > 0 && (() => {
+        const selected = (children as any[]).find((c) => c.student?.id === effectiveId) || (children as any[])[0];
+        const label = formatClassSectionLabel(selected?.student?.classGrade, selected?.student?.section);
+        return (
+          <p className="text-sm font-bold text-gray-500 -mt-4">
+            {selected?.student?.fullName}{label ? ` — ${label}` : ""}
+          </p>
+        );
+      })()}
 
       {paymentOutcome === "success" && (
         <div className="bg-green-50 border border-green-200 rounded-2xl p-4 flex items-center gap-3 text-green-800">

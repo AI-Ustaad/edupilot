@@ -318,3 +318,63 @@ describe("HealthService — access scoping", () => {
     expect(service.studentInAssignedClasses(student1 as any, [])).toBe(false);
   });
 });
+
+// Batch 4 item 3: legacy parent docs (UID in `userId`, different doc
+// ID) must resolve in HealthService exactly as in ParentsService,
+// tenant-checked. Without this a legacy parent 403s on /parent/health.
+describe("HealthService — legacy parent fallback (batch 4 item 3)", () => {
+  function serviceWithParents(parentsRepo: any) {
+    return new HealthService(
+      { findByStudentId: jest.fn(), listByTenant: jest.fn(), findByStudentIds: jest.fn() } as any,
+      { findById: jest.fn(), findAll: jest.fn() } as any,
+      parentsRepo,
+      { findByEmail: jest.fn() } as any
+    );
+  }
+
+  test("legacy doc resolves via userId fallback for isParentOf/getChildIds/canViewHealth", async () => {
+    const parentsRepo = {
+      findById: jest.fn().mockResolvedValue(null),
+      findByAuthUidOrEmail: jest.fn().mockResolvedValue({
+        id: "legacy-doc-9",
+        userId: "uid-legacy",
+        tenantId: TENANT,
+        studentIds: ["s-1"],
+      }),
+    };
+    const service = serviceWithParents(parentsRepo);
+    expect(await service.isParentOf("uid-legacy", "s-1", TENANT)).toBe(true);
+    expect(await service.isParentOf("uid-legacy", "s-2", TENANT)).toBe(false);
+    expect(await service.getChildIds("uid-legacy", TENANT)).toEqual(["s-1"]);
+    expect(await service.canViewHealth("parent", "uid-legacy", undefined, "s-1", TENANT)).toBe(true);
+  });
+
+  test("cross-tenant legacy doc is rejected", async () => {
+    const parentsRepo = {
+      findById: jest.fn().mockResolvedValue(null),
+      findByAuthUidOrEmail: jest.fn().mockResolvedValue({
+        id: "legacy-doc-9",
+        userId: "uid-legacy",
+        tenantId: "other-tenant",
+        studentIds: ["s-1"],
+      }),
+    };
+    const service = serviceWithParents(parentsRepo);
+    expect(await service.isParentOf("uid-legacy", "s-1", TENANT)).toBe(false);
+    expect(await service.getChildIds("uid-legacy", TENANT)).toEqual([]);
+    expect(await service.canViewHealth("parent", "uid-legacy", undefined, "s-1", TENANT)).toBe(false);
+  });
+
+  test("schoolId-shaped legacy doc resolves; missing doc stays denied", async () => {
+    const parentsRepo = {
+      findById: jest.fn().mockResolvedValue(null),
+      findByAuthUidOrEmail: jest
+        .fn()
+        .mockResolvedValueOnce({ id: "legacy-2", userId: "uid-2", schoolId: TENANT, studentIds: ["s-3"] })
+        .mockResolvedValueOnce(null),
+    };
+    const service = serviceWithParents(parentsRepo);
+    expect(await service.getChildIds("uid-2", TENANT)).toEqual(["s-3"]);
+    expect(await service.isParentOf("uid-nobody", "s-1", TENANT)).toBe(false);
+  });
+});

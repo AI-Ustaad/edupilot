@@ -3,7 +3,7 @@ import { mapToMasterConfiguration, mapToDbDocument } from "@/lib/mappers/configu
 import { CONFIGURATION_DOC_ID, TenantMetadata } from "@/lib/configuration/constants";
 import { logger } from "@/lib/logger/logger";
 import type { MasterSchoolConfiguration } from "@/types/configuration";
-import type { IConfigurationRepository, ConfigurationHistoryEntryInput } from "@/interfaces/IConfigurationRepository";
+import type { IConfigurationRepository } from "@/interfaces/IConfigurationRepository";
 
 export class ConfigurationRepository implements IConfigurationRepository {
   private getSettingsCollection(tenantId: string) {
@@ -150,14 +150,22 @@ export class ConfigurationRepository implements IConfigurationRepository {
     return mapToMasterConfiguration(doc.data() as Record<string, any>, tenantId);
   }
 
-  async getConfigurationHistory(tenantId: string, limit: number = 50): Promise<MasterSchoolConfiguration[]> {
+  /**
+   * Raw history docs, exactly as stored. Batch 4 item 1: the old query
+   * ordered by "version.number" (Firestore orderBy silently excludes
+   * docs missing that field — i.e. every real flat history entry
+   * written by addHistoryEntry) and ran each doc through
+   * mapToMasterConfiguration, whose legacy path invented reason/date
+   * for flat docs. Return raw docs; the service/mapper handle the
+   * flat and nested shapes honestly and sort in memory.
+   */
+  async getConfigurationHistory(tenantId: string, limit: number = 50): Promise<Record<string, any>[]> {
     try {
       const snapshot = await this.getHistoryCollection(tenantId)
-        .orderBy("version.number", "desc")
         .limit(limit)
         .get();
 
-      const history = snapshot.docs.map(doc => mapToMasterConfiguration({ ...doc.data(), id: doc.id }, tenantId));
+      const history = snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }));
       logger.info("CONFIGURATION_HISTORY_LOADED", { tenantId, count: history.length });
       return history;
     } catch (error) {
@@ -251,34 +259,6 @@ export class ConfigurationRepository implements IConfigurationRepository {
     }
   }
 
-  /**
-   * T11: batch-write canonical history entries (the auto-backfill in
-   * ConfigurationService.getConfigurationHistoryViewModel used to
-   * build a Firestore batch via adminDb). Same document shape, one
-   * commit. A commit failure propagates; the service treats it as
-   * non-fatal.
-   */
-  async addHistoryEntries(tenantId: string, entries: ConfigurationHistoryEntryInput[]): Promise<void> {
-    if (entries.length === 0) return;
-    const batch = adminDb.batch();
-    const histRef = this.getHistoryCollection(tenantId);
-    for (const item of entries) {
-      batch.set(histRef.doc(item.id), {
-        id: item.id,
-        versionNumber: item.versionNumber,
-        version: {
-          number: item.versionNumber,
-          createdAt: item.createdAt,
-          reason: item.reason,
-          createdBy: item.createdBy,
-        },
-        reason: item.reason,
-        createdBy: item.createdBy,
-        createdAt: item.createdAt,
-      }, { merge: true });
-    }
-    await batch.commit();
-  }
 }
 
 export const configurationRepository = new ConfigurationRepository();
