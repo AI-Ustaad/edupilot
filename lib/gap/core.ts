@@ -84,11 +84,26 @@ export function reconcilePayments(
 
 // ---------- WhatsApp free tier: wa.me deep links + Urdu templates ----------
 export function normalizePkPhone(phone: string): string | null {
-  let d = (phone || "").replace(/\D/g, "");
-  if (d.startsWith("0092")) d = d.slice(2);
-  if (d.startsWith("0")) d = "92" + d.slice(1);
-  if (d.length === 10 && d.startsWith("3")) d = "92" + d;
+  let d = String(phone ?? "").replace(/\D/g, "");
+  if (d.startsWith("0092")) d = d.slice(4);
+  if (d.length === 11 && d.startsWith("03")) d = "92" + d.slice(1);
+  else if (d.length === 10 && d.startsWith("3")) d = "92" + d; // missing trunk 0, unambiguous mobile
   return /^923\d{9}$/.test(d) ? d : null;
+}
+/** Honest reason a wa.me link cannot be built, or null when the number is usable. */
+export function pkPhoneProblem(phone: string | null | undefined): string | null {
+  const raw = String(phone ?? "").trim();
+  if (!raw) return "No mobile on record";
+  if (normalizePkPhone(raw)) return null;
+  const d = raw.replace(/\D/g, "");
+  if (d.length < 10 || (d.length === 10 && d.startsWith("0"))) return `Mobile too short (${d.length} digits) — fix in record`;
+  if (/^(0?)(2|4|5|6|7|8|9)/.test(d) || d.startsWith("92") && d[2] !== "3") return "Not a mobile number (landline?)";
+  return "Mobile format not recognised — fix in record";
+}
+/** Canonical student display name (records store fullName; legacy name/first+last). */
+export function studentDisplayName(s: any): string {
+  return (s?.fullName || s?.name || s?.studentName ||
+    `${s?.firstName || ""} ${s?.lastName || ""}`.trim() || "").trim();
 }
 export function waMeLink(phone: string, message: string): string | null {
   const n = normalizePkPhone(phone);
@@ -106,27 +121,41 @@ export const WA_TEMPLATES = {
 };
 
 // ---------- 5. Defaulter ageing + family billing ----------
-export type AgeingBucket = "current" | "d30" | "d60" | "d90plus";
+export type AgeingBucket = "current" | "d30" | "d60" | "d90" | "d90plus";
 export function ageingBucket(dueDateIso: string | undefined, now = new Date()): AgeingBucket {
   if (!dueDateIso) return "current";
   const days = Math.floor((now.getTime() - new Date(dueDateIso).getTime()) / 86400000);
   if (days <= 0) return "current";
   if (days <= 30) return "d30";
   if (days <= 60) return "d60";
+  if (days <= 90) return "d90";
   return "d90plus";
 }
 export interface FeeLike { studentId?: string; studentName?: string; amount?: number; amountDue?: number; amountPaid?: number; dueDate?: string; feeMonth?: string; status?: string; [k: string]: any }
+/**
+ * Canonical pending derivation — MUST mirror resolveFeeRecordAmounts in
+ * lib/aggregations/shared-metrics.ts (dashboard/fees totals): stored
+ * amountDue is denormalised and can go stale, so pending is always
+ * assessed - collected; paid records owe 0. Trusting amountDue made
+ * ageing disagree with the dashboard.
+ */
 export function feeOutstanding(f: FeeLike): number {
-  const total = Number(f.amount ?? f.financial?.amount ?? 0);
-  const paid = Number(f.amountPaid ?? f.financial?.amountPaid ?? 0);
-  const due = f.amountDue ?? f.financial?.amountDue;
-  if (due !== undefined && due !== null) return Math.max(0, Number(due));
-  return Math.max(0, total - paid);
+  const status = String(f.status || f.financial?.status || "").toLowerCase().trim();
+  if (status === "paid") return 0;
+  const rawAssessed = Number(f.amount ?? f.financial?.amount ?? (f as any).paymentDetails?.amount ?? 0);
+  const assessed = rawAssessed > 0 ? rawAssessed : 5000;
+  const collected = Math.max(0, Number(f.amountPaid ?? f.financial?.amountPaid ?? 0));
+  return Math.max(0, assessed - collected);
+}
+export const AGEING_BUCKETS: AgeingBucket[] = ["current", "d30", "d60", "d90", "d90plus"];
+export function ageingTotal(buckets: Record<string, { amount: number }>): number {
+  return AGEING_BUCKETS.reduce((sum, k) => sum + (buckets?.[k]?.amount || 0), 0);
 }
 export function defaulterAgeing(fees: FeeLike[], now = new Date()) {
   const buckets: Record<AgeingBucket, { count: number; amount: number; rows: any[] }> = {
     current: { count: 0, amount: 0, rows: [] }, d30: { count: 0, amount: 0, rows: [] },
-    d60: { count: 0, amount: 0, rows: [] }, d90plus: { count: 0, amount: 0, rows: [] },
+    d60: { count: 0, amount: 0, rows: [] }, d90: { count: 0, amount: 0, rows: [] },
+    d90plus: { count: 0, amount: 0, rows: [] },
   };
   for (const f of fees) {
     const out = feeOutstanding(f);
@@ -148,7 +177,7 @@ export function familyBilling(students: any[], fees: FeeLike[]) {
     if (!families.has(key)) families.set(key, { guardianName: s.guardianName || s.fatherName || "—", guardianPhone: phone || null, children: [], totalOutstanding: 0 });
     const fam = families.get(key);
     const out = byStudent.get(s.id) || 0;
-    fam.children.push({ studentId: s.id, name: s.name || `${s.firstName || ""} ${s.lastName || ""}`.trim(), classGrade: s.classGrade || s.class || null, outstanding: out });
+    fam.children.push({ studentId: s.id, name: studentDisplayName(s), classGrade: s.classGrade || s.class || null, outstanding: out });
     fam.totalOutstanding += out;
   }
   return [...families.values()].sort((a, b) => b.totalOutstanding - a.totalOutstanding);
@@ -179,7 +208,7 @@ export function toCsv(rows: Record<string, any>[], columns?: string[]): string {
 export function biseRegistrationRows(students: any[]) {
   return students.map((s, i) => ({
     Sr: i + 1,
-    StudentName: s.name || `${s.firstName || ""} ${s.lastName || ""}`.trim(),
+    StudentName: studentDisplayName(s),
     FatherName: s.fatherName || "",
     DateOfBirth: s.dateOfBirth || s.dob || "",
     Gender: s.gender || "",

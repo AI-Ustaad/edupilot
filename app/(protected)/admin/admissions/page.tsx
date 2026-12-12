@@ -118,9 +118,10 @@ function AdmissionsCrm() {
         tabs={([ "all", ...ADMISSION_STAGES] as const).map((stage) => ({
           id: stage, label: `${stage === "all" ? "All" : ADMISSION_STAGE_LABELS[stage]} (${counts[stage] ?? 0})`,
         }))} />
-      {overdue.length > 0 && (
-        <div className="bg-red-50 border border-red-200 rounded-2xl p-4">
-          <p className="font-black text-red-700">Overdue follow-ups ({overdue.length})</p>
+      {(
+        <div className={`${overdue.length > 0 ? "bg-red-50 border-red-200" : "bg-white border-gray-200"} border rounded-2xl p-4`}>
+          <p className={`font-black ${overdue.length > 0 ? "text-red-700" : "text-slate-700"}`}>Overdue follow-ups ({overdue.length})</p>
+          {overdue.length === 0 && <p className="text-sm text-slate-500 mt-1">No overdue follow-ups. Set a follow-up date on an inquiry and it will appear here once that date passes.</p>}
           <ul className="text-sm mt-2 space-y-1">
             {overdue.map((a: any) => (
               <li key={a.id} className="flex flex-wrap items-center gap-3">

@@ -6,8 +6,13 @@ import { MarksRepository } from "@/repositories/marks.repository";
 import {
   buildConsumerNumber, buildRaastQrPayload, defaulterAgeing, familyBilling,
   biseRegistrationRows, awardListRows, toCsv, complianceStatus, rankTestSeries,
-  perLecturePay, reconcilePayments, type GradingScheme,
+  perLecturePay, reconcilePayments, studentDisplayName, feeOutstanding,
+  DEFAULT_COMPLIANCE_ITEMS, type GradingScheme,
 } from "./core";
+import {
+  dedupeFeeRecordsByStudentMonth, filterFeesByMonth, computeFeeSummary, listFeeMonths,
+} from "@/lib/aggregations/shared-metrics";
+import { currentMonthLabel } from "@/lib/utils/billingMonth";
 import { resolveEmailFrom } from "@/lib/email";
 import { getGatewayAvailability } from "@/lib/payments/gateway-config";
 
@@ -76,9 +81,15 @@ export async function gapInsights(tenantId: string) {
     getGapSettings(tenantId),
   ]);
   const scheme = settings.gradingScheme || "old";
-  const families = familyBilling(students as any[], fees as any[]);
+  // Canonical fee set: ONE record per student per month (same rule as
+  // dashboard/fees). Ageing default view = current month only, so its
+  // total reconciles with dashboard pending; all-periods is separate.
+  const canonicalFees = dedupeFeeRecordsByStudentMonth(fees as any[]);
+  const monthLabel = currentMonthLabel();
+  const currentMonthFees = filterFeesByMonth(canonicalFees, monthLabel);
+  const families = familyBilling(students as any[], canonicalFees as any[]);
   const challanFor = (student: any, fee: any) => {
-    const outstanding = Math.max(0, Number(fee?.amountDue ?? (Number(fee?.amount || 0) - Number(fee?.amountPaid || 0))));
+    const outstanding = fee ? feeOutstanding(fee) : 0;
     let consumerNumber: string | null = null, raastPayload: string | null = null;
     try { if (settings.oneBillPrefix) consumerNumber = buildConsumerNumber(settings.oneBillPrefix, String(student.rollNumber ?? student.id)); } catch { /* honest null */ }
     try {
@@ -89,7 +100,17 @@ export async function gapInsights(tenantId: string) {
     } catch { /* honest null */ }
     return { consumerNumber, raastPayload, outstanding };
   };
-  const compliance = await new BaseRepository<any>("gap_compliance").findAll(tenantId).catch(() => []);
+  const complianceRepo = new BaseRepository<any>("gap_compliance");
+  let compliance = await complianceRepo.findAll(tenantId).catch(() => []);
+  if (compliance.length === 0) {
+    // First open: seed standard PEPRIS/SED checklist once (tenant-scoped).
+    try {
+      for (const item of DEFAULT_COMPLIANCE_ITEMS) {
+        await complianceRepo.create({ ...item, status: "pending", seeded: true }, tenantId);
+      }
+      compliance = await complianceRepo.findAll(tenantId);
+    } catch { /* honest empty state remains in UI */ }
+  }
   const batches = await new BaseRepository<any>("gap_academy_batches").findAll(tenantId).catch(() => []);
   const tests = await new BaseRepository<any>("gap_academy_tests").findAll(tenantId).catch(() => []);
   const lectures = await new BaseRepository<any>("gap_academy_lectures").findAll(tenantId).catch(() => []);
@@ -97,13 +118,23 @@ export async function gapInsights(tenantId: string) {
     settings,
     email: emailStatus(),
     gateways: getGatewayAvailability(),
-    ageing: defaulterAgeing(fees as any[]),
+    ageing: defaulterAgeing(currentMonthFees as any[]),
+    ageingAllPeriods: defaulterAgeing(canonicalFees as any[]),
+    ageingMeta: {
+      monthLabel,
+      currentMonthPending: computeFeeSummary(currentMonthFees).totalPending,
+      currentMonthRecords: currentMonthFees.length,
+      allPeriodsPending: computeFeeSummary(canonicalFees).totalPending,
+      allPeriodsRecords: canonicalFees.length,
+      months: listFeeMonths(canonicalFees),
+    },
     families: families.slice(0, 100),
     students: (students as any[]).map((s) => {
-      const fee = (fees as any[]).filter((f) => f.studentId === s.id)
-        .sort((a, b) => String(b.feeMonth || "").localeCompare(String(a.feeMonth || "")))[0];
+      const mine = canonicalFees.filter((f: any) => f.studentId === s.id);
+      const fee = filterFeesByMonth(mine, monthLabel)[0] ||
+        [...mine].sort((a: any, b: any) => String(b.feeMonth || "").localeCompare(String(a.feeMonth || "")))[0];
       return {
-        id: s.id, name: s.name || `${s.firstName || ""} ${s.lastName || ""}`.trim(),
+        id: s.id, name: studentDisplayName(s),
         classGrade: s.classGrade || s.class || null, rollNumber: s.rollNumber ?? null,
         guardianName: s.guardianName || s.fatherName || null,
         guardianPhone: s.guardianPhone || s.guardian?.phone || s.phone || null,
@@ -131,13 +162,14 @@ export async function reconcileStatement(tenantId: string, statement: { referenc
   ]);
   const openRefs: any[] = [];
   for (const s of students as any[]) {
-    const outstanding = (fees as any[]).filter((f) => f.studentId === s.id)
-      .reduce((sum, f) => sum + Math.max(0, Number(f.amountDue ?? (Number(f.amount || 0) - Number(f.amountPaid || 0)))), 0);
+    const outstanding = dedupeFeeRecordsByStudentMonth(fees as any[])
+      .filter((f: any) => f.studentId === s.id)
+      .reduce((sum: number, f: any) => sum + feeOutstanding(f), 0);
     if (outstanding <= 0) continue;
     if (settings.oneBillPrefix) {
       try { openRefs.push({ reference: buildConsumerNumber(settings.oneBillPrefix, String(s.rollNumber ?? s.id)), amount: outstanding, studentId: s.id }); } catch { /* skip */ }
     }
-    for (const f of (fees as any[]).filter((x) => x.studentId === s.id && x.receiptNumber)) {
+    for (const f of dedupeFeeRecordsByStudentMonth(fees as any[]).filter((x: any) => x.studentId === s.id && x.receiptNumber)) {
       openRefs.push({ reference: String(f.receiptNumber), amount: outstanding, studentId: s.id });
     }
   }

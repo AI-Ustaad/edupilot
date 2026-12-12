@@ -125,3 +125,43 @@ describe("compliance + academy + offline + admissions", () => {
     expect(list).toHaveLength(1);
   });
 });
+
+import { pkPhoneProblem, studentDisplayName, feeOutstanding, ageingTotal } from "@/lib/gap/core";
+import { dedupeFeeRecordsByStudentMonth, filterFeesByMonth, computeFeeSummary } from "@/lib/aggregations/shared-metrics";
+
+describe("PR #124 live defects (spec acceptance)", () => {
+  const now = new Date("2026-12-12T00:00:00Z");
+  it("1. ageing current-month total reconciles with dashboard pending; duplicates + stale amountDue ignored", () => {
+    const fees = [
+      { id: "fee_1_dec2026", studentId: "1", feeMonth: "December 2026", amount: 5000, amountPaid: 5000, amountDue: 5000, status: "paid" },
+      { id: "dup", studentId: "1", feeMonth: "December 2026", amount: 5000, amountPaid: 0, amountDue: 5000, status: "pending" },
+      { id: "fee_2_dec2026", studentId: "2", feeMonth: "December 2026", amount: 5000, amountPaid: 0, amountDue: 9999, status: "pending" },
+      { id: "fee_2_nov2026", studentId: "2", feeMonth: "November 2026", amount: 5000, amountPaid: 0, status: "pending" },
+    ];
+    const canonical = dedupeFeeRecordsByStudentMonth(fees);
+    const dec = filterFeesByMonth(canonical, "December 2026");
+    expect(ageingTotal(defaulterAgeing(dec, now))).toBe(computeFeeSummary(dec).totalPending);
+    expect(computeFeeSummary(dec).totalPending).toBe(5000);
+    expect(ageingTotal(defaulterAgeing(canonical, now))).toBe(10000); // all periods, labelled separately
+    expect(feeOutstanding({ amount: 5000, amountPaid: 2000, amountDue: 5000 })).toBe(3000);
+  });
+  it("2. challan name from fullName", () => {
+    expect(studentDisplayName({ fullName: "Ahmed Shah" })).toBe("Ahmed Shah");
+    expect(studentDisplayName({ firstName: "Ayaan", lastName: "Shah" })).toBe("Ayaan Shah");
+    expect(familyBilling([{ id: "1", fullName: "Ahmed Shah", guardianPhone: "03001234567" }], [])[0].children[0].name).toBe("Ahmed Shah");
+  });
+  it("3. 61-90 bucket exists with correct boundaries", () => {
+    expect(ageingBucket("2026-10-20", now)).toBe("d60"); // 53d
+    expect(ageingBucket("2026-09-28", now)).toBe("d90"); // 75d
+    expect(ageingBucket("2026-09-13", now)).toBe("d90"); // 90d
+    expect(ageingBucket("2026-09-12", now)).toBe("d90plus"); // 91d
+  });
+  it("6. PK phone normalization variants + honest reasons", () => {
+    for (const p of ["0300-1234567", "+92 300 1234567", "923001234567", "3001234567", "0092 300 1234567", "0300 123 4567"])
+      expect(normalizePkPhone(p)).toBe("923001234567");
+    expect(pkPhoneProblem("03001234567")).toBeNull();
+    expect(pkPhoneProblem("")).toMatch(/No mobile/);
+    expect(pkPhoneProblem("0300123456")).toMatch(/too short/);
+    expect(pkPhoneProblem("04235781234")).toMatch(/Not a mobile/);
+  });
+});
