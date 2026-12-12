@@ -62,7 +62,7 @@ describe("configuration state honesty (batch 4 item 2)", () => {
     expect(vm!.stateLabel).toBe("Published");
     expect(vm!.versionNumber).toBe(2);
     expect(vm!.versionLabel).toBe("Version 2");
-    expect(vm!.completionLabel).toBe("Completed December 1, 2026");
+    expect(vm!.completionLabel).toBe("December 1, 2026");
   });
 
   it("no stored configuration is honest Draft with no invented version/date", async () => {
@@ -90,6 +90,6 @@ describe("configuration state honesty (batch 4 item 2)", () => {
     );
     expect(src).not.toMatch(/stateLabel:\s*"Published"/);
     expect(src).not.toMatch(/state:\s*"Published"/);
-    expect(src).toContain("stateLabel: base.stateLabel");
+    expect(src).toContain("deriveConfigurationState({");
   });
 });
