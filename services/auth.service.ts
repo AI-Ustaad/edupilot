@@ -3,6 +3,7 @@ import { UserRepository } from "@/repositories/user.repository";
 import { AuthRepository } from "@/repositories/auth.repository";
 import { ParentsRepository } from "@/repositories/parents.repository";
 import { ClaimsService } from "./claims.service";
+import { AuditService } from "./AuditService";
 import { InvalidTokenError, UserProfileNotFoundError } from "@/lib/auth/auth.errors";
 import { logger } from "@/lib/logger/logger";
 import { ROLE_CONFIG } from "@/lib/auth/roles.config";
@@ -21,7 +22,8 @@ export class AuthService implements IAuthService {
     private authRepo = new AuthRepository(),
     private userRepo = new UserRepository(),
     private claimsService = new ClaimsService(),
-    private parentsRepo = new ParentsRepository()
+    private parentsRepo = new ParentsRepository(),
+    private auditService = new AuditService()
   ) {}
 
   async createUser(email: string, password: string, claims: Record<string, any>): Promise<{ uid: string }> {
@@ -289,6 +291,31 @@ export class AuthService implements IAuthService {
     }
 
     await this.claimsService.sync(sessionUser, context);
+
+    // Audit every successful sign-in. Google/email/Facebook all arrive
+    // here via POST /api/v1/auth/login (auth-client + login page) — the
+    // earlier audit write sat only in /auth/session, which those flows
+    // never call, so no auth.sign_in entry existed (13 Dec audit).
+    // Tenant comes from the resolved profile, not token claims (Google
+    // tokens carry no tenantId claim). Best-effort: never block sign-in.
+    if (sessionUser.tenantId) {
+      try {
+        await this.auditService.log({
+          action: "auth.sign_in",
+          userId: sessionUser.uid,
+          tenantId: sessionUser.tenantId,
+          entityType: "session",
+          metadata: {
+            email: sessionUser.email || decodedToken.email || null,
+            role: sessionUser.role,
+            ip: context?.ip || null,
+            provider: decodedToken.firebase?.sign_in_provider || null,
+          },
+        });
+      } catch (err) {
+        logger.warn("LOGIN_AUDIT_FAILED", { uid: sessionUser.uid, requestId: context?.requestId });
+      }
+    }
 
     const redirectTo = (!sessionUser.tenantId || sessionUser.onboardingRequired || sessionUser.role === "guest")
       ? "/onboarding"

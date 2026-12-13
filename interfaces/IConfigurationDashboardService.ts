@@ -15,6 +15,14 @@ export interface ConfigurationDashboardMetrics {
   // Departments page lists (staffAnalytics.byDepartment keys). Never a
   // hardcoded figure and never the departments collection count.
   configuredDepartments: number;
+  schoolProfileConfigured: boolean;
+  configuredFeeStructures: number;
+  configuredHouses: number;
+  configuredShifts: number;
+  configuredGrading: number;
+  configuredLibrary: number;
+  configuredTransport: number;
+  configuredHostel: number;
   libraryStatus: string;
   transportStatus: string;
   hostelStatus: string;

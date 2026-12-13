@@ -21,6 +21,7 @@ import { ShiftRepository } from "@/repositories/shift.repository";
 import { GradingRepository } from "@/repositories/grading.repository";
 import { DepartmentRepository } from "@/repositories/department.repository";
 import { formatClassLabel } from "@/lib/utils/formatClassLabel";
+import { countParentDirectory } from "@/lib/parents/directory";
 import { countStaffByDepartment, isCountedStaffRecord } from "@/lib/aggregations/shared-metrics";
 import type {
   IConfigurationDashboardService,
@@ -96,6 +97,14 @@ export class ConfigurationDashboardService
       // staffAnalytics.byDepartment, i.e. countStaffByDepartment over
       // the same staff list, so this is the number that must agree.
       configuredDepartments: counts.staffDepartments,
+      schoolProfileConfigured: !!config?.school?.name,
+      configuredFeeStructures: counts.feeStructure,
+      configuredHouses: counts.houses,
+      configuredShifts: counts.shifts,
+      configuredGrading: counts.grading,
+      configuredLibrary: counts.library,
+      configuredTransport: counts.transport,
+      configuredHostel: counts.hostel,
       libraryStatus: counts.library > 0 ? "Configured" : "Not Configured",
       transportStatus: counts.transport > 0 ? "Configured" : "Not Configured",
       hostelStatus: counts.hostel > 0 ? "Configured" : "Not Configured",
@@ -204,18 +213,15 @@ export class ConfigurationDashboardService
       sections: Array.isArray(sections) ? sections.length : 0,
       students,
       staff: countedStaff.length,
-      // Directory count = distinct guardians on student records + portal
-      // accounts not already represented; portal-only count (1) contradicted
-      // Parents Directory (48).
-      parents: (() => {
-        const guardians = new Set<string>();
-        for (const s of studentList) {
-          if (s.deleted) continue;
-          const k = String(s.guardianPhone || s.guardianEmail || s.guardianName || s.fatherName || "").trim().toLowerCase();
-          if (k) guardians.add(k);
-        }
-        return Math.max(guardians.size, Array.isArray(parentsList) ? parentsList.length : 0);
-      })(),
+      // Canonical directory definition (shared builder with
+      // /api/v1/admin/parents): portal parents + deduped guardians of
+      // unlinked students. Distinct-guardian-key counting double-counted
+      // the portal-linked student's guardian and sibling name matches
+      // (dashboard 49 vs directory 48, PR #126 residual).
+      parents: countParentDirectory(
+        Array.isArray(parentsList) ? parentsList : [],
+        studentList
+      ),
       rooms: Array.isArray(rooms) ? rooms.length : 0,
       buildings: Array.isArray(buildings) ? buildings.length : 0,
       facilities: Array.isArray(facilities) ? facilities.length : 0,
