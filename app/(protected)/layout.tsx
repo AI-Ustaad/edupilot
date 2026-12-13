@@ -10,6 +10,8 @@ import { motion, AnimatePresence } from "framer-motion";
 import LanguageSwitcher from "@/components/LanguageSwitcher";
 import MobileBottomNav from "@/components/MobileBottomNav";
 import OfflineQueueBanner from "@/components/gap/OfflineQueueBanner";
+import { useParentLang } from "@/hooks/useParentLang";
+import { parentSidebarLabel } from "@/lib/utils/parentSidebarLabels";
 
 // 🚀 Enterprise Imports
 import GlobalSearch from "@/components/GlobalSearch";
@@ -43,6 +45,11 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
   const [isLoaded, setIsLoaded] = useState(false);
 
   const { user, loading: authLoading } = useAuth();
+  // Parent Urdu toggle must switch the sidebar too (labels + dir), not
+  // only page headings. Persisted by parent layout in localStorage.
+  const { urdu: parentUrdu } = useParentLang();
+  const sidebarUrdu = user?.role === "parent" && parentUrdu;
+  const sideLabel = (en: string) => parentSidebarLabel(en, sidebarUrdu);
   // F3: no silent role fallback. An absent/unknown role used to default
   // to "teacher" here (restricted menu) while MenuService defaulted the
   // same identity to "superAdmin" (full menu). resolveMenuForUser refuses
@@ -264,7 +271,7 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
   return (
     <ConfigurationProvider>
       <RuntimeProvider>
-        <div className="flex h-screen overflow-hidden ep-aurora">
+        <div className="flex h-screen overflow-hidden ep-aurora" dir={sidebarUrdu ? "rtl" : "ltr"} lang={sidebarUrdu ? "ur" : undefined} style={sidebarUrdu ? { fontFamily: "'Noto Nastaliq Urdu', serif" } : undefined}>
           {/* Mobile Menu Button */}
           <button
             className="md:hidden fixed top-4 right-4 z-50 p-2.5 bg-white rounded-xl shadow-lg border border-gray-100 hover:bg-gray-50 transition"
@@ -312,7 +319,7 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
                   <span className="text-xl font-black bg-gradient-to-r from-gray-900 to-gray-600 bg-clip-text text-transparent">
                     EduPilot
                   </span>
-                  <p className="text-[10px] text-gray-400 font-medium -mt-1">School Management</p>
+                  <p className="text-[10px] text-gray-400 font-medium -mt-1">{sideLabel("School Management")}</p>
                 </div>
               </div>
               
@@ -340,7 +347,7 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
                     >
                       <div className="flex items-center gap-3">
                         <group.icon size={18} className="text-blue-500 group-hover:text-blue-600 transition" />
-                        <span className="text-xs font-bold uppercase tracking-wider">{group.title}</span>
+                        <span className="text-xs font-bold uppercase tracking-wider">{sideLabel(group.title)}</span>
                       </div>
                       {isOpen ? (
                         <ChevronDown size={16} className="text-gray-400 transition" />
@@ -374,7 +381,7 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
                                 }`}
                               >
                                 <item.icon size={18} className={isItemActive ? "text-blue-600" : "text-gray-400"} />
-                                <span className="flex-1 text-left">{item.name}</span>
+                                <span className={`flex-1 ${sidebarUrdu ? "text-right" : "text-left"}`}>{sideLabel(item.name)}</span>
                               </button>
                             );
                           })}
@@ -393,7 +400,7 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
                 className="w-full flex items-center gap-3 px-4 py-3 rounded-xl text-red-600 hover:bg-red-50 transition-colors font-bold text-sm group"
               >
                 <LogOut size={18} className="group-hover:scale-110 transition" />
-                <span>Secure Logout</span>
+                <span>{sideLabel("Secure Logout")}</span>
               </button>
             </div>
           </motion.aside>

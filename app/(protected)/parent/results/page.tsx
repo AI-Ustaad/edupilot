@@ -47,7 +47,7 @@ function ResultsContent() {
           // API returns deduplicated term blocks + GPA; fall back to the
           // same pure summariser over flat results for older payloads.
           const summary = Array.isArray(c.terms)
-            ? { terms: c.terms, overallGpa: c.overallGpa ?? null }
+            ? { terms: c.terms, overallGpa: c.overallGpa ?? null, totalObtained: c.totalObtained ?? c.terms.reduce((s: number, t: any) => s + (t.totalObtained ?? (t.subjects || []).reduce((a: number, m: any) => a + (Number(m.marksObtained) || 0), 0)), 0), totalMax: c.totalMax ?? c.terms.reduce((s: number, t: any) => s + (t.totalMax ?? (t.subjects || []).reduce((a: number, m: any) => a + (Number(m.totalMarks) || 0), 0)), 0) }
             : summarizeParentResults(c.results || []);
           return (
             <div key={c.student?.id} className="bg-white border rounded-2xl shadow-sm overflow-hidden">
@@ -61,7 +61,9 @@ function ResultsContent() {
                 </div>
                 {summary.terms.length > 0 && (
                   <div className="text-right">
-                    <p className="text-[11px] text-gray-500 font-bold uppercase">Overall GPA</p>
+                    <p className="text-[11px] text-gray-500 font-bold uppercase">{tr("Total", "مجموعہ")}</p>
+                    <p className="text-xl font-black text-gray-900">{summary.totalObtained} / {summary.totalMax}</p>
+                    <p className="text-[11px] text-gray-500 font-bold uppercase mt-1">Overall GPA</p>
                     <p className="text-xl font-black text-blue-700">{formatGpa(summary.overallGpa)}</p>
                   </div>
                 )}
@@ -99,6 +101,13 @@ function ResultsContent() {
                           </tr>
                         ))}
                       </tbody>
+                      <tfoot>
+                        <tr className="border-t-2 bg-blue-50 font-black text-gray-900">
+                          <td className="p-4">{tr("Total", "مجموعہ")}</td>
+                          <td className="p-4">{t.totalObtained ?? (t.subjects || []).reduce((a: number, m: any) => a + (Number(m.marksObtained) || 0), 0)} / {t.totalMax ?? (t.subjects || []).reduce((a: number, m: any) => a + (Number(m.totalMarks) || 0), 0)}</td>
+                          <td className="p-4 text-blue-700">GPA {formatGpa(t.gpa)}</td>
+                        </tr>
+                      </tfoot>
                     </table>
                   </div>
                 ))
