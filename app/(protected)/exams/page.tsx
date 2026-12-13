@@ -498,7 +498,7 @@ function ExamsAndMarksContent() {
               <h2 className="font-black text-slate-800">Live Database Ledger</h2>
             </div>
             <p className="text-xs font-bold text-slate-500 bg-white px-3 py-1 rounded-lg shadow-sm">
-              Showing all marks for <span className="text-blue-600 uppercase">{cls} - Section {sec} ({term})</span>
+              Showing {sub ? `${canonicalizeSubject(sub)} marks` : "all marks"} for <span className="text-blue-600 uppercase">{cls} - Section {sec} ({term})</span>
             </p>
           </div>
           <div className="p-6">
@@ -523,7 +523,7 @@ function ExamsAndMarksContent() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {marks.map((m: any) => (
+                    {marks.filter((m: any) => !sub || canonicalizeSubject(m.subject) === canonicalizeSubject(sub)).map((m: any) => (
                       <tr key={m.id} className="hover:bg-slate-50 transition-colors">
                         <td className="py-3 font-bold text-slate-800">{m.studentName}</td>
                         <td className="py-3 font-bold text-[#3ac47d] uppercase">{m.subject}</td>

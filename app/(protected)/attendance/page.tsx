@@ -203,12 +203,12 @@ export default function AttendancePage() {
           </div>
           <button 
             onClick={handleMarkRemainingPresent} 
-            disabled={saveMutation.isPending || students.length === 0 || attendanceStats.unmarked === 0}
+            disabled={saveMutation.isPending || !selectedClass || !selectedSection || students.length === 0 || attendanceStats.unmarked === 0}
             className="bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2 rounded-xl font-bold flex items-center gap-2 shadow-sm disabled:opacity-50 transition text-xs"
             title="Mark all unmarked students as Present"
           >
             <CheckCircle2 size={14}/> 
-            <span>Mark Remaining Present ({attendanceStats.unmarked})</span>
+            <span>{selectedClass && selectedSection ? `Mark Remaining Present in ${formatClassLabel(selectedClass)}-${selectedSection} (${attendanceStats.unmarked})` : "Select class & section first"}</span>
           </button>
         </div>
       </div>

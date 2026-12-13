@@ -459,7 +459,7 @@ function StaffProfileContent() {
                       <div className="flex-1 bg-slate-50 p-4 rounded-xl border border-slate-100">
                         <div className="flex items-center gap-2 mb-1">
                           <span className="text-xs font-bold text-[#3ac47d] uppercase">{entry.type}</span>
-                          {entry.date && <span className="text-xs text-slate-400">{new Date(entry.date).toLocaleDateString()}</span>}
+                          {entry.date && <span className="text-xs text-slate-400">{new Date(entry.date).toLocaleDateString("en-GB")}</span>}
                         </div>
                         <p className="font-bold text-slate-800">{entry.title}</p>
                         <p className="text-sm text-slate-600">{entry.description}</p>

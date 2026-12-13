@@ -223,11 +223,20 @@ export function biseRegistrationRows(students: any[]) {
 }
 export function awardListRows(marks: any[], scheme: GradingScheme = "old") {
   const byStudent = new Map<string, any>();
+  const seen = new Map<string, any>();
   for (const m of marks) {
+    // Dedupe duplicate records for same student+subject+term (real mark beats 0 placeholder)
+    const dk = `${m.studentId || m.studentName}|${String(m.subject||"").toLowerCase()}|${String(m.term||m.examType||"").toLowerCase()}`;
+    const val = Number(m.marksObtained ?? m.theoryObtained ?? m.obtainedMarks ?? m.marks ?? 0);
+    const prev = seen.get(dk);
+    if (prev && Number(prev.marksObtained ?? prev.theoryObtained ?? prev.obtainedMarks ?? prev.marks ?? 0) >= val) continue;
+    seen.set(dk, m);
+  }
+  for (const m of seen.values()) {
     const key = m.studentId || m.studentName;
-    if (!byStudent.has(key)) byStudent.set(key, { StudentName: m.studentName || "", Class: m.classGrade || "", subjects: {} as Record<string, number>, obtained: 0, total: 0 });
+    if (!byStudent.has(key)) byStudent.set(key, { StudentName: m.studentName || m.fullName || "", Class: m.classGrade || "", subjects: {} as Record<string, number>, obtained: 0, total: 0 });
     const row = byStudent.get(key);
-    const theory = Number(m.theoryObtained ?? m.obtainedMarks ?? m.marks ?? 0);
+    const theory = Number(m.marksObtained ?? m.theoryObtained ?? m.obtainedMarks ?? m.marks ?? 0);
     const practical = Number(m.practicalObtained ?? 0);
     const max = Number(m.totalMarks ?? m.maxMarks ?? 100);
     row.subjects[m.subject || "Subject"] = theory + practical;

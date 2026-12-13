@@ -1,5 +1,7 @@
 "use client";
-import { AlertCircle, Building2, Loader2, RefreshCw, Users } from "lucide-react";
+import { useEffect, useState } from "react";
+import { AlertCircle, Building2, Loader2, Plus, RefreshCw, Users } from "lucide-react";
+import apiClient from "@/lib/api/client";
 import { useStaffDirectory } from "@/hooks/useStaff";
 import { countStaffByDepartment } from "@/lib/aggregations/shared-metrics";
 
@@ -19,6 +21,17 @@ import { countStaffByDepartment } from "@/lib/aggregations/shared-metrics";
  */
 export default function StaffDepartmentsPage() {
   const { data: result, isLoading, error, refetch } = useStaffDirectory({ limit: 1000 });
+  const [extra, setExtra] = useState<string[]>([]);
+  const [newName, setNewName] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [msg, setMsg] = useState("");
+  useEffect(() => { apiClient.get("/departments").then((r:any)=>{ const d=r?.data?.departments||r?.departments||[]; setExtra(d.map((x:any)=>x.name).filter(Boolean)); }).catch(()=>{}); }, []);
+  const createDept = async () => {
+    if (!newName.trim()) return;
+    setCreating(true); setMsg("");
+    try { await apiClient.post("/departments", { name: newName.trim() }); setExtra((p)=>[...new Set([...p, newName.trim()])]); setNewName(""); setMsg("Department created. Assign staff to it from Staff Management."); }
+    catch { setMsg("Could not create department."); } finally { setCreating(false); }
+  };
 
   if (isLoading) {
     return (
@@ -50,6 +63,7 @@ export default function StaffDepartmentsPage() {
   const total = result?.total || staff.length;
   const byDepartment = countStaffByDepartment(staff);
   const departments = Object.entries(byDepartment).map(([name, count]) => ({ name, count }));
+  for (const n of extra) if (!departments.some((d)=>d.name.toLowerCase()===n.toLowerCase())) departments.push({ name: n, count: 0 });
 
   return (
     <div className="max-w-6xl mx-auto p-6 space-y-6">
@@ -58,6 +72,11 @@ export default function StaffDepartmentsPage() {
           <Building2 className="text-blue-600" /> Departments
         </h1>
         <p className="text-gray-500 text-sm">Staff distribution across departments.</p>
+        <div className="flex gap-2 mt-4 max-w-md">
+          <input value={newName} onChange={(e)=>setNewName(e.target.value)} placeholder="New department name" className="flex-1 border border-gray-300 rounded-xl px-3 py-2 text-sm" />
+          <button onClick={createDept} disabled={creating || !newName.trim()} className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-4 py-2 rounded-xl font-bold text-sm flex items-center gap-1"><Plus size={16}/> Add</button>
+        </div>
+        {msg && <p className="text-sm text-gray-600 mt-2">{msg}</p>}
       </div>
 
       {departments.length === 0 ? (

@@ -178,6 +178,6 @@ describe("N38 follow-up — Departments page renders the staff-directory counts"
     expect(retry).toBeInTheDocument();
 
     fireEvent.click(retry);
-    await waitFor(() => expect(mockedGet).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(mockedGet).toHaveBeenCalledTimes(3)); // + /departments list fetch
   });
 });

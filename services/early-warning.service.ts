@@ -135,7 +135,16 @@ export function computeEarlyWarnings(input: EarlyWarningInput): EarlyWarningFlag
     if (outstanding <= 0) continue;
     // Due today is NOT overdue — only a due date strictly before today.
     const dueDate = toDayString(fee?.dueDate);
-    if (!dueDate || dueDate >= today) continue;
+    if (dueDate && dueDate < today) { /* overdue by due date */ }
+    else {
+      // No due date stored: a fee for a past month is overdue; current/future month is not.
+      const fm = String(fee?.feeMonth || fee?.month || "");
+      const months: Record<string,string> = {january:"01",february:"02",march:"03",april:"04",may:"05",june:"06",july:"07",august:"08",september:"09",october:"10",november:"11",december:"12"};
+      const mm = fm.match(/(january|february|march|april|may|june|july|august|september|october|november|december)\s+(\d{4})/i);
+      const iso = fm.match(/(\d{4})-(\d{2})/);
+      const feeYm = mm ? `${mm[2]}-${months[mm[1].toLowerCase()]}` : iso ? `${iso[1]}-${iso[2]}` : "";
+      if (dueDate && dueDate < today) { /* keep */ } else if (!feeYm || feeYm >= today.slice(0,7)) continue;
+    }
     const entry = feesByStudent.get(sid) ?? { count: 0, amount: 0 };
     entry.count++;
     entry.amount += outstanding;

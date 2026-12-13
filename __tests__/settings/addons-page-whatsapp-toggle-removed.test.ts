@@ -108,7 +108,7 @@ describe("F6 residual — Addons page no longer promises a WhatsApp integration"
     const toggle = await screen.findByRole("button", { name: "Enable" });
     fireEvent.click(toggle);
 
-    expect(await screen.findByText("Enabled")).toBeInTheDocument();
+    expect(await screen.findByText("Preference On")).toBeInTheDocument();
     expect(mockedPost).toHaveBeenCalledWith("/addons", { stripe: true });
     expect(mockedPut).not.toHaveBeenCalled();
   });

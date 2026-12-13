@@ -7,6 +7,7 @@ import { getSessionUser } from "@/lib/auth/auth-server";
 import { getClientIp } from "@/lib/http/client-ip";
 import { authRateLimit } from "@/lib/ratelimit";
 import { withOriginCheck, withRateLimit } from "@/route-helpers";
+import { AuditService } from "@/services/AuditService";
 
 // B20 — returns the real client IP of the current session. The app runs
 // behind Vercel's proxy, so the IP must be read from the forwarding
@@ -33,6 +34,12 @@ async function postSessionHandler(req: Request) {
     const expiresIn = 60 * 60 * 24 * 5 * 1000; // 5 days
     const sessionCookie = await sessionService.createCookie(idToken);
 
+    // Audit every sign-in (Google/email both create session here).
+    try {
+      const decoded: any = await adminAuth.verifyIdToken(idToken);
+      const tenantId = decoded.tenantId || decoded.tenant_id;
+      if (tenantId) await new AuditService().log({ action: "auth.sign_in", userId: decoded.uid, tenantId, entityType: "session", metadata: { email: decoded.email || null, ip: getClientIp(req), provider: decoded.firebase?.sign_in_provider || null } });
+    } catch { /* audit must never block sign-in */ }
     const response = NextResponse.json({ success: true });
 
     response.cookies.set("session", sessionCookie, {

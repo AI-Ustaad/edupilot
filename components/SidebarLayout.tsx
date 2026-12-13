@@ -149,7 +149,7 @@ export default function SidebarLayout({ children }: { children: React.ReactNode 
                 {isOpen && (
                   <div className="ml-6 mt-1 space-y-1 border-l-2 border-gray-100 pl-2">
                     {group.items.map((item) => {
-                      const itemActive = pathname === item.path || pathname.startsWith(item.path + "/");
+                      const itemActive = (pathname === item.path || pathname.startsWith(item.path + "/")) && !group.items.some((o:any)=>o.path.length>item.path.length && (pathname===o.path||pathname.startsWith(o.path+"/")));
                       return (
                         <Link
                           key={item.name}

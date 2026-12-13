@@ -359,7 +359,7 @@ export default function ProtectedLayout({ children }: { children: React.ReactNod
                           className="ml-2 mt-1 space-y-1 overflow-hidden border-l-2 border-gray-100 pl-2"
                         >
                           {group.items.map((item: any) => {
-                            const isItemActive = pathname === item.path || pathname.startsWith(item.path + "/");
+                            const isItemActive = (pathname === item.path || pathname.startsWith(item.path + "/")) && !group.items.some((o:any)=>o.path.length>item.path.length && (pathname===o.path||pathname.startsWith(o.path+"/")));
                             return (
                               <button
                                 key={item.id}

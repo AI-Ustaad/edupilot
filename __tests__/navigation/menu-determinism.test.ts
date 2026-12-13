@@ -257,9 +257,11 @@ describe("F3 — one menu definition, one filtering rule", () => {
     }
     // One definition: flattening the canonical groups yields exactly the
     // canonical items, in order — no second copy to drift.
+    // Audit13: school menu excludes parent-portal/super-admin links.
     expect(flat.length).toBe(
-      ALL_MENU_GROUPS.reduce((n, g) => n + g.items.length, 0)
+      ALL_MENU_GROUPS.reduce((n, g) => n + g.items.filter((i) => !i.path.startsWith("/parent/") && !i.path.startsWith("/super-admin")).length, 0)
     );
+    expect(flat.some((i) => i.path.startsWith("/parent/") || i.path.startsWith("/super-admin"))).toBe(false);
   });
 
   it("F5 — the flattened canonical menu links the Transcripts & Certificates page", () => {

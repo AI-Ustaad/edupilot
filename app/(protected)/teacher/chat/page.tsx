@@ -84,7 +84,7 @@ export default function TeacherChatPage() {
                 <div>
                   <h2 className="font-bold text-gray-900">{selectedStudent.guardianName || selectedStudent.fatherName || "Parent"}</h2>
                   <p className="text-xs text-green-500 font-bold flex items-center gap-1">
-                    <span className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></span> Online
+                    <span className="w-2 h-2 bg-gray-300 rounded-full"></span> Presence not tracked
                   </p>
                 </div>
               </div>
