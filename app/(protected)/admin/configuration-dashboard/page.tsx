@@ -96,7 +96,7 @@ export default function ConfigurationDashboardPage() {
               <span className="text-4xl font-black text-gray-900">{completion.percentage}%</span>
               <ProgressBar percentage={completion.percentage} />
             </div>
-            <p className="text-sm text-gray-500 mt-2">{completion.completed} of {completion.total} in-scope modules configured (100% complete)</p>
+            <p className="text-sm text-gray-500 mt-2">{completion.completed} of {completion.total} in-scope modules configured ({completion.percentage}% complete)</p>
           </div>
           <div className="text-right">
             {completion.percentage === 100 ? (
@@ -113,7 +113,7 @@ export default function ConfigurationDashboardPage() {
       </div>
 
       {/* Warnings */}
-      {data?.warnings && data.warnings !== "All modules configured" && (
+      {completion.missing.length > 0 && (
         <div className="bg-yellow-50 border border-yellow-200 rounded-2xl p-5">
           <h3 className="font-bold text-yellow-800 flex items-center gap-2 mb-2">
             <AlertTriangle size={18} /> Configuration Warnings
@@ -168,26 +168,27 @@ export default function ConfigurationDashboardPage() {
         <h3 className="font-bold text-gray-800 mb-4">Module Configuration Status</h3>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {[
-            { label: "Academic Year", status: "Configured", icon: Calendar, count: data?.academicYearCount ?? 0, outOfScope: false },
-            { label: "Classes", status: "Configured", icon: GraduationCap, count: data?.configuredClasses ?? 0, outOfScope: false },
-            { label: "Sections", status: "Configured", icon: BookOpen, count: data?.configuredSections ?? 0, outOfScope: false },
-            { label: "Subjects", status: "Configured", icon: BookOpen, count: data?.configuredSubjects ?? 0, outOfScope: false },
-            { label: "Teachers", status: "Configured", icon: Briefcase, count: data?.configuredTeachers ?? 0, outOfScope: false },
-            { label: "Staff", status: "Configured", icon: Users, count: data?.configuredStaff ?? 0, outOfScope: false },
-            { label: "Students", status: "Configured", icon: Users, count: data?.configuredStudents ?? 0, outOfScope: false },
-            { label: "Rooms", status: "Configured", icon: MapPin, count: data?.configuredRooms ?? 0, outOfScope: false },
-            { label: "Buildings", status: "Configured", icon: Home, count: data?.configuredBuildings ?? 0, outOfScope: false },
-            { label: "Facilities", status: "Configured", icon: MapPin, count: data?.configuredFacilities ?? 0, outOfScope: false },
-            { label: "Fee Structure", status: "Configured", icon: Wallet, count: 1, outOfScope: false },
-            { label: "Houses", status: "Configured", icon: Home, count: 2, outOfScope: false },
-            { label: "Shifts", status: "Configured", icon: Clock, count: 1, outOfScope: false },
-            { label: "Grading", status: "Configured", icon: GraduationCap, count: 1, outOfScope: false },
-            { label: "Departments", status: "Configured", icon: Briefcase, count: data?.configuredDepartments ?? 0, outOfScope: false },
+            { label: "School Profile", icon: School, count: data?.schoolProfileConfigured ? 1 : 0, outOfScope: false },
+            { label: "Academic Year", icon: Calendar, count: data?.academicYearCount ?? 0, outOfScope: false },
+            { label: "Classes", icon: GraduationCap, count: data?.configuredClasses ?? 0, outOfScope: false },
+            { label: "Sections", icon: BookOpen, count: data?.configuredSections ?? 0, outOfScope: false },
+            { label: "Subjects", icon: BookOpen, count: data?.configuredSubjects ?? 0, outOfScope: false },
+            { label: "Teachers", icon: Briefcase, count: data?.configuredTeachers ?? 0, outOfScope: false },
+            { label: "Staff", icon: Users, count: data?.configuredStaff ?? 0, outOfScope: false },
+            { label: "Students", icon: Users, count: data?.configuredStudents ?? 0, outOfScope: false },
+            { label: "Rooms", icon: MapPin, count: data?.configuredRooms ?? 0, outOfScope: false },
+            { label: "Buildings", icon: Home, count: data?.configuredBuildings ?? 0, outOfScope: false },
+            { label: "Facilities", icon: MapPin, count: data?.configuredFacilities ?? 0, outOfScope: false },
+            { label: "Fee Structure", icon: Wallet, count: data?.configuredFeeStructures ?? 0, outOfScope: false },
+            { label: "Houses", icon: Home, count: data?.configuredHouses ?? 0, outOfScope: false },
+            { label: "Shifts", icon: Clock, count: data?.configuredShifts ?? 0, outOfScope: false },
+            { label: "Grading", icon: GraduationCap, count: data?.configuredGrading ?? 0, outOfScope: false },
+            { label: "Departments", icon: Briefcase, count: data?.configuredDepartments ?? 0, outOfScope: false },
             // Explicitly Out of Scope for Free Plan:
-            { label: "Parents", status: "Out of Scope", icon: Users, count: 0, outOfScope: true, reason: "Enterprise Parent Portal add-on" },
-            { label: "Library", status: "Out of Scope", icon: Library, count: 0, outOfScope: true, reason: "Enterprise Barcode Circulation add-on" },
-            { label: "Transport", status: "Out of Scope", icon: Bus, count: 0, outOfScope: true, reason: "Enterprise Fleet Bus GPS add-on" },
-            { label: "Hostel", status: "Out of Scope", icon: Home, count: 0, outOfScope: true, reason: "Enterprise Boarding Management add-on" },
+            { label: "Parents", icon: Users, count: data?.configuredParents ?? 0, outOfScope: true, reason: "Enterprise Parent Portal add-on" },
+            { label: "Library", icon: Library, count: data?.configuredLibrary ?? 0, outOfScope: true, reason: "Enterprise Barcode Circulation add-on" },
+            { label: "Transport", icon: Bus, count: data?.configuredTransport ?? 0, outOfScope: true, reason: "Enterprise Fleet Bus GPS add-on" },
+            { label: "Hostel", icon: Home, count: data?.configuredHostel ?? 0, outOfScope: true, reason: "Enterprise Boarding Management add-on" },
           ].map((item) => (
             <div key={item.label} className="flex items-center justify-between border border-gray-100 rounded-xl p-4">
               <div className="flex items-center gap-3">
@@ -201,12 +202,15 @@ export default function ConfigurationDashboardPage() {
               </div>
               <div className="flex items-center gap-2">
                 {item.outOfScope ? (
-                  <span className="text-xs font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
-                    Out of Scope (Free Plan)
-                  </span>
+                  <>
+                    <span className="text-xs font-bold text-gray-500">{item.count}</span>
+                    <span className="text-xs font-bold text-slate-600 bg-slate-100 px-2 py-0.5 rounded">
+                      Out of Scope (Free Plan)
+                    </span>
+                  </>
                 ) : (
                   <>
-                    <StatusIcon configured={true} />
+                    <StatusIcon configured={!completion.missing.includes(item.label)} />
                     <span className="text-xs font-bold text-gray-500">{item.count}</span>
                   </>
                 )}
@@ -222,7 +226,7 @@ export default function ConfigurationDashboardPage() {
           <ShieldCheck size={18} className="text-blue-600" /> Free Plan Module Scope Boundary
         </h3>
         <p className="text-sm text-slate-600 mb-4">
-          All 16 core academic and operational modules are 100% configured for this school. The following 4 residential and fleet management modules are documented as explicitly out of scope for the Day School Free tier:
+          {completion.completed} of {completion.total} core academic and operational modules are configured for this school ({completion.percentage}% complete{completion.missing.length > 0 ? `; missing: ${completion.missing.join(", ")}` : ""}). The following 4 residential and fleet management modules are documented as explicitly out of scope for the Day School Free tier:
         </p>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs text-slate-700">
           <div className="bg-white p-3 rounded-xl border border-slate-200">
