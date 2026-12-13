@@ -73,6 +73,14 @@ export default function ParentDashboard() {
                         ? child.todayAttendance
                         : child.latestAttendance?.status || "Not marked"}
                     </p>
+                    {child.attendanceSummary && (
+                      <p className="text-[11px] text-gray-500 font-bold">
+                        Attendance{" "}
+                        {child.attendanceSummary.percentage === null
+                          ? "— (no marked days)"
+                          : `${child.attendanceSummary.percentage}% (${child.attendanceSummary.present}/${child.attendanceSummary.marked} marked days)`}
+                      </p>
+                    )}
                   </div>
                   <div>
                     <div className="bg-red-50 text-red-600 p-2 rounded-xl inline-block mb-1"><GraduationCap size={16} /></div>
