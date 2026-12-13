@@ -7,6 +7,7 @@ import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useParentDashboard, useParentAttendance } from "@/hooks/useParents";
 import { formatClassSectionLabel } from "@/lib/utils/formatClassLabel";
+import { computeStudentAttendanceStats } from "@/lib/attendance/student-attendance";
 
 function formatDate(raw: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw || "");
@@ -26,9 +27,13 @@ function AttendanceContent() {
     return c?.student?.fullName || "—";
   };
 
-  const present = records.filter((r: any) => String(r.status || "").toLowerCase() === "present").length;
-  const total = records.length;
-  const pct = total > 0 ? Math.round((present / total) * 100) : 0;
+  // Canonical stats — same helper + full record set as the parent
+  // dashboard summary, so both surfaces always agree (13 Dec 2026:
+  // dashboard 66.7% vs page 100% 5/5). Denominator = marked days.
+  const stats = computeStudentAttendanceStats(records as any);
+  const present = stats.present;
+  const total = stats.marked;
+  const pct = stats.percentage;
 
   if (isLoading) {
     return (
@@ -89,10 +94,16 @@ function AttendanceContent() {
             <div className="bg-white border rounded-2xl p-4 text-center shadow-sm">
               <p className="text-xs font-bold uppercase text-gray-500">Present</p>
               <p className="text-2xl font-black text-green-600">{present}</p>
+              {stats.late > 0 && (
+                <p className="text-[11px] font-bold text-gray-500">incl. {stats.late} late</p>
+              )}
             </div>
             <div className="bg-white border rounded-2xl p-4 text-center shadow-sm">
               <p className="text-xs font-bold uppercase text-gray-500">Attendance</p>
-              <p className="text-2xl font-black text-gray-900">{pct}%</p>
+              <p className="text-2xl font-black text-gray-900">{pct === null ? "—" : `${pct}%`}</p>
+              <p className="text-[11px] font-bold text-gray-500">
+                {total > 0 ? `${present}/${total} marked days` : "no marked days"}
+              </p>
             </div>
           </div>
 

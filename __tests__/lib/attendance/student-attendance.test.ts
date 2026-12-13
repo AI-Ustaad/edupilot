@@ -45,3 +45,33 @@ describe("computeStudentAttendanceStats [Item 5]", () => {
     }
   });
 });
+
+import { attendancePercentLabel } from "@/lib/attendance/student-attendance";
+
+describe("canonical parent attendance % (13 Dec 2026: dashboard 66.7 vs page 100 5/5)", () => {
+  const fivePresent = [
+    { status: "Present", date: "2026-12-01" },
+    { status: "Present", date: "2026-12-02" },
+    { status: "present", date: "2026-12-03" },
+    { status: "Present", date: "03-12-2026" }, // duplicate date, other format
+    { status: "Present", date: "2026-12-04" },
+    { status: "Present", date: "2026-12-05" },
+  ];
+  test("5 marked days all present = 100% (5/5), duplicate date counted once", () => {
+    const s = computeStudentAttendanceStats(fivePresent);
+    expect(s).toEqual({ present: 5, absent: 0, late: 0, marked: 5, percentage: 100 });
+    expect(attendancePercentLabel(s)).toBe("100% (5/5 marked days)");
+  });
+  test("Present+Late+Absent = 67% (2/3 marked days)", () => {
+    const s = computeStudentAttendanceStats([
+      { status: "Present", date: "2026-12-01" },
+      { status: "late", date: "2026-12-02" },
+      { status: "Absent", date: "2026-12-03" },
+    ]);
+    expect(s.percentage).toBe(67);
+    expect(attendancePercentLabel(s)).toBe("67% (2/3 marked days)");
+  });
+  test("no records -> labelled no marked days, never invented %", () => {
+    expect(attendancePercentLabel(computeStudentAttendanceStats([]))).toBe("— (no marked days)");
+  });
+});

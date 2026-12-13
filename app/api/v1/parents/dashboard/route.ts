@@ -7,6 +7,7 @@ import { FeesService } from "@/services/fees.service";
 import { QuizService } from "@/services/quiz.service";
 import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
 import { normalizeAttendanceDate } from "@/lib/aggregations/shared-metrics";
+import { computeStudentAttendanceStats } from "@/lib/attendance/student-attendance";
 import type { TenantContext } from "@/types/api";
 import { withPermission } from '@/lib/auth/rbac';
 import { PERMISSIONS } from '@/lib/auth/permissions';
@@ -38,7 +39,23 @@ export const GET = withErrorHandler(
           day: "2-digit",
         }).format(new Date());
 
-        const allAttendance = await attendanceService.findByStudentIds(tenantId, childIds, 30);
+        // 13 Dec 2026: dashboard showed 66.7% vs attendance page 100%
+        // (5/5). Canonical fix: compute the summary here from the FULL
+        // record set per child — the same source the attendance page
+        // uses (listAttendance) — via the shared helper, instead of a
+        // truncated findByStudentIds(limit=30) window.
+        const perChildAttendance = await Promise.all(
+          childIds.map((id) =>
+            attendanceService
+              .listAttendance(tenantId, { studentId: id })
+              .catch(() => [] as any[])
+          )
+        );
+        const allAttendance = perChildAttendance.flat();
+        const summaryByStudent: Record<string, ReturnType<typeof computeStudentAttendanceStats>> = {};
+        childIds.forEach((id, i) => {
+          summaryByStudent[id] = computeStudentAttendanceStats(perChildAttendance[i] as any);
+        });
 
         const latestByStudent: Record<string, { status: string; date: string }> = {};
         for (const rec of allAttendance) {
@@ -79,6 +96,7 @@ export const GET = withErrorHandler(
                 ? latestByStudent[child.id].status
                 : 'Not marked',
             latestAttendance: latestByStudent[child.id] || null,
+            attendanceSummary: summaryByStudent[child.id] || computeStudentAttendanceStats([]),
             recentFee: feesResults[index]?.data?.[0] || null,
             nextExam: next
               ? { title: next.title, subject: next.subject, dueDate: next.dueDate }
