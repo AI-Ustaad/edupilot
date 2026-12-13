@@ -1,4 +1,6 @@
 "use client";
+import { isOverdue } from "@/lib/utils/overdue";
+import { useParentLang } from "@/hooks/useParentLang";
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Loader2, AlertCircle, Users, BookOpen, Upload, CheckCircle } from "lucide-react";
@@ -23,6 +25,7 @@ function statusPill(status: string, late?: boolean) {
 }
 
 function AssignmentsContent() {
+  const { t: tr } = useParentLang();
   const searchParams = useSearchParams();
   const { data: children = [] } = useParentDashboard();
   const [selectedId, setSelectedId] = useState<string>(searchParams.get("studentId") || "");
@@ -77,7 +80,7 @@ function AssignmentsContent() {
 
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-6">
-      <h1 className="text-2xl font-black text-gray-900">Assignments</h1>
+      <h1 className="text-2xl font-black text-gray-900">{tr("Assignments","اسائنمنٹس")}</h1>
 
       {children.length === 0 ? (
         <div className="bg-white border border-gray-200 rounded-2xl p-12 text-center text-gray-400 shadow-sm flex flex-col items-center gap-3">
@@ -119,6 +122,10 @@ function AssignmentsContent() {
                       {a.dueDate && (
                         <span className="px-3 py-1 rounded-full text-xs font-bold bg-yellow-100 text-yellow-700">
                           Due: {formatDate(a.dueDate)}
+                      </span>
+                    )}
+                    {isOverdue(a.dueDate) && (
+                      <span className="px-3 py-1 rounded-full text-xs font-bold bg-red-100 text-red-700">{tr("Overdue","تاخیر شدہ")}
                         </span>
                       )}
                       <span className="px-3 py-1 rounded-full text-xs font-bold bg-gray-100 text-gray-600">

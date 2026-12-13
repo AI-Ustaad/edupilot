@@ -1,4 +1,5 @@
 "use client";
+import { useParentLang } from "@/hooks/useParentLang";
 import { Fragment, Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Loader2, AlertCircle, Users, Receipt, CreditCard, CheckCircle2, XCircle } from "lucide-react";
@@ -44,6 +45,7 @@ function GatewayRedirectForm({ checkout }: { checkout: { checkoutUrl: string; fo
 }
 
 function FeesContent() {
+  const { t: tr } = useParentLang();
   const searchParams = useSearchParams();
   const { data: children = [] } = useParentDashboard();
   const [selectedId, setSelectedId] = useState<string>(searchParams.get("studentId") || "");
@@ -56,6 +58,7 @@ function FeesContent() {
   const [payFeeId, setPayFeeId] = useState<string | null>(null);
   const [payGateway, setPayGateway] = useState<"jazzcash" | "easypaisa">("jazzcash");
   const [payInstalmentId, setPayInstalmentId] = useState<string | null>(null);
+  const [receiptFee, setReceiptFee] = useState<any>(null);
   const [checkout, setCheckout] = useState<{ checkoutUrl: string; formFields: Record<string, string> } | null>(null);
   const paymentOutcome = searchParams.get("payment");
 
@@ -100,7 +103,7 @@ function FeesContent() {
 
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-6">
-      <h1 className="text-2xl font-black text-gray-900">Fee History & Receipts</h1>
+      <h1 className="text-2xl font-black text-gray-900">{tr("Fee History & Receipts","فیس کی تاریخ اور رسیدیں")}</h1>
       {children.length > 0 && (() => {
         const selected = (children as any[]).find((c) => c.student?.id === effectiveId) || (children as any[])[0];
         const label = formatClassSectionLabel(selected?.student?.classGrade, selected?.student?.section);
@@ -197,7 +200,7 @@ function FeesContent() {
                               {f.status || "—"}
                             </span>
                           </td>
-                          <td className="p-4">{f.receiptNumber || "—"}</td>
+                          <td className="p-4">{f.receiptNumber ? <span className="inline-flex items-center gap-2">{f.receiptNumber}<button onClick={() => setReceiptFee(f)} className="px-2 py-1 rounded-lg bg-blue-50 text-blue-700 text-xs font-bold">{tr("View / Print","دیکھیں / پرنٹ")}</button></span> : "—"}</td>
                           <td className="p-4">{f.paidAt ? formatDate(String(f.paidAt).slice(0, 10)) : "—"}</td>
                           <td className="p-4">
                             {!isPaid && dueAmount > 0 && (
@@ -311,6 +314,24 @@ function FeesContent() {
             </div>
           )}
         </>
+      )}
+
+      {receiptFee && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50" role="dialog" aria-label="Fee receipt">
+          <div className="bg-white rounded-2xl p-6 max-w-md w-full space-y-3" id="parent-receipt">
+            <h2 className="text-xl font-black">{tr("Fee Receipt","فیس رسید")}</h2>
+            <p><b>{tr("Receipt No.","رسید نمبر")}:</b> {receiptFee.receiptNumber}</p>
+            <p><b>{tr("Month","مہینہ")}:</b> {receiptFee.feeMonth}</p>
+            <p><b>{tr("Amount Paid","ادا شدہ رقم")}:</b> Rs. {Number(receiptFee.amountPaid ?? receiptFee.amount ?? 0).toLocaleString()}</p>
+            <p><b>{tr("Paid Date","ادائیگی کی تاریخ")}:</b> {receiptFee.paidAt ? formatDate(String(receiptFee.paidAt).slice(0,10)) : "—"}</p>
+            <p><b>{tr("Method","طریقہ")}:</b> {receiptFee.paymentMethod || "—"}</p>
+            <div className="flex gap-2 pt-2">
+              <button onClick={() => window.print()} className="px-4 py-2 rounded-xl bg-blue-600 text-white text-sm font-bold">{tr("Print","پرنٹ")}</button>
+              <button onClick={() => { const blob = new Blob([document.getElementById("parent-receipt")?.outerHTML || ""], {type:"text/html"}); const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=`receipt-${receiptFee.receiptNumber}.html`; a.click(); URL.revokeObjectURL(a.href); }} className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-sm font-bold">{tr("Download","ڈاؤن لوڈ")}</button>
+              <button onClick={() => setReceiptFee(null)} className="px-4 py-2 rounded-xl border text-sm font-bold">{tr("Close","بند کریں")}</button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -1,4 +1,5 @@
 "use client";
+import { useParentLang } from "@/hooks/useParentLang";
 import Link from "next/link";
 import { GraduationCap, Calendar, Clock, Loader2, AlertCircle, Users } from "lucide-react";
 import RequirePermission from "@/components/RequirePermission";
@@ -9,6 +10,7 @@ import { useParentDashboard } from "@/hooks/useParents";
 import { formatClassSectionLabel } from "@/lib/utils/formatClassLabel";
 
 export default function ParentDashboard() {
+  const { t: tr } = useParentLang();
   // 1. Fetch Live Parent Dashboard Data
   const { data: children = [], isLoading, error } = useParentDashboard();
 
@@ -32,7 +34,7 @@ export default function ParentDashboard() {
   return (
     <RequirePermission permissions={[PERMISSIONS.parents.view]}>
       <div className="p-6 max-w-6xl mx-auto space-y-6">
-        <h1 className="text-3xl font-black ep-gradient-text">Parent Dashboard</h1>
+        <h1 className="text-3xl font-black ep-gradient-text">{tr("Parent Dashboard","والدین ڈیش بورڈ")}</h1>
         <p className="text-gray-500">Welcome! Here is an overview of your children.</p>
 
         {children.length === 0 ? (

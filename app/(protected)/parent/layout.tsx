@@ -40,7 +40,7 @@ export default function ParentLayout({ children }: { children: React.ReactNode }
   const toggleLang = () => {
     const next = !urdu;
     setUrdu(next);
-    localStorage.setItem("edupilot-parent-lang", next ? "ur" : "en");
+    localStorage.setItem("edupilot-parent-lang", next ? "ur" : "en"); window.dispatchEvent(new Event("edupilot-parent-lang"));
   };
   const label = (en: string) => (urdu ? URDU_LABELS[en] || en : en);
 

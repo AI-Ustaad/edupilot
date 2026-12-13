@@ -6,6 +6,7 @@ import { FeesService } from "@/services/fees.service";
 import type { TenantContext } from "@/types/api";
 import { withPermission } from '@/lib/auth/rbac';
 import { PERMISSIONS } from '@/lib/auth/permissions';
+import { dedupeParentFees } from "@/lib/utils/receipt";
 
 export const GET = withErrorHandler(
   withAuth(
@@ -27,7 +28,7 @@ export const GET = withErrorHandler(
         if (studentId) {
           allFees = allFees.filter(f => f.studentId === studentId);
         }
-        return createSuccessResponse(allFees);
+        return createSuccessResponse(dedupeParentFees(allFees));
       })
     )
   )

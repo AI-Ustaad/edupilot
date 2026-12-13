@@ -1,4 +1,6 @@
 "use client";
+import { isOverdue } from "@/lib/utils/overdue";
+import { useParentLang } from "@/hooks/useParentLang";
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Loader2, AlertCircle, Users, BookOpen } from "lucide-react";
@@ -13,6 +15,7 @@ function formatDate(raw: string): string {
 }
 
 function HomeworkContent() {
+  const { t: tr } = useParentLang();
   const searchParams = useSearchParams();
   const { data: children = [] } = useParentDashboard();
   const [selectedId, setSelectedId] = useState<string>(searchParams.get("studentId") || "");
@@ -46,7 +49,7 @@ function HomeworkContent() {
 
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-6">
-      <h1 className="text-2xl font-black text-gray-900">Homework</h1>
+      <h1 className="text-2xl font-black text-gray-900">{tr("Homework","ہوم ورک")}</h1>
 
       {children.length === 0 ? (
         <div className="bg-white border border-gray-200 rounded-2xl p-12 text-center text-gray-400 shadow-sm flex flex-col items-center gap-3">
@@ -86,6 +89,10 @@ function HomeworkContent() {
                     {h.dueDate && (
                       <span className="px-3 py-1 rounded-full text-xs font-bold bg-yellow-100 text-yellow-700">
                         Due: {formatDate(h.dueDate)}
+                      </span>
+                    )}
+                    {isOverdue(h.dueDate) && (
+                      <span className="px-3 py-1 rounded-full text-xs font-bold bg-red-100 text-red-700">{tr("Overdue","تاخیر شدہ")}
                       </span>
                     )}
                   </div>

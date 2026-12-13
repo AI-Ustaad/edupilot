@@ -1,4 +1,5 @@
 "use client";
+import { useParentLang } from "@/hooks/useParentLang";
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Loader2, AlertCircle, Users, CalendarCheck } from "lucide-react";
@@ -13,6 +14,7 @@ function formatDate(raw: string): string {
 }
 
 function AttendanceContent() {
+  const { t: tr } = useParentLang();
   const searchParams = useSearchParams();
   const { data: children = [] } = useParentDashboard();
   const [selectedId, setSelectedId] = useState<string>(searchParams.get("studentId") || "");
@@ -47,7 +49,7 @@ function AttendanceContent() {
 
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-6">
-      <h1 className="text-2xl font-black text-gray-900">Attendance History</h1>
+      <h1 className="text-2xl font-black text-gray-900">{tr("Attendance History","حاضری کی تاریخ")}</h1>
       {children.length > 0 && (() => {
         const selected = (children as any[]).find((c) => c.student?.id === effectiveId) || (children as any[])[0];
         const label = formatClassSectionLabel(selected?.student?.classGrade, selected?.student?.section);

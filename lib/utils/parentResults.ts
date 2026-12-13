@@ -28,6 +28,7 @@
 import { calculateGrade, calculateGpaForGrades } from "@/lib/utils/grading";
 import { normalizeTerm, canonicalizeSubject } from "@/lib/utils/formatClassLabel";
 import { normalizeAcademicYearName } from "@/lib/utils/academic-year";
+import { dedupeCanonicalMarks } from "@/lib/utils/canonicalMarks";
 
 export interface ParentResultMarkInput {
   id?: string;
@@ -133,19 +134,7 @@ function toSubject(m: ParentResultMarkInput): ParentResultSubject {
 export function summarizeParentResults(
   marks: ParentResultMarkInput[] | undefined | null
 ): ParentResultsSummary {
-  const deduped = new Map<string, { mark: ParentResultMarkInput; term: string; academicYear: string | null }>();
-
-  for (const m of marks || []) {
-    if (!m || m.deleted) continue;
-    const term = normalizeTerm(m.term || m.examType || "Final Exams");
-    const academicYear = m.academicYear ? normalizeAcademicYearName(m.academicYear) : null;
-    const subject = canonicalizeSubject(m.subject || "Subject");
-    const key = `${academicYear ?? ""}|${term}|${subject.toLowerCase()}`;
-    const existing = deduped.get(key);
-    if (!existing || beats(m, existing.mark)) {
-      deduped.set(key, { mark: m, term, academicYear });
-    }
-  }
+  const deduped = new Map(dedupeCanonicalMarks(marks as any[]).map((mark:any)=>[mark.id||Math.random().toString(),{mark,term:normalizeTerm(mark.term||mark.examType||"Final Exams"),academicYear:mark.academicYear?normalizeAcademicYearName(mark.academicYear):null}]));
 
   const byTerm = new Map<string, ParentResultTerm>();
   for (const { mark, term, academicYear } of deduped.values()) {

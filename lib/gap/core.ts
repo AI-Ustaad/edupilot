@@ -1,3 +1,4 @@
+import { dedupeCanonicalMarks } from "@/lib/utils/canonicalMarks";
 // lib/gap/core.ts — Gap points 2–10 pure logic (no I/O, fully unit-tested).
 // Free/code-side only: no paid service, no credential is required here.
 // Owner steps (merchant account, domain verification) stay owner steps.
@@ -223,16 +224,7 @@ export function biseRegistrationRows(students: any[]) {
 }
 export function awardListRows(marks: any[], scheme: GradingScheme = "old") {
   const byStudent = new Map<string, any>();
-  const seen = new Map<string, any>();
-  for (const m of marks) {
-    // Dedupe duplicate records for same student+subject+term (real mark beats 0 placeholder)
-    const dk = `${m.studentId || m.studentName}|${String(m.subject||"").toLowerCase()}|${String(m.term||m.examType||"").toLowerCase()}`;
-    const val = Number(m.marksObtained ?? m.theoryObtained ?? m.obtainedMarks ?? m.marks ?? 0);
-    const prev = seen.get(dk);
-    if (prev && Number(prev.marksObtained ?? prev.theoryObtained ?? prev.obtainedMarks ?? prev.marks ?? 0) >= val) continue;
-    seen.set(dk, m);
-  }
-  for (const m of seen.values()) {
+  for (const m of dedupeCanonicalMarks(marks as any[], true)) {
     const key = m.studentId || m.studentName;
     if (!byStudent.has(key)) byStudent.set(key, { StudentName: m.studentName || m.fullName || "", Class: m.classGrade || "", subjects: {} as Record<string, number>, obtained: 0, total: 0 });
     const row = byStudent.get(key);

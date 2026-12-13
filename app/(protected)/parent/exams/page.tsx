@@ -1,4 +1,5 @@
 "use client";
+import { useParentLang } from "@/hooks/useParentLang";
 import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Loader2, AlertCircle, Users, Timer, Play, CheckCircle, Award } from "lucide-react";
@@ -18,6 +19,7 @@ function fmtRemaining(expiresAt: any, now: number): string {
 }
 
 function ExamsContent() {
+  const { t: tr } = useParentLang();
   const searchParams = useSearchParams();
   const { data: children = [] } = useParentDashboard();
   const [selectedId, setSelectedId] = useState<string>(searchParams.get("studentId") || "");
@@ -88,7 +90,7 @@ function ExamsContent() {
 
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-6">
-      <h1 className="text-2xl font-black text-gray-900">Online Exams</h1>
+      <h1 className="text-2xl font-black text-gray-900">{tr("Online Exams","آن لائن امتحانات")}</h1>
       <p className="text-sm text-gray-500 font-medium">
         Timed exams — one attempt per student. The timer shown is for display only; the server enforces the window.
       </p>
