@@ -28,7 +28,8 @@ import { useToast } from "@/components/ToastProvider";
 // starts), and a live progress bar while uploading, so a stall is visible
 // as a stuck percentage instead of a bare spinner.
 export default function VideoUploadForm() {
-  const [form, setForm] = useState({ title: "", description: "", classGrade: "", subject: "", file: null as File | null });
+  const [form, setForm] = useState({ title: "", description: "", classGrade: "", subject: "", file: null as File | null, videoUrl: "" });
+  const [mode, setMode] = useState<"upload" | "url">("upload");
   const [progress, setProgress] = useState<number | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -44,13 +45,18 @@ export default function VideoUploadForm() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!form.title || !form.classGrade || !form.subject || !form.file) {
-      showToast("Please fill all required fields and select a video file.", "info");
+    if (!form.title || !form.classGrade || !form.subject || (mode === "upload" ? !form.file : !form.videoUrl.trim())) {
+      showToast(mode === "upload" ? "Please fill all required fields and select a video file." : "Please fill all required fields and paste a video URL.", "info");
+      return;
+    }
+    if (mode === "url" && !/^https?:\/\//i.test(form.videoUrl.trim())) {
+      showToast("Video URL must start with http:// or https://", "error");
       return;
     }
 
     const formData = new FormData();
-    formData.append("file", form.file);
+    if (mode === "upload" && form.file) formData.append("file", form.file);
+    if (mode === "url") formData.append("videoUrl", form.videoUrl.trim());
     formData.append("title", form.title);
     formData.append("description", form.description);
     formData.append("classGrade", form.classGrade);
@@ -59,7 +65,7 @@ export default function VideoUploadForm() {
     setProgress(0);
     try {
       await uploadMutation.mutateAsync(formData);
-      setForm({ title: "", description: "", classGrade: "", subject: "", file: null });
+      setForm({ title: "", description: "", classGrade: "", subject: "", file: null, videoUrl: "" });
       if (fileInputRef.current) fileInputRef.current.value = "";
     } catch {
       // useUploadVideo already shows the real error toast; the same error
@@ -83,12 +89,23 @@ export default function VideoUploadForm() {
           <option value="">Select Subject</option>
           {subjects.map(s => <option key={s} value={s}>{s}</option>)}
         </select>
-        <div className="col-span-2">
-          <label className="text-sm font-bold block mb-2">Video File</label>
-          <input ref={fileInputRef} type="file" accept="video/*" onChange={e => setForm({ ...form, file: e.target.files?.[0] || null })} className="text-sm w-full file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-sm file:font-bold file:bg-blue-50 file:text-blue-700" required />
+        <div className="col-span-2 flex gap-2">
+          <button type="button" onClick={() => setMode("upload")} className={`px-4 py-2 rounded-xl text-sm font-bold ${mode === "upload" ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700"}`}>Upload file</button>
+          <button type="button" onClick={() => setMode("url")} className={`px-4 py-2 rounded-xl text-sm font-bold ${mode === "url" ? "bg-blue-600 text-white" : "bg-gray-100 text-gray-700"}`}>Video URL (YouTube / link)</button>
         </div>
+        {mode === "upload" ? (
+          <div className="col-span-2">
+            <label className="text-sm font-bold block mb-2">Video File</label>
+            <input ref={fileInputRef} type="file" accept="video/*" onChange={e => setForm({ ...form, file: e.target.files?.[0] || null })} className="text-sm w-full file:mr-4 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-sm file:font-bold file:bg-blue-50 file:text-blue-700" required />
+          </div>
+        ) : (
+          <div className="col-span-2">
+            <label className="text-sm font-bold block mb-2">Video URL</label>
+            <input type="url" placeholder="https://www.youtube.com/watch?v=…" value={form.videoUrl} onChange={e => setForm({ ...form, videoUrl: e.target.value })} className="bg-gray-50 border rounded-xl p-3 w-full" required />
+          </div>
+        )}
         <button type="submit" disabled={uploadMutation.isPending} className="col-span-2 bg-blue-600 text-white py-3 rounded-xl font-bold flex items-center justify-center gap-2 disabled:opacity-50">
-          {uploadMutation.isPending ? <Loader2 className="animate-spin" size={18} /> : <Upload size={18} />} Upload Video
+          {uploadMutation.isPending ? <Loader2 className="animate-spin" size={18} /> : <Upload size={18} />} {mode === "url" ? "Add Video Lecture" : "Upload Video"}
         </button>
         {/* B12 round 3: live progress while uploading, and the failure
             rendered inline and persistently (the toast alone auto-dismisses

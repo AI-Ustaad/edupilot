@@ -7,6 +7,8 @@ import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import EditStudentModal from "@/components/students/EditStudentModal";
 import CollectFeeModal, { type CollectFeeTarget } from "@/components/fees/CollectFeeModal";
+import ConfirmDeleteModal from "@/components/ui/ConfirmDeleteModal";
+import { extractErrorMessage } from "@/lib/api/errorMessage";
 import { useToast } from "@/components/ToastProvider";
 import { formatFeeHistoryDate } from "@/lib/date";
 import { computeStudentAttendanceStats } from "@/lib/attendance/student-attendance";
@@ -17,18 +19,20 @@ export default function StudentProfilePage({ params }: { params: { id: string } 
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [collectTarget, setCollectTarget] = useState<CollectFeeTarget | null>(null);
   const deleteMutation = useDeleteStudent();
+  const [confirmDelete, setConfirmDelete] = useState(false);
   
   // Fetch all student data (Profile, Attendance, Fees, Marks) in one single call
   const { data, isLoading, error } = useStudent360(params.id);
 
   const handleDeleteStudent = async () => {
-    if (!confirm("Are you sure you want to delete/archive this student?")) return;
     try {
       await deleteMutation.mutateAsync(params.id);
+      setConfirmDelete(false);
       showToast("Student deleted successfully", "success");
       router.push("/students");
     } catch (err: any) {
-      showToast(err?.message || "Failed to delete student", "error");
+      setConfirmDelete(false);
+      showToast(extractErrorMessage(err, "Failed to delete student"), "error");
     }
   };
 
@@ -119,7 +123,7 @@ export default function StudentProfilePage({ params }: { params: { id: string } 
           </RequirePermission>
           <RequirePermission permissions={[PERMISSIONS.students.delete]}>
             <button
-              onClick={handleDeleteStudent}
+              onClick={() => setConfirmDelete(true)}
               className="bg-red-50 hover:bg-red-100 text-red-600 px-4 py-2.5 rounded-xl font-bold flex items-center gap-2 transition border border-red-200"
             >
               <Trash2 size={16} /> Delete
@@ -253,6 +257,15 @@ export default function StudentProfilePage({ params }: { params: { id: string } 
 
       </div>
 
+      <ConfirmDeleteModal
+        isOpen={confirmDelete}
+        title="Delete Student"
+        description="Are you sure you want to delete/archive this student?"
+        itemName={student.fullName || student.name}
+        isDeleting={deleteMutation.isPending}
+        onConfirm={handleDeleteStudent}
+        onCancel={() => setConfirmDelete(false)}
+      />
       {/* Row 13 — Collect Fee modal (shared with the /fees ledger) */}
       <CollectFeeModal
         target={collectTarget}

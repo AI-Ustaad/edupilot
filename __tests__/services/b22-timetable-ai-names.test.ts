@@ -83,13 +83,14 @@ describe("B22 follow-up — timetable rows show the roster's normalised name", (
     expect(repo.storedRows()[0].teacher).toBe("ghzandar Ali");
   });
 
-  it("seeds plant normalised names when the roster itself is stored lowercase", async () => {
+  it("explicit seed plants normalised names when the roster itself is stored lowercase", async () => {
     const repo = makeTimetableRepo([]);
     const service = new TimetableService(
       repo as any,
       makeStaffRepo(rosterMembers(ROSTER_RAW)) as any
     );
 
+    await service.reconcileDefaultTimetable("t1");
     const entries = await service.listEntries("t1");
 
     const academic = entries.filter((e: any) => e.subject !== "Break / Recess");
@@ -98,7 +99,7 @@ describe("B22 follow-up — timetable rows show the roster's normalised name", (
     expect(entries.some((e: any) => e.teacher === "Ghzandar Ali")).toBe(true);
   });
 
-  it("B15 heal still applies to non-roster teachers after the change", async () => {
+  it("non-roster teacher rows persist on read, roster names normalised (13 Dec)", async () => {
     const rows = [
       { day: "Monday", period: "1", subject: "English", classGrade: "Class 1", section: "A", teacher: "ghzandar Ali" },
       { day: "Monday", period: "2", subject: "Urdu", classGrade: "Class 1", section: "A", teacher: "Visiting Lecturer" },
@@ -111,9 +112,10 @@ describe("B22 follow-up — timetable rows show the roster's normalised name", (
 
     const entries = await service.listEntries("t1");
 
-    // "Visiting Lecturer" is not on the roster, so the B15 heal wipes and
-    // reseeds — the grid ends up roster-only and normalised.
-    expect(entries.some((e: any) => e.teacher === "Visiting Lecturer")).toBe(false);
+    // Manual entries persist exactly as entered; only display names of
+    // roster teachers are normalised. No wipe/reseed on read.
+    expect(entries.some((e: any) => e.teacher === "Visiting Lecturer")).toBe(true);
+    expect(repo.delete).not.toHaveBeenCalled();
     expect(entries.some((e: any) => e.teacher === "ghzandar Ali")).toBe(false);
     expect(entries.some((e: any) => e.teacher === "Ghzandar Ali")).toBe(true);
   });

@@ -23,6 +23,8 @@ import WhatsAppButton from "@/components/gap/WhatsAppButton";
 import { WA_TEMPLATES, overdueFollowUps, ADMISSION_SOURCES } from "@/lib/gap/core";
 import apiClient from "@/lib/api/client";
 import { useQueryClient } from "@tanstack/react-query";
+import { extractErrorMessage } from "@/lib/api/errorMessage";
+import { useToast } from "@/components/ToastProvider";
 
 const STAGE_BADGE: Record<AdmissionApplicationStage, string> = {
   new: "bg-blue-100 text-blue-700",
@@ -48,6 +50,8 @@ function AdmissionsCrm() {
   const [inquiry, setInquiry] = useState<any>({ source: "walk-in" });
   const [creating, setCreating] = useState(false);
   const queryClient = useQueryClient();
+  const { showToast } = useToast();
+  const [inquiryError, setInquiryError] = useState("");
 
   const { data: applications = [], isLoading } = useApplications(stageFilter);
   // Counts come from the unfiltered list — the filtered list above only
@@ -95,11 +99,20 @@ function AdmissionsCrm() {
 
   const overdue = overdueFollowUps(allApplications as any[]);
   const createInquiry = async () => {
-    setCreating(true);
+    if (!inquiry.studentFirstName?.trim() || !inquiry.guardianName?.trim() || !inquiry.classAppliedFor?.trim()) {
+      setInquiryError("Student first name, guardian name and class applied for are required.");
+      return;
+    }
+    setCreating(true); setInquiryError("");
     try {
       await apiClient.post("/admissions/applications", inquiry);
       setInquiry({ source: "walk-in" });
-      queryClient.invalidateQueries();
+      showToast("Inquiry added to the pipeline.", "success");
+      await queryClient.invalidateQueries();
+    } catch (err: any) {
+      const message = extractErrorMessage(err, "Could not add the inquiry. Please check the details and try again.");
+      setInquiryError(message);
+      showToast(message, "error");
     } finally { setCreating(false); }
   };
   const setFollowUp = async (id: string, followUpDate: string) => {
@@ -151,6 +164,7 @@ function AdmissionsCrm() {
               onChange={(e) => setInquiry({ ...inquiry, followUpDate: e.target.value })} /></label>
           <button disabled={creating} onClick={createInquiry}
             className="rounded-xl bg-emerald-600 px-5 py-2.5 font-bold text-white disabled:opacity-50">Add inquiry</button>
+          {inquiryError && <p className="w-full text-sm font-semibold text-red-700">{inquiryError}</p>}
         </div>
       </RequirePermission>
       {applications.length === 0 ? (

@@ -1,6 +1,8 @@
 "use client";
 import { useEffect, useState } from "react";
-import { AlertCircle, Building2, Loader2, Plus, RefreshCw, Users } from "lucide-react";
+import { AlertCircle, Building2, Loader2, Plus, RefreshCw, Trash2, Users } from "lucide-react";
+import ConfirmDeleteModal from "@/components/ui/ConfirmDeleteModal";
+import { extractErrorMessage } from "@/lib/api/errorMessage";
 import apiClient from "@/lib/api/client";
 import { useStaffDirectory } from "@/hooks/useStaff";
 import { countStaffByDepartment } from "@/lib/aggregations/shared-metrics";
@@ -21,16 +23,18 @@ import { countStaffByDepartment } from "@/lib/aggregations/shared-metrics";
  */
 export default function StaffDepartmentsPage() {
   const { data: result, isLoading, error, refetch } = useStaffDirectory({ limit: 1000 });
-  const [extra, setExtra] = useState<string[]>([]);
+  const [extra, setExtra] = useState<{ id: string; name: string }[]>([]);
+  const [deptToDelete, setDeptToDelete] = useState<{ id: string; name: string } | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [newName, setNewName] = useState("");
   const [creating, setCreating] = useState(false);
   const [msg, setMsg] = useState("");
-  useEffect(() => { apiClient.get("/departments").then((r:any)=>{ const d=r?.data?.departments||r?.departments||[]; setExtra(d.map((x:any)=>x.name).filter(Boolean)); }).catch(()=>{}); }, []);
+  useEffect(() => { apiClient.get("/departments").then((r:any)=>{ const d=r?.data?.data?.departments||r?.data?.departments||r?.departments||[]; setExtra(d.filter((x:any)=>x.name).map((x:any)=>({ id: x.id, name: x.name }))); }).catch(()=>{}); }, []);
   const createDept = async () => {
     if (!newName.trim()) return;
     setCreating(true); setMsg("");
-    try { await apiClient.post("/departments", { name: newName.trim() }); setExtra((p)=>[...new Set([...p, newName.trim()])]); setNewName(""); setMsg("Department created. Assign staff to it from Staff Management."); }
-    catch { setMsg("Could not create department."); } finally { setCreating(false); }
+    try { const r:any = await apiClient.post("/departments", { name: newName.trim() }); const id = r?.data?.data?.id || r?.data?.id || ""; setExtra((p)=> p.some((x)=>x.name.toLowerCase()===newName.trim().toLowerCase()) ? p : [...p, { id, name: newName.trim() }]); setNewName(""); setMsg("Department created. Assign staff to it from Staff Management."); }
+    catch (err:any) { setMsg(extractErrorMessage(err, "Could not create department.")); } finally { setCreating(false); }
   };
 
   if (isLoading) {
@@ -63,7 +67,7 @@ export default function StaffDepartmentsPage() {
   const total = result?.total || staff.length;
   const byDepartment = countStaffByDepartment(staff);
   const departments = Object.entries(byDepartment).map(([name, count]) => ({ name, count }));
-  for (const n of extra) if (!departments.some((d)=>d.name.toLowerCase()===n.toLowerCase())) departments.push({ name: n, count: 0 });
+  for (const n of extra) if (!departments.some((d)=>d.name.toLowerCase()===n.name.toLowerCase())) departments.push({ name: n.name, count: 0, id: n.id } as any);
 
   return (
     <div className="max-w-6xl mx-auto p-6 space-y-6">
@@ -94,8 +98,13 @@ export default function StaffDepartmentsPage() {
                   <h3 className="font-bold text-gray-800 text-lg">{dept.name}</h3>
                   <p className="text-sm text-gray-500 mt-1">{dept.count} staff member{dept.count !== 1 ? "s" : ""}</p>
                 </div>
-                <div className="w-12 h-12 rounded-xl bg-blue-50 flex items-center justify-center">
-                  <Users size={24} className="text-blue-600" />
+                <div className="flex items-center gap-2">
+                  {dept.count === 0 && (dept as any).id && (
+                    <button onClick={() => setDeptToDelete({ id: (dept as any).id, name: dept.name })} title="Delete empty department" className="p-2 rounded-xl bg-red-50 text-red-600 hover:bg-red-100"><Trash2 size={16} /></button>
+                  )}
+                  <div className="w-12 h-12 rounded-xl bg-blue-50 flex items-center justify-center">
+                    <Users size={24} className="text-blue-600" />
+                  </div>
                 </div>
               </div>
               <div className="mt-4 bg-gray-100 rounded-full h-2">
@@ -106,6 +115,27 @@ export default function StaffDepartmentsPage() {
           ))}
         </div>
       )}
+      <ConfirmDeleteModal
+        isOpen={!!deptToDelete}
+        title="Delete Department"
+        description="Delete this empty department? Departments with staff assigned cannot be deleted."
+        itemName={deptToDelete?.name}
+        isDeleting={deleting}
+        onCancel={() => setDeptToDelete(null)}
+        onConfirm={async () => {
+          if (!deptToDelete) return;
+          setDeleting(true);
+          try {
+            await apiClient.delete(`/departments/${deptToDelete.id}`);
+            setExtra((p) => p.filter((x) => x.id !== deptToDelete.id));
+            setMsg("Department deleted.");
+            setDeptToDelete(null);
+          } catch (err:any) {
+            setMsg(extractErrorMessage(err, "Could not delete department."));
+            setDeptToDelete(null);
+          } finally { setDeleting(false); }
+        }}
+      />
     </div>
   );
 }

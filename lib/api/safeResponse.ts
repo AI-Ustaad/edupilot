@@ -50,9 +50,13 @@ export const safeArray = <T = any>(data: any): T[] => {
 export const safeObject = <T = any>(data: any): T => {
   if (!data) return {} as T;
   const unwrapped = unwrapApiResponse(data);
-  if (!unwrapped || typeof unwrapped !== "object" || Array.isArray(unwrapped)) {
+  if (!unwrapped || typeof unwrapped !== "object") {
     return {} as T;
   }
+  // An array payload must survive: returning {} here silently emptied
+  // every list page that parsed an array endpoint through safeObject
+  // (admin Library catalogue/loans/students, parent library — 13 Dec
+  // write-test). Callers doing safeArray(data?.data ?? data) then work.
   return unwrapped as T;
 };
 

@@ -51,13 +51,19 @@ export const useDeleteTimetableEntry = () => {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const tenantId = user?.tenantId || "unknown";
+  const { showToast } = useToast();
 
   return useMutation({
     mutationFn: async (id: string) => {
       return apiClient.delete(`/timetable?id=${id}`);
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["timetable", tenantId] });
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["timetable", tenantId] });
+      await queryClient.refetchQueries({ queryKey: ["timetable", tenantId] });
+      showToast("Timetable entry deleted.", "success");
+    },
+    onError: (error: any) => {
+      showToast(extractErrorMessage(error, "Failed to delete timetable entry."), "error");
     },
   });
 };

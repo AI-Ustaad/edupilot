@@ -192,7 +192,7 @@ export default function AddStudentPage() {
       // T8: preserving normalizer — a "Blue" section must be stored as
       // "Blue", not reduced to a single letter by cleanSectionName.
       const normalizedSection = normalizeSectionName(form.section) || "A";
-      const feeNum = Number(form.monthlyFee) || 5000;
+      const feeNum = Number(form.monthlyFee) || 0; // explicit 0 = no fee; never invent Rs 5,000 (13 Dec write-test)
 
       // 🚀 ENTERPRISE DOMAIN AGGREGATE PAYLOAD
       const payload = {

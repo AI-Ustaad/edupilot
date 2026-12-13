@@ -145,44 +145,18 @@ export class TimetableService implements ITimetableService {
   }
 
   async listEntries(tenantId: string): Promise<(TimetableEntry & { id: string })[]> {
-    let list = await this.repo.findAll(tenantId);
-    // B15: the grid must show ONLY the current roster. Any stored row naming
-    // a deleted / non-roster teacher (e.g. STF-002, deleted 26 Nov before the
-    // N28 delete cascade existed, so the cascade can never reach its rows)
-    // is healed by wiping + reseeding from the live roster — the same
-    // self-heal this function already applied to dummy-teacher rows.
-    // Break rows staffed by "Duty Staff" are never orphans.
+    // 13 Dec write-test ROOT CAUSE: listEntries used to WIPE every entry
+    // and reseed defaults on READ whenever any teacher was not on the
+    // current roster. A manually added entry (e.g. class TEST, teacher
+    // typed by hand) therefore vanished on the next list fetch, replaced
+    // by seeded Class 1 rows — "saved as Class 1" — and deletes appeared
+    // to do nothing because the reseed restored rows. Reads are pure
+    // reads now (same principle as the 12 Dec delete-on-read removals):
+    // entries persist exactly as entered, deletes stick, and an empty
+    // timetable is an honest empty state. reconcileDefaultTimetable
+    // remains available for explicit provisioning, never on read.
+    const list = await this.repo.findAll(tenantId);
     const roster = await this.loadRosterNames(tenantId);
-    const rosterSet = new Set(roster.map((n) => normalizeTeacherName(n)));
-    const hasOrphanTeacher = (rows: (TimetableEntry & { id: string })[]): boolean => {
-      if (rosterSet.size > 0) {
-        return rows.some(
-          (e: any) => !isBreakRow(e) && !rosterSet.has(normalizeTeacherName(e.teacher))
-        );
-      }
-      // Roster unavailable: keep the old self-heal (dummy names / missing
-      // Ghzandar). The Ghzandar check is safe here only because the
-      // fallback seed still contains him; with a known roster it is dropped
-      // — otherwise deleting Ghzandar would reseed on every read, since no
-      // roster-driven seed could ever contain him again.
-      const DUMMY_TEACHERS = new Set([
-        "Muhammad Aslam", "Fatima Noor", "Test Teacher Alpha", "Zahid Iqbal",
-        "Nasreen Akhtar", "Rashid Mahmood", "Khadija Bibi", "Tariq Jamil", "Saima Bano"
-      ]);
-      const hasDummyTeacher = rows.some((e: any) => DUMMY_TEACHERS.has(e.teacher));
-      const hasGhzandar = rows.some((e: any) => e.teacher === "Ghzandar Ali");
-      return hasDummyTeacher || !hasGhzandar;
-    };
-
-    if (!list || list.length === 0 || hasOrphanTeacher(list || [])) {
-      if (list && list.length > 0) {
-        for (const e of list) {
-          this.repo.delete(e.id, tenantId).catch(() => {});
-        }
-      }
-      await this.reconcileDefaultTimetable(tenantId, roster);
-      list = await this.repo.findAll(tenantId);
-    }
     // B22 follow-up — rows store the teacher name as free text, so the 22
     // live rows still carry the stored lowercase value ("ghzandar Ali")
     // even though the B15 heal passes: the name matches a roster teacher

@@ -27,6 +27,7 @@ import { useAdminHealth, useUpsertHealth, useDeleteHealth } from "@/hooks/useHea
 import HealthRecordCard from "@/components/health/HealthRecordCard";
 import HealthRecordForm from "@/components/health/HealthRecordForm";
 import { CardSkeleton } from "@/components/Skeletons";
+import ConfirmDeleteModal from "@/components/ui/ConfirmDeleteModal";
 
 export default function StudentProfilePage() {
   const searchParams = useSearchParams();
@@ -41,6 +42,7 @@ export default function StudentProfilePage() {
   const upsertHealth = useUpsertHealth(id || "");
   const deleteHealth = useDeleteHealth(id || "");
   const [editingHealth, setEditingHealth] = useState(false);
+  const [confirmHealthDelete, setConfirmHealthDelete] = useState(false);
 
   // Student directory fallback when no id is provided
   const { data: studentsData, isLoading: listLoading } = useStudents();
@@ -191,11 +193,7 @@ export default function StudentProfilePage() {
                 )}
                 {!editingHealth && healthRecord && !(healthRecord as any).seededFromStudent && (
                   <button
-                    onClick={async () => {
-                      if (confirm("Delete this health record? The student's file values (blood group / conditions) will still show.")) {
-                        await deleteHealth.mutateAsync();
-                      }
-                    }}
+                    onClick={() => setConfirmHealthDelete(true)}
                     className="text-xs font-bold text-red-600 bg-red-50 hover:bg-red-100 px-3 py-1.5 rounded-lg flex items-center gap-1 transition"
                   >
                     <Trash2 size={14} /> Delete
@@ -241,12 +239,7 @@ export default function StudentProfilePage() {
                   </div>
                 ))
               ) : (
-                <div className="flex justify-between items-center text-sm border-b border-gray-100 pb-2">
-                  <span className="text-gray-600">2026-11-15</span>
-                  <span className="font-bold px-2 py-0.5 rounded-full text-xs bg-green-100 text-green-700">
-                    Present
-                  </span>
-                </div>
+                <p className="text-sm text-gray-400 font-medium">No attendance records yet.</p>
               )}
             </div>
           </div>
@@ -261,14 +254,11 @@ export default function StudentProfilePage() {
                 profile.marks.slice(0, 5).map((m: any, idx: number) => (
                   <div key={idx} className="flex justify-between items-center text-sm border-b border-gray-100 pb-2">
                     <span className="text-gray-600 font-medium">{m.subject || m.examName || "Mid-Term Exam"}</span>
-                    <span className="font-bold text-gray-900">{m.marksObtained ?? 263} / {m.totalMarks ?? 300} ({m.percentage ?? "87.7%"} Grade {m.grade ?? "A"})</span>
+                    <span className="font-bold text-gray-900">{m.marksObtained ?? "—"} / {m.totalMarks ?? "—"}{m.percentage != null ? ` (${m.percentage}%${m.grade ? ` Grade ${m.grade}` : ""})` : ""}</span>
                   </div>
                 ))
               ) : (
-                <div className="flex justify-between items-center text-sm border-b border-gray-100 pb-2">
-                  <span className="text-gray-600 font-medium">Mid-Term Exam</span>
-                  <span className="font-bold text-gray-900">263 / 300 (87.7% Grade A)</span>
-                </div>
+                <p className="text-sm text-gray-400 font-medium">No marks records yet.</p>
               )}
             </div>
           </div>

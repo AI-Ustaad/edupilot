@@ -3,7 +3,7 @@ import React, { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { BookOpen, Loader2, AlertCircle } from "lucide-react";
 import apiClient from "@/lib/api/client";
-import { safeArray, safeObject } from "@/lib/api/safeResponse";
+import { safeArray } from "@/lib/api/safeResponse";
 import { useAuth } from "@/context/AuthContext";
 import { TableSkeleton } from "@/components/Skeletons";
 
@@ -19,11 +19,10 @@ export default function ParentLibraryPage() {
   const { user } = useAuth();
   const tenantId = user?.tenantId || "unknown";
 
-  const { data, isLoading, isError } = useQuery({
+  const { data: loans = [], isLoading, isError } = useQuery<any[]>({
     queryKey: ["parent-library", tenantId],
-    queryFn: async () => safeObject(await apiClient.get("/parents/library")),
+    queryFn: async () => safeArray(await apiClient.get("/parents/library")),
   });
-  const loans: any[] = safeArray((data as any)?.data ?? data);
 
   const byChild = useMemo(() => {
     const map = new Map<string, any[]>();

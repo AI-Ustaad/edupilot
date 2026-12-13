@@ -160,9 +160,14 @@ export const useRecordBehavior = () => {
   const { showToast } = useToast();
   return useMutation({
     mutationFn: async (data: RecordBehaviorInput) => apiClient.post("/behavior", data),
-    onSuccess: (_data, variables) => {
-      // Invalidate student queries to refresh behavior points
+    onSuccess: async (_data, variables) => {
+      // 13 Dec write-test: history stayed empty/0 after a success toast —
+      // the behaviorLogs query was never invalidated. Refresh history,
+      // the student list and the 360 profile so total + history agree.
+      await queryClient.invalidateQueries({ queryKey: ["behaviorLogs"] });
+      await queryClient.refetchQueries({ queryKey: ["behaviorLogs"] });
       queryClient.invalidateQueries({ queryKey: ["student"] });
+      queryClient.invalidateQueries({ queryKey: ["students"] });
       showToast("Behavior recorded!", "success");
     },
     onError: () => showToast("Failed to record behavior.", "error"),
