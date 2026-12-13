@@ -1,4 +1,5 @@
 "use client";
+import { useParentLang } from "@/hooks/useParentLang";
 import { Suspense } from "react";
 import { Loader2, AlertCircle, Users, Award } from "lucide-react";
 import RequirePermission from "@/components/RequirePermission";
@@ -12,6 +13,7 @@ function formatGpa(gpa: number | null | undefined): string {
 }
 
 function ResultsContent() {
+  const { t: tr } = useParentLang();
   const { data: children = [], isLoading, error } = useParentResults();
 
   if (isLoading) {
@@ -33,7 +35,7 @@ function ResultsContent() {
 
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-6">
-      <h1 className="text-2xl font-black text-gray-900">Results & Marks</h1>
+      <h1 className="text-2xl font-black text-gray-900">{tr("Results & Marks","نتیجہ اور نمبر")}</h1>
 
       {children.length === 0 ? (
         <div className="bg-white border border-gray-200 rounded-2xl p-12 text-center text-gray-400 shadow-sm flex flex-col items-center gap-3">

@@ -1,4 +1,5 @@
 "use client";
+import { useParentLang } from "@/hooks/useParentLang";
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Loader2, AlertCircle, Users, Clock } from "lucide-react";
@@ -10,6 +11,7 @@ import { formatClassSectionLabel } from "@/lib/utils/formatClassLabel";
 const DAY_ORDER = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 function TimetableContent() {
+  const { t: tr } = useParentLang();
   const searchParams = useSearchParams();
   const { data: children = [] } = useParentDashboard();
   const [selectedId, setSelectedId] = useState<string>(searchParams.get("studentId") || "");
@@ -45,7 +47,7 @@ function TimetableContent() {
 
   return (
     <div className="p-6 max-w-6xl mx-auto space-y-6">
-      <h1 className="text-2xl font-black text-gray-900">Class Timetable</h1>
+      <h1 className="text-2xl font-black text-gray-900">{tr("Class Timetable","کلاس ٹائم ٹیبل")}</h1>
 
       {children.length === 0 ? (
         <div className="bg-white border border-gray-200 rounded-2xl p-12 text-center text-gray-400 shadow-sm flex flex-col items-center gap-3">
@@ -84,6 +86,7 @@ function TimetableContent() {
                         <th className="p-4">Period</th>
                         <th className="p-4">Subject</th>
                         <th className="p-4">Teacher</th>
+                        <th className="p-4">{tr("Time","وقت")}</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -92,6 +95,7 @@ function TimetableContent() {
                           <td className="p-4 font-bold">{e.period || "—"}</td>
                           <td className="p-4">{e.subject || "—"}</td>
                           <td className="p-4">{e.teacher || "—"}</td>
+                          <td className="p-4">{e.startTime || e.time ? `${e.startTime || e.time}${e.endTime ? ` – ${e.endTime}` : ""}` : tr("Time not set","وقت مقرر نہیں")}</td>
                         </tr>
                       ))}
                     </tbody>

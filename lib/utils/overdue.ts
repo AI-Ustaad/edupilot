@@ -1,0 +1,1 @@
+export function isOverdue(dueDate?:string|null, now=new Date()){ if(!dueDate) return false; const d=new Date(String(dueDate).slice(0,10)+"T23:59:59"); return !Number.isNaN(d.getTime())&&d.getTime()<now.getTime(); }

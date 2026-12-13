@@ -17,6 +17,7 @@
  */
 import { calculateGrade, gradeToGradePoint, calculateGpa } from "@/lib/utils/grading";
 import { normalizeTerm, canonicalizeSubject } from "@/lib/utils/formatClassLabel";
+import { dedupeCanonicalMarks } from "@/lib/utils/canonicalMarks";
 
 export interface TranscriptSubjectRow {
   subject: string;
@@ -83,14 +84,7 @@ export function buildTranscript(
   const wanted = termsFilter?.map((t) => normalizeTerm(t));
   const byTerm = new Map<string, TranscriptSubjectRow[]>();
 
-  const deduped = new Map<string, TranscriptMarkInput>();
-  for (const m of marks) {
-    const k = `${normalizeTerm(m.term || m.examType || "Final Exams")}|${canonicalizeSubject(m.subject || "Subject").toLowerCase()}`;
-    const v = Number(m.marksObtained ?? m.obtainedMarks ?? 0) || 0;
-    const prev = deduped.get(k);
-    if (!prev || v > (Number(prev.marksObtained ?? prev.obtainedMarks ?? 0) || 0)) deduped.set(k, m);
-  }
-  for (const m of deduped.values()) {
+  for (const m of dedupeCanonicalMarks(marks as any[])) {
     const term = normalizeTerm(m.term || m.examType || "Final Exams");
     if (wanted && wanted.length > 0 && !wanted.includes(term)) continue;
 
