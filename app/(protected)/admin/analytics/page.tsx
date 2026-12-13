@@ -26,7 +26,7 @@ export default function AdminAnalyticsPage() {
   // payload came back empty. A missing figure is honestly 0.
   const totalStudents = analyticsData.totalStudents ?? analyticsData.students ?? 0;
   const totalStaff = analyticsData.totalStaff ?? analyticsData.staff ?? 0;
-  const activeUsers = analyticsData.activeUsers ?? (totalStudents + totalStaff);
+  const activeUsers = analyticsData.activeUsers ?? 0;
   // B28 follow-up — labelled, month-scoped fee figures. No fabricated
   // fallbacks: with no fee data the figures are honestly 0. The old
   // unlabelled "Total Revenue" card showed the Dashboard's latest-month
@@ -78,7 +78,7 @@ export default function AdminAnalyticsPage() {
             <p className="text-3xl font-black text-gray-900 mt-2">{feeRecords}</p>
           </div>
           <div className="bg-white p-6 rounded-2xl shadow-sm border border-gray-100">
-            <p className="text-gray-500 font-bold text-xs uppercase tracking-wider">Active Users</p>
+            <p className="text-gray-500 font-bold text-xs uppercase tracking-wider">Active Users (not tracked)</p>
             <p className="text-3xl font-black text-purple-600 mt-2">{activeUsers}</p>
           </div>
         </div>

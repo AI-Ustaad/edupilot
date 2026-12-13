@@ -238,14 +238,16 @@ export function computeClassDistribution(students: any[]): ClassDistributionEntr
   const byClassSection = new Map<string, number>();
   for (const s of students || []) {
     if (!s) continue;
-    const cls = formatClassLabel(s.classGrade || s.className || s.classId || "");
-    const sec = cleanSectionName(s.section || "A");
+    const rawCls = String(s.classGrade || s.className || s.classId || "");
+    const cls = formatClassLabel(rawCls);
+    const compoundSec = rawCls.match(/[-\s]([A-Za-z])\s*$/)?.[1];
+    const sec = cleanSectionName(s.section || compoundSec || "A");
     const key = cls ? `${cls} - Section ${sec}` : `Unassigned - Section ${sec}`;
     byClassSection.set(key, (byClassSection.get(key) || 0) + 1);
   }
   return [...byClassSection.entries()]
     .map(([name, value]) => ({ name, value }))
-    .sort((a, b) => b.value - a.value || a.name.localeCompare(b.name, undefined, { numeric: true }));
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 }
 
 export interface DailyCollectedPoint {

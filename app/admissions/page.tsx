@@ -432,7 +432,7 @@ export default function PublicAdmissionsPage() {
                   <h2 className="text-lg font-black text-gray-900">{trackResult.studentName}</h2>
                   <p className="text-gray-600 font-medium">
                     {trackResult.classAppliedFor} · Applied{" "}
-                    {new Date(trackResult.submittedAt).toLocaleDateString()}
+                    {new Date(trackResult.submittedAt).toLocaleDateString("en-GB")}
                   </p>
                 </div>
                 {trackResult.stage === "rejected" ? (

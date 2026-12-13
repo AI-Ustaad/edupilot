@@ -82,7 +82,7 @@ export default function StudentsPage() {
     });
 
     return {
-      availableClasses: Array.from(classes).sort(),
+      availableClasses: Array.from(classes).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})),
       availableSections: Array.from(sections).sort(),
     };
   }, [students]);

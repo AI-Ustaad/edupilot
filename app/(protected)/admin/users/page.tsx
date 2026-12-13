@@ -134,7 +134,7 @@ export default function ManageUsersPage() {
 
                       {/* Actions */}
                       <td className="p-5 text-right">
-                        <span className="text-xs font-mono text-slate-400">{u.uid?.slice(0, 8)}...</span>
+                        <span className="text-xs text-slate-400" title={u.uid}>ID …{u.uid?.slice(-6)}</span>
                       </td>
                     </tr>
                   ))

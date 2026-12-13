@@ -318,7 +318,7 @@ describe("Phase 18 Batch 1 Post-Hotfix Remediation QA Verification", () => {
       expect(data.totalStudents).toBe(50);
       expect(data.totalStaff).toBe(10);
       expect(data.totalRevenue).toBe(5000);
-      expect(data.activeUsers).toBe(60);
+      expect(data.activeUsers).toBe(0); // honest: not tracked
       expect(Array.isArray(data.trend)).toBe(true);
       expect(data.trend?.length).toBeGreaterThan(0);
     });

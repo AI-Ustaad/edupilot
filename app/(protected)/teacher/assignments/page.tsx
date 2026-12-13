@@ -54,7 +54,7 @@ export default function TeacherAssignmentsPage() {
                   <tr key={a.id} className={`hover:bg-gray-50 transition ${deleteMutation.isPending && deleteMutation.variables === a.id ? 'opacity-50' : ''}`}>
                     <td className="p-4 font-bold text-gray-900">{a.title}</td>
                     <td className="p-4 text-gray-600 font-medium">{a.classGrade} - {a.section}</td>
-                    <td className="p-4 text-gray-500">{a.dueDate ? new Date(a.dueDate).toLocaleDateString() : "—"}</td>
+                    <td className="p-4 text-gray-500">{a.dueDate ? new Date(a.dueDate).toLocaleDateString("en-GB") : "—"}</td>
                     <td className="p-4 text-right">
                       <div className="flex justify-end items-center gap-3">
                         <Link href={`/teacher/assignments/submissions?assignmentId=${a.id}`} className="text-blue-600 hover:bg-blue-50 px-3 py-2 rounded-lg inline-flex items-center gap-1 text-sm font-bold border border-blue-100 transition">

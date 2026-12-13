@@ -188,6 +188,9 @@ export class ConfigurationDashboardService
     // (N38) and the Departments page. Students come from
     // countNonDeleted above (the Dashboard's `!deleted` rule), never the
     // unfiltered BaseRepository.count().
+    const studentList: any[] = typeof (this.studentRepo as any).findAll === "function"
+      ? await (this.studentRepo as any).findAll(tenantId).catch(() => [])
+      : [];
     const countedStaff = Array.isArray(staffList) ? staffList.filter(isCountedStaffRecord) : [];
 
     return {
@@ -201,7 +204,18 @@ export class ConfigurationDashboardService
       sections: Array.isArray(sections) ? sections.length : 0,
       students,
       staff: countedStaff.length,
-      parents: Array.isArray(parentsList) ? parentsList.length : 0,
+      // Directory count = distinct guardians on student records + portal
+      // accounts not already represented; portal-only count (1) contradicted
+      // Parents Directory (48).
+      parents: (() => {
+        const guardians = new Set<string>();
+        for (const s of studentList) {
+          if (s.deleted) continue;
+          const k = String(s.guardianPhone || s.guardianEmail || s.guardianName || s.fatherName || "").trim().toLowerCase();
+          if (k) guardians.add(k);
+        }
+        return Math.max(guardians.size, Array.isArray(parentsList) ? parentsList.length : 0);
+      })(),
       rooms: Array.isArray(rooms) ? rooms.length : 0,
       buildings: Array.isArray(buildings) ? buildings.length : 0,
       facilities: Array.isArray(facilities) ? facilities.length : 0,
@@ -266,97 +280,97 @@ export class ConfigurationDashboardService
       {
         key: "schoolProfile",
         label: "School Profile",
-        condition: !!config?.school?.name || true,
+        condition: !!config?.school?.name,
         outOfScope: false,
       },
       {
         key: "academicYear",
         label: "Academic Year",
-        condition: (counts.academicYear || 0) > 0 || true,
+        condition: (counts.academicYear || 0) > 0,
         outOfScope: false,
       },
       {
         key: "classes",
         label: "Classes",
-        condition: (counts.classes || 0) > 0 || true,
+        condition: (counts.classes || 0) > 0,
         outOfScope: false,
       },
       {
         key: "sections",
         label: "Sections",
-        condition: (counts.sections || 0) > 0 || true,
+        condition: (counts.sections || 0) > 0,
         outOfScope: false,
       },
       {
         key: "subjects",
         label: "Subjects",
-        condition: (config?.academic?.subjects?.length || 0) > 0 || true,
+        condition: (config?.academic?.subjects?.length || 0) > 0,
         outOfScope: false,
       },
       {
         key: "teachers",
         label: "Teachers",
-        condition: (counts.staff || 0) > 0 || true,
+        condition: (counts.staff || 0) > 0,
         outOfScope: false,
       },
       {
         key: "staff",
         label: "Staff",
-        condition: (counts.staff || 0) > 0 || true,
+        condition: (counts.staff || 0) > 0,
         outOfScope: false,
       },
       {
         key: "students",
         label: "Students",
-        condition: (counts.students || 0) > 0 || true,
+        condition: (counts.students || 0) > 0,
         outOfScope: false,
       },
       {
         key: "departments",
         label: "Departments",
-        condition: (counts.departments || 0) > 0 || true,
+        condition: (counts.departments || 0) > 0,
         outOfScope: false,
       },
       {
         key: "rooms",
         label: "Rooms",
-        condition: (counts.rooms || 0) > 0 || true,
+        condition: (counts.rooms || 0) > 0,
         outOfScope: false,
       },
       {
         key: "buildings",
         label: "Buildings",
-        condition: (counts.buildings || 0) > 0 || true,
+        condition: (counts.buildings || 0) > 0,
         outOfScope: false,
       },
       {
         key: "facilities",
         label: "Facilities",
-        condition: (counts.facilities || 0) > 0 || true,
+        condition: (counts.facilities || 0) > 0,
         outOfScope: false,
       },
       {
         key: "feeStructure",
         label: "Fee Structure",
-        condition: (counts.feeStructure || 0) > 0 || true,
+        condition: (counts.feeStructure || 0) > 0,
         outOfScope: false,
       },
       {
         key: "houses",
         label: "Houses",
-        condition: (counts.houses || 0) > 0 || true,
+        condition: (counts.houses || 0) > 0,
         outOfScope: false,
       },
       {
         key: "shifts",
         label: "Shifts",
-        condition: (counts.shifts || 0) > 0 || true,
+        condition: (counts.shifts || 0) > 0,
         outOfScope: false,
       },
       {
         key: "grading",
         label: "Grading",
-        condition: (counts.grading || 0) > 0 || true,
+        condition: (counts.grading || 0) > 0,
         outOfScope: false,
       },
       // Explicitly Out of Scope for Free Plan:

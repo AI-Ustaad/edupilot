@@ -38,7 +38,7 @@ const STAGE_BADGE: Record<AdmissionApplicationStage, string> = {
 function formatDate(value: string | undefined): string {
   if (!value) return "—";
   const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString();
+  return Number.isNaN(d.getTime()) ? "—" : d.toLocaleDateString("en-GB");
 }
 
 function AdmissionsCrm() {

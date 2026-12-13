@@ -997,6 +997,8 @@ export function flattenMenuGroups(
   groups: MenuGroupDef[] = ALL_MENU_GROUPS
 ): { id: string; label: string; path: string }[] {
   return groups.flatMap((group) =>
-    group.items.map((item) => ({ id: item.id, label: item.name, path: item.path }))
+    group.items
+      .filter((item) => !item.path.startsWith("/parent/") && !item.path.startsWith("/super-admin"))
+      .map((item) => ({ id: item.id, label: item.name, path: item.path }))
   );
 }

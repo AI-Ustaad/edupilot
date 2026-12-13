@@ -113,7 +113,7 @@ export default function TeacherHomeworkPage() {
                 <div>
                   <div className="flex justify-between items-start mb-2">
                     <h3 className="font-bold text-lg text-gray-900">{a.title}</h3>
-                    {a.dueDate && <span className="bg-red-50 text-red-600 text-xs font-bold px-2 py-1 rounded-full border border-red-100 flex items-center gap-1"><Calendar size={12}/> Due: {a.dueDate}</span>}
+                    {a.dueDate && <span className="bg-red-50 text-red-600 text-xs font-bold px-2 py-1 rounded-full border border-red-100 flex items-center gap-1"><Calendar size={12}/> Due: {a.dueDate}{new Date(a.dueDate) < new Date(new Date().toDateString()) ? " · OVERDUE" : ""}</span>}
                   </div>
                   <div className="flex gap-2 mb-3">
                     <span className="bg-blue-50 text-blue-700 text-xs font-bold px-2 py-0.5 rounded-md border border-blue-100">{a.classGrade} - {a.section}</span>

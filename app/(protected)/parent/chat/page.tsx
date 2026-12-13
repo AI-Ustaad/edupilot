@@ -67,7 +67,7 @@ export default function ParentChatPage() {
           </div>
           <div>
             <h1 className="font-bold text-gray-900">School Administration</h1>
-            <p className="text-xs text-green-500 font-bold">Online</p>
+            <p className="text-xs text-gray-500 font-bold">Replies during school hours</p>
           </div>
         </div>
 

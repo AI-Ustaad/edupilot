@@ -53,7 +53,9 @@ export class AnalyticsService implements IAnalyticsService {
     // surfaces can never disagree even on this path.
     const students = Number(dashData?.students ?? (await this.studentRepo.count(tenantId).catch(() => 0)) ?? 0);
     const staff = Number(dashData?.staff ?? (await this.staffRepo.countActive(tenantId).catch(() => 0)) ?? 0);
-    const activeUsers = students + staff;
+    // Honest: no login-activity tracking exists, so activeUsers is NOT
+    // students+staff. Report 0 = not tracked; UI labels it accordingly.
+    const activeUsers = 0;
 
     // T6: the displayed school name comes from the tenant's own stored
     // data (tenant doc, then published configuration), never a literal.

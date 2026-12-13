@@ -68,7 +68,7 @@ export default function LandingClient() {
 
   return (
     <div className="min-h-screen text-white ep-hero-bg overflow-x-hidden">
-      <motion.header initial={{ y: -80, opacity: 0 }} animate={{ y: 0, opacity: 1 }} transition={{ duration: 0.55 }}
+      <motion.header initial={{ y: -12, opacity: 0.85 }} animate={{ y: 0, opacity: 1 }} transition={{ duration: 0.55 }}
         className={`fixed top-0 inset-x-0 z-50 transition-all ${scrolled ? "bg-[#070b1d]/80 backdrop-blur-xl border-b border-white/10" : ""}`}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-[72px] flex items-center justify-between">
           <Link href="/" className="flex items-center gap-3">
@@ -127,7 +127,7 @@ export default function LandingClient() {
             </motion.div>
           </motion.div>
 
-          <motion.div initial={{ opacity: 0, y: 60 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.35, duration: 0.8 }}
+          <motion.div initial={{ opacity: 0.85, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.35, duration: 0.8 }}
             className="mt-16 grid sm:grid-cols-3 gap-5 text-left">
             {[
               { icon: Wallet, tone: "var(--ep-grad-green)", title: "Fee Collection", line: "Ledger, receipts and pending — always in sync." },

@@ -68,11 +68,11 @@ export default function AddonsPage() {
               <div className="bg-purple-100 text-purple-600 p-3 rounded-xl"><CreditCard size={24} /></div>
               <div>
                 <h3 className="font-bold text-gray-900">Stripe Payments</h3>
-                <p className="text-xs text-gray-500">Accept fee payments online.</p>
+                <p className="text-xs text-gray-500">Accept fee payments online. {addons.stripe ? "Preference on — payments stay off until Stripe keys are configured by the owner (see Online Payments)." : "Off."}</p>
               </div>
             </div>
             <button onClick={() => toggle("stripe")} disabled={updating === "stripe"} className={`px-4 py-2 rounded-lg font-bold text-sm ${addons.stripe ? "bg-purple-600 text-white" : "bg-gray-100 text-gray-600"}`}>
-              {updating === "stripe" ? <Loader2 size={16} className="animate-spin" /> : addons.stripe ? "Enabled" : "Enable"}
+              {updating === "stripe" ? <Loader2 size={16} className="animate-spin" /> : addons.stripe ? "Preference On" : "Enable"}
             </button>
           </div>
         </div>

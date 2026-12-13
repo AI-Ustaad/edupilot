@@ -185,6 +185,6 @@ describe("F4: one staff-count rule (isCountedStaffRecord)", () => {
     const analytics = await new AnalyticsService().getTenantAnalytics(TENANT_ID);
     expect(analytics.staff).toBe(9);
     expect(analytics.totalStaff).toBe(9);
-    expect(analytics.activeUsers).toBe(9);
+    expect(analytics.activeUsers).toBe(0); // honest: not tracked, never students+staff
   });
 });

@@ -75,9 +75,9 @@ async function seedAuditFixture() {
 describe("N34 — computeClassDistribution matches the Classes page", () => {
   it("counts the audit roster as A 14 / B 15 / C 15, Class 2: 4, Class 10: 1", () => {
     expect(computeClassDistribution(auditRoster())).toEqual([
+      { name: "Class 1 - Section A", value: 14 },
       { name: "Class 1 - Section B", value: 15 },
       { name: "Class 1 - Section C", value: 15 },
-      { name: "Class 1 - Section A", value: 14 },
       { name: "Class 2 - Section A", value: 4 },
       { name: "Class 10 - Section A", value: 1 },
     ]);
@@ -184,9 +184,9 @@ describe("N34 + N35 — DashboardService end to end on the audit fixture", () =>
     const stats = await new DashboardService().getDashboardData(TENANT_ID, "2026-12-03");
 
     expect(stats.classDistribution).toEqual([
+      { name: "Class 1 - Section A", value: 14 },
       { name: "Class 1 - Section B", value: 15 },
       { name: "Class 1 - Section C", value: 15 },
-      { name: "Class 1 - Section A", value: 14 },
       { name: "Class 2 - Section A", value: 4 },
       { name: "Class 10 - Section A", value: 1 },
     ]);
