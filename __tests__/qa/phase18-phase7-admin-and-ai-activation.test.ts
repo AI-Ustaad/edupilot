@@ -165,9 +165,11 @@ describe("Phase 18 - Phase 7: Admin Governance & AI Activation Test Suite", () =
       expect(result).toHaveLength(2);
       expect(result[0].subject).toBe("Mathematics");
 
-      // Verify that calling safeObject on array returns {} (the original bug)
-      const badObjectResult = safeObject(mockApiResponse.data.data);
-      expect(badObjectResult).toEqual({});
+      // 13 Dec write-test: safeObject on an array used to return {} —
+      // that silently emptied the admin Library catalogue. It now
+      // preserves the array payload.
+      const objectResult = safeObject(mockApiResponse.data.data);
+      expect(objectResult).toEqual(mockApiResponse.data.data);
     });
 
     it("should defensively parse markdown-wrapped JSON arrays from AI responses", () => {

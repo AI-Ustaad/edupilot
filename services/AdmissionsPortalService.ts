@@ -34,7 +34,9 @@ import type {
   EnrollApplicationResult,
   IAdmissionsPortalService,
 } from "@/interfaces/IAdmissionsPortalService";
-import { PublicApplicationSchema } from "@/validators/admission/AdmissionApplicationValidator";
+import { PublicApplicationSchema, InquirySchema } from "@/validators/admission/AdmissionApplicationValidator";
+import { ZodError } from "zod";
+import { ValidationError } from "@/errors";
 import { StudentService } from "@/services/StudentService";
 import { BusinessError } from "@/errors";
 import { formatClassLabel } from "@/lib/utils/formatClassLabel";
@@ -138,7 +140,15 @@ export class AdmissionsPortalService implements IAdmissionsPortalService {
     tenantId: string,
     input: PublicApplicationInput & { source?: string; followUpDate?: string | null }
   ): Promise<AdmissionApplication> {
-    const validated = PublicApplicationSchema.parse(input);
+    let validated;
+    try {
+      validated = InquirySchema.parse(input);
+    } catch (err) {
+      if (err instanceof ZodError) {
+        throw new ValidationError(err.errors.map((e) => e.message).join(", "));
+      }
+      throw err;
+    }
     const sources = ["public-portal", "walk-in", "phone", "whatsapp", "facebook", "referral", "other"];
     const now = nowISO();
     const id = await this.repository.create(

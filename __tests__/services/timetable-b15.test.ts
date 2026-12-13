@@ -60,13 +60,14 @@ const rosterMembers = (names: string[]) =>
 const norm = (v: unknown) => String(v || "").trim().toLowerCase();
 
 describe("B15 — weekly timetable built only from the current roster", () => {
-  it("seed plants only roster names — never STF-002", async () => {
+  it("explicit seed plants only roster names — never STF-002", async () => {
     const repo = makeTimetableRepo([]);
     const service = new TimetableService(
       repo as any,
       makeStaffRepo(rosterMembers(ROSTER_10)) as any
     );
 
+    await service.reconcileDefaultTimetable("t1");
     const entries = await service.listEntries("t1");
 
     expect(entries.length).toBeGreaterThan(0);
@@ -81,7 +82,7 @@ describe("B15 — weekly timetable built only from the current roster", () => {
     expect(breaks.every((e: any) => e.teacher === "Duty Staff")).toBe(true);
   });
 
-  it("heals the audit's orphan rows: STF-002 disappears from the grid", async () => {
+  it("read never wipes orphan rows (13 Dec: manual entries must persist)", async () => {
     const repo = makeTimetableRepo([
       { day: "Monday", period: "1", subject: "English", classGrade: "Class 1", section: "A", teacher: "Ghzandar Ali" },
       { day: "Monday", period: "2", subject: "Urdu", classGrade: "Class 1", section: "A", teacher: "STF-002" },
@@ -96,12 +97,9 @@ describe("B15 — weekly timetable built only from the current roster", () => {
 
     const entries = await service.listEntries("t1");
 
-    expect(repo.delete).toHaveBeenCalled();
-    expect(entries.some((e: any) => e.teacher === "STF-002")).toBe(false);
-    const academic = entries.filter((e: any) => e.subject !== "Break / Recess");
-    for (const e of academic) {
-      expect(ROSTER_10.map(norm)).toContain(norm(e.teacher));
-    }
+    expect(repo.delete).not.toHaveBeenCalled();
+    expect(repo.create).not.toHaveBeenCalled();
+    expect(entries).toHaveLength(5);
   });
 
   it("does not wipe a clean, roster-only grid", async () => {
@@ -123,13 +121,14 @@ describe("B15 — weekly timetable built only from the current roster", () => {
     expect(repo.create).not.toHaveBeenCalled();
   });
 
-  it("roster unavailable: fallback seed uses real names only, never STF-002", async () => {
+  it("explicit seed, roster unavailable: fallback uses real names only, never STF-002", async () => {
     const repo = makeTimetableRepo([]);
     const service = new TimetableService(
       repo as any,
       makeStaffRepo([], { throwOnFindAll: true }) as any
     );
 
+    await service.reconcileDefaultTimetable("t1");
     const entries = await service.listEntries("t1");
 
     expect(entries.length).toBeGreaterThan(0);
@@ -143,13 +142,14 @@ describe("B15 — weekly timetable built only from the current roster", () => {
     }
   });
 
-  it("seeded grid has zero teacher conflicts across class-sections", async () => {
+  it("explicitly seeded grid has zero teacher conflicts across class-sections", async () => {
     const repo = makeTimetableRepo([]);
     const service = new TimetableService(
       repo as any,
       makeStaffRepo(rosterMembers(ROSTER_10)) as any
     );
 
+    await service.reconcileDefaultTimetable("t1");
     const entries = await service.listEntries("t1");
     const academic = entries.filter((e: any) => e.subject !== "Break / Recess");
     const bySlot = new Map<string, string[]>();
@@ -162,7 +162,7 @@ describe("B15 — weekly timetable built only from the current roster", () => {
     }
   });
 
-  it("deleted / archived staff are never seeded", async () => {
+  it("deleted / archived staff are never explicitly seeded", async () => {
     const repo = makeTimetableRepo([]);
     const members = [
       ...rosterMembers(ROSTER_10),
@@ -171,13 +171,14 @@ describe("B15 — weekly timetable built only from the current roster", () => {
     ];
     const service = new TimetableService(repo as any, makeStaffRepo(members) as any);
 
+    await service.reconcileDefaultTimetable("t1");
     const entries = await service.listEntries("t1");
 
     expect(entries.some((e: any) => e.teacher === "Test Teacher Alpha")).toBe(false);
     expect(entries.some((e: any) => e.teacher === "Old Teacher")).toBe(false);
   });
 
-  it("dummy-teacher rows still heal when the roster is unavailable", async () => {
+  it("read preserves rows when the roster is unavailable", async () => {
     const repo = makeTimetableRepo([
       { day: "Monday", period: "1", subject: "English", classGrade: "Class 1", section: "A", teacher: "Test Teacher Alpha" },
       { day: "Monday", period: "2", subject: "Urdu", classGrade: "Class 1", section: "A", teacher: "Ghzandar Ali" },
@@ -189,8 +190,7 @@ describe("B15 — weekly timetable built only from the current roster", () => {
 
     const entries = await service.listEntries("t1");
 
-    expect(repo.delete).toHaveBeenCalled();
-    expect(entries.some((e: any) => e.teacher === "Test Teacher Alpha")).toBe(false);
-    expect(entries.some((e: any) => e.teacher === "STF-002")).toBe(false);
+    expect(repo.delete).not.toHaveBeenCalled();
+    expect(entries).toHaveLength(2);
   });
 });

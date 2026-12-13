@@ -120,6 +120,7 @@ export default function BehaviorPage() {
           <div className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm">
             <h2 className="text-lg font-black text-gray-900 flex items-center gap-2 mb-4">
               <History className="text-blue-600" size={20} /> Behavior History
+              <span className="text-sm font-bold text-gray-500">Total: {behaviorLogs.reduce((sum: number, l: any) => sum + (Number(l.points) || 0), 0)} points</span>
             </h2>
             {logsLoading ? (
               <p className="text-sm text-gray-400">Loading history…</p>

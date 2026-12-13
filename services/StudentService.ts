@@ -104,7 +104,7 @@ function normalizeCreateStudentInput(data: any): CreateStudentDTO {
     },
     status: data?.status || "Active",
     admissionStatus: data?.admissionStatus || ((data?.status?.toLowerCase() === "active" || !data?.status) ? "approved" : "pending"),
-    monthlyFee: Number(data?.monthlyFee) || 5000,
+    monthlyFee: data?.monthlyFee === undefined || data?.monthlyFee === null || data?.monthlyFee === "" ? 0 : Number(data.monthlyFee) || 0,
   } as CreateStudentDTO;
 }
 
@@ -220,7 +220,10 @@ export class StudentService implements IStudentService {
     // 100% Cross-Module Sync: Provision Initial Fee Record
     // (T11: via FeesRepository.create, never adminDb.)
     try {
-      const monthlyFee = (data as any)?.monthlyFee !== undefined ? Number((data as any).monthlyFee) : 5000;
+      const monthlyFee = (data as any)?.monthlyFee !== undefined && (data as any)?.monthlyFee !== null && (data as any)?.monthlyFee !== "" ? Number((data as any).monthlyFee) || 0 : 0;
+      // Fee 0 / not set: NO auto fee record — never an invented Rs 5,000
+      // pending (13 Dec write-test). Staff add fees via Fee Entry.
+      if (monthlyFee > 0) {
       const initialFee = {
         studentId,
         studentName: document.fullName || `${document.firstName || ""} ${document.lastName || ""}`.trim(),
@@ -238,6 +241,7 @@ export class StudentService implements IStudentService {
         updatedAt: new Date().toISOString(),
       };
       await this.crossModule.fees.create(initialFee as any, tenantId);
+      }
     } catch (err) {
       logger.warn("[StudentService] Could not provision initial fee profile", { metadata: { studentId, err } });
     }
@@ -673,7 +677,7 @@ export class StudentService implements IStudentService {
     const mappedFees = safeFees.map((f: any) => {
       const isPaid = (f.status || f.financial?.status || "").toString().toLowerCase() === "paid";
       const paid = Number(f.amountPaid || f.financial?.amountPaid || 0);
-      const assessed = Number(f.amount || f.totalAmount || f.financial?.amount || (paid > 0 ? paid : ((student as any).monthlyFee || 5000)));
+      const assessed = Number(f.amount || f.totalAmount || f.financial?.amount || (paid > 0 ? paid : ((student as any).monthlyFee || 0)));
       const actualPaid = isPaid ? (paid > 0 ? paid : assessed) : 0;
       const status = isPaid ? "Paid" : "Pending";
       return {

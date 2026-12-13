@@ -4,7 +4,10 @@ import { Search, FileText, Video, Image as ImageIcon, ExternalLink, Loader2 } fr
 import RequirePermission from "@/components/RequirePermission";
 import { useClasses } from "@/hooks/useClasses";
 import { useSettings } from "@/hooks/useSettings";
-import { useSyllabus } from "@/hooks/useSyllabus";
+import { useSyllabus, useCreateSyllabus } from "@/hooks/useSyllabus";
+import { PERMISSIONS } from "@/lib/auth/permissions";
+import { useToast } from "@/components/ToastProvider";
+import { extractErrorMessage } from "@/lib/api/errorMessage";
 import { extractUniqueClasses } from "@/lib/utils/formatClassLabel";
 
 export default function StudyCenter() {
@@ -16,7 +19,40 @@ export default function StudyCenter() {
   const uniqueClasses = useMemo(() => extractUniqueClasses(classesData), [classesData]);
 
   // useSyllabus can take classGrade to filter results
-  const { data: materials = [], isLoading } = useSyllabus(filters.classGrade);
+  const { data: allMaterials = [], isLoading } = useSyllabus(filters.classGrade);
+  const materials = filters.subject
+    ? allMaterials.filter((m: any) => String(m.subject || "").toLowerCase() === filters.subject.toLowerCase())
+    : allMaterials;
+  const createMutation = useCreateSyllabus();
+  const { showToast } = useToast();
+  const [form, setForm] = useState({ title: "", classGrade: "", subject: "", type: "link", linkUrl: "", description: "" });
+  const [formError, setFormError] = useState("");
+  const handleCreate = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.title.trim() || !form.classGrade || !form.subject || !form.linkUrl.trim()) {
+      setFormError("Title, class, subject and material link are required.");
+      return;
+    }
+    if (!/^https?:\/\//i.test(form.linkUrl.trim())) {
+      setFormError("Material link must start with http:// or https://");
+      return;
+    }
+    setFormError("");
+    createMutation.mutate(
+      { ...form, title: form.title.trim(), linkUrl: form.linkUrl.trim(), fileUrl: form.linkUrl.trim() },
+      {
+        onSuccess: () => {
+          setForm({ title: "", classGrade: "", subject: "", type: "link", linkUrl: "", description: "" });
+          showToast("Study material added.", "success");
+        },
+        onError: (err: any) => {
+          const message = extractErrorMessage(err, "Could not add study material.");
+          setFormError(message);
+          showToast(message, "error");
+        },
+      }
+    );
+  };
 
   const getIcon = (type: string) => {
     if (type === "pdf") return <FileText size={18} />;
@@ -29,6 +65,35 @@ export default function StudyCenter() {
     <RequirePermission permissions={["videoLectures.view" as any]}>
       <div className="p-6 max-w-6xl mx-auto">
         <h1 className="text-2xl font-black text-gray-900 mb-6">Study Center</h1>
+
+        <RequirePermission permissions={[PERMISSIONS.syllabus.create]}>
+          <form onSubmit={handleCreate} className="bg-white border border-gray-200 shadow-sm p-4 mb-6 rounded-xl space-y-3">
+            <h2 className="font-bold text-gray-900">Add study material</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <input value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} placeholder="Title *" className="bg-gray-50 border border-gray-300 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-blue-500" />
+              <select value={form.classGrade} onChange={e => setForm({ ...form, classGrade: e.target.value })} className="bg-gray-50 border border-gray-300 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-blue-500">
+                <option value="">Select Class *</option>
+                {uniqueClasses.map((cls: string) => (<option key={cls} value={cls}>{cls}</option>))}
+              </select>
+              <select value={form.subject} onChange={e => setForm({ ...form, subject: e.target.value })} className="bg-gray-50 border border-gray-300 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-blue-500">
+                <option value="">Select Subject *</option>
+                {subjects.map((sub: string) => (<option key={sub} value={sub}>{sub}</option>))}
+              </select>
+              <select value={form.type} onChange={e => setForm({ ...form, type: e.target.value })} className="bg-gray-50 border border-gray-300 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-blue-500">
+                <option value="link">Link</option>
+                <option value="pdf">PDF</option>
+                <option value="video">Video</option>
+                <option value="image">Image</option>
+              </select>
+              <input value={form.linkUrl} onChange={e => setForm({ ...form, linkUrl: e.target.value })} placeholder="Material link (https://…) *" className="bg-gray-50 border border-gray-300 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-blue-500" />
+              <input value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} placeholder="Description" className="bg-gray-50 border border-gray-300 rounded-xl p-2.5 text-sm outline-none focus:ring-2 focus:ring-blue-500" />
+            </div>
+            {formError && <p className="text-sm font-semibold text-red-700">{formError}</p>}
+            <button type="submit" disabled={createMutation.isPending} className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold px-6 py-2 rounded-xl transition shadow-sm">
+              {createMutation.isPending ? "Adding…" : "Add Material"}
+            </button>
+          </form>
+        </RequirePermission>
         
         <div className="bg-white border border-gray-200 shadow-sm p-4 mb-6 flex flex-wrap gap-4 rounded-xl">
           <select 

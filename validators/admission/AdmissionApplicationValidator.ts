@@ -77,3 +77,31 @@ export const StageMoveSchema = z.object({
 export const ApplicationNoteSchema = z.object({
   note: z.string().trim().min(1, "Note must not be empty").max(2000, "Note is too long"),
 });
+
+/**
+ * Admin inquiry (walk-in / phone / WhatsApp): staff record what the family
+ * gave at the desk. Guardian email/phone are OPTIONAL here — a walk-in may
+ * leave only a name + class — but when present they must be valid. The old
+ * code reused the strict public schema, so an inquiry without an email
+ * failed validation and the UI swallowed the error: silent no-op, list 0.
+ * Enrolment still requires a guardian email (StudentService.create), which
+ * staff collect before approving.
+ */
+export const InquirySchema = z.object({
+  studentFirstName: z.string().trim().min(2, "Student first name is required").max(100),
+  studentLastName: z.string().trim().max(100).optional().default(""),
+  dateOfBirth: z.string().trim().optional().default("")
+    .refine((v) => v === "" || /^\d{4}-\d{2}-\d{2}$/.test(v), { message: "Date of birth must be YYYY-MM-DD" }),
+  gender: z.enum(["Male", "Female", "Other"]).optional().default("Male"),
+  guardianName: z.string().trim().min(2, "Guardian name is required").max(100),
+  guardianRelation: z.string().trim().max(50).optional().default("Guardian"),
+  guardianPhone: z.string().trim().optional().default("")
+    .refine((v) => v === "" || normalizePakistaniPhone(v) !== null, { message: PAKISTANI_PHONE_MESSAGE })
+    .transform((v) => (v === "" ? "" : (normalizePakistaniPhone(v) as string))),
+  guardianEmail: z.string().trim().optional().default("")
+    .refine((v) => v === "" || !validateGuardianEmail(v).error, { message: "Guardian email must be a valid email address" })
+    .transform((v) => (v === "" ? "" : validateGuardianEmail(v).value)),
+  classAppliedFor: z.string().trim().min(1, "Class applied for is required").max(50),
+  previousSchool: z.string().trim().max(200).optional().default(""),
+  address: z.string().trim().max(500).optional().default(""),
+});

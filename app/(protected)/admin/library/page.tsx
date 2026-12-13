@@ -5,7 +5,7 @@ import { BookOpen, Plus, Pencil, Trash2, Loader2, AlertCircle, Undo2, AlertTrian
 import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import apiClient from "@/lib/api/client";
-import { safeArray, safeObject } from "@/lib/api/safeResponse";
+import { safeArray } from "@/lib/api/safeResponse";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/components/ToastProvider";
 import { TableSkeleton } from "@/components/Skeletons";
@@ -47,23 +47,24 @@ export default function LibraryPage() {
   const [issueDueDate, setIssueDueDate] = useState(defaultDueDate());
   const [issueError, setIssueError] = useState("");
 
-  const { data: catalogueData, isLoading: catalogueLoading } = useQuery({
+  // Canonical source: GET /library/books returns an ARRAY (same `books`
+  // collection Teacher Manage Books reads). safeObject() on an array
+  // returns {} — that made the catalogue + issue dropdown always empty
+  // while Add Book toasted success. Parse with safeArray directly.
+  const { data: books = [], isLoading: catalogueLoading } = useQuery<any[]>({
     queryKey: ["library-catalogue", tenantId],
-    queryFn: async () => safeObject(await apiClient.get("/library/books")),
+    queryFn: async () => safeArray(await apiClient.get("/library/books")),
   });
-  const books: any[] = safeArray((catalogueData as any)?.data ?? catalogueData);
 
-  const { data: loansData, isLoading: loansLoading } = useQuery({
+  const { data: loans = [], isLoading: loansLoading } = useQuery<any[]>({
     queryKey: ["library-loans", tenantId],
-    queryFn: async () => safeObject(await apiClient.get("/library/loans")),
+    queryFn: async () => safeArray(await apiClient.get("/library/loans")),
   });
-  const loans: any[] = safeArray((loansData as any)?.data ?? loansData);
 
-  const { data: studentsData } = useQuery({
+  const { data: students = [] } = useQuery<any[]>({
     queryKey: ["library-students", tenantId],
-    queryFn: async () => safeObject(await apiClient.get("/students?limit=9999")),
+    queryFn: async () => safeArray(await apiClient.get("/students?limit=9999")),
   });
-  const students: any[] = safeArray((studentsData as any)?.data ?? studentsData);
 
   const stockedBooks = useMemo(() => books.filter((b: any) => Number(b.totalCopies) > 0), [books]);
   const overdueLoans = useMemo(() => loans.filter((l: any) => l.isOverdue), [loans]);
@@ -72,6 +73,7 @@ export default function LibraryPage() {
   const refresh = async () => {
     await queryClient.invalidateQueries({ queryKey: ["library-catalogue", tenantId] });
     await queryClient.invalidateQueries({ queryKey: ["library-loans", tenantId] });
+    await queryClient.invalidateQueries({ queryKey: ["books", tenantId] });
   };
 
   const resetForm = () => {

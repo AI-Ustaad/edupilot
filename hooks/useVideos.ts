@@ -33,7 +33,20 @@ export const useUploadVideo = (onProgress?: (bytesTransferred: number, totalByte
       // used here — it stays in the codebase untouched, but nothing calls
       // it from the upload flow anymore.
       const file = formData.get("file") as File | null;
-      if (!file) throw new Error("A video file is required.");
+      const videoUrl = String(formData.get("videoUrl") || "").trim();
+      if (!file && videoUrl) {
+        // URL lecture (YouTube/external): no bytes to upload — create the
+        // record directly. API validates title/class/subject/videoUrl.
+        if (!/^https?:\/\//i.test(videoUrl)) throw new Error("Video URL must start with http:// or https://");
+        return apiClient.post("/video-lectures", {
+          title: String(formData.get("title") || ""),
+          description: String(formData.get("description") || ""),
+          classGrade: String(formData.get("classGrade") || ""),
+          subject: String(formData.get("subject") || ""),
+          videoUrl,
+        });
+      }
+      if (!file) throw new Error("A video file or a video URL is required.");
       return uploadVideoViaServer(formData, { onProgress });
     },
     onSuccess: async () => {

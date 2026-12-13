@@ -3,6 +3,9 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
   admin: [
     "students.view", "students.create", "students.update", "students.delete",
     "staff.view", "staff.create", "staff.update", "staff.delete",
+    // Departments create/delete gate on staff.manage (13 Dec write-test:
+    // no role held it, so Add department 403'd for everyone incl. admin).
+    "staff.manage",
     "fees.view", "fees.create", "fees.update", "fees.delete",
     // Fee-ledger archive button (Dec 2026): the ledger gates its Trash2
     // action on PERMISSIONS.fees.manage, but no role held fees.manage, so
@@ -94,7 +97,7 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
     "payroll.view", "payroll.manage",
     "leave.view", "leave.manage",
     "finance.view", "finance.create", "finance.update", "finance.delete",
-    "timetable.view", "timetable.create",
+    "timetable.view", "timetable.create", "timetable.delete", // delete gate held by no role before 13 Dec write-test
     "operations.view", "operations.manage",
     "communication.view", "communication.send", "communication.manage",
     "subscriptions.view", "subscriptions.create", "subscriptions.update",
