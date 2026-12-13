@@ -1,10 +1,11 @@
 "use client";
 import { useState, useMemo } from "react";
-import { Search, FileText, Video, Image as ImageIcon, ExternalLink, Loader2 } from "lucide-react";
+import { Search, FileText, Video, Image as ImageIcon, ExternalLink, Loader2, Trash2 } from "lucide-react";
 import RequirePermission from "@/components/RequirePermission";
 import { useClasses } from "@/hooks/useClasses";
 import { useSettings } from "@/hooks/useSettings";
-import { useSyllabus, useCreateSyllabus } from "@/hooks/useSyllabus";
+import { useSyllabus, useCreateSyllabus, useDeleteSyllabus } from "@/hooks/useSyllabus";
+import ConfirmDeleteModal from "@/components/ui/ConfirmDeleteModal";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useToast } from "@/components/ToastProvider";
 import { extractErrorMessage } from "@/lib/api/errorMessage";
@@ -24,6 +25,8 @@ export default function StudyCenter() {
     ? allMaterials.filter((m: any) => String(m.subject || "").toLowerCase() === filters.subject.toLowerCase())
     : allMaterials;
   const createMutation = useCreateSyllabus();
+  const deleteMutation = useDeleteSyllabus();
+  const [materialToDelete, setMaterialToDelete] = useState<any | null>(null);
   const { showToast } = useToast();
   const [form, setForm] = useState({ title: "", classGrade: "", subject: "", type: "link", linkUrl: "", description: "" });
   const [formError, setFormError] = useState("");
@@ -130,11 +133,30 @@ export default function StudyCenter() {
               <h3 className="font-bold text-lg text-gray-900 leading-tight">{m.title}</h3>
               <p className="text-xs text-gray-500 mb-3 font-bold uppercase tracking-wider mt-1">{m.classGrade} - {m.subject}</p>
               <p className="text-sm text-gray-600 mb-4 line-clamp-2">{m.description}</p>
-              <a href={m.fileUrl || m.linkUrl} target="_blank" rel="noopener noreferrer" className="inline-block bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white px-4 py-2 rounded-lg text-sm font-bold transition">View Material →</a>
+              <div className="flex items-center gap-2">
+                <a href={m.fileUrl || m.linkUrl} target="_blank" rel="noopener noreferrer" className="inline-block bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white px-4 py-2 rounded-lg text-sm font-bold transition">View Material →</a>
+                <RequirePermission permissions={[PERMISSIONS.syllabus.delete]}>
+                  <button onClick={() => setMaterialToDelete(m)} title="Delete" className="inline-flex items-center gap-1 bg-red-50 text-red-600 hover:bg-red-600 hover:text-white px-3 py-2 rounded-lg text-sm font-bold transition">
+                    <Trash2 size={14} /> Delete
+                  </button>
+                </RequirePermission>
+              </div>
             </div>
           ))}
         </div>
       </div>
+      <ConfirmDeleteModal
+        isOpen={!!materialToDelete}
+        title="Delete study material"
+        description="Delete this study material? Students will no longer see it."
+        itemName={materialToDelete?.title}
+        isDeleting={deleteMutation.isPending}
+        onCancel={() => setMaterialToDelete(null)}
+        onConfirm={() => materialToDelete && deleteMutation.mutate(materialToDelete.id, {
+          onSuccess: () => { showToast("Study material deleted.", "success"); setMaterialToDelete(null); },
+          onError: (err: any) => showToast(extractErrorMessage(err, "Could not delete study material."), "error"),
+        })}
+      />
     </RequirePermission>
   );
 }

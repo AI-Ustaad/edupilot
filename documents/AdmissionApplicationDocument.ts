@@ -28,6 +28,9 @@ export interface AdmissionApplicationDocument {
   submittedAt?: any;
   updatedAt?: any;
   updatedBy?: string | null;
+  isDeleted?: boolean;
+  deletedAt?: string | null;
+  deletedBy?: string | null;
   createdAt?: any;
   schoolId?: string;
   [key: string]: any;
