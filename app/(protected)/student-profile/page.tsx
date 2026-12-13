@@ -303,6 +303,18 @@ export default function StudentProfilePage() {
           </div>
         </div>
       </div>
+      <ConfirmDeleteModal
+        isOpen={confirmHealthDelete}
+        title="Delete health record"
+        description="Delete this student's health record? This cannot be undone."
+        itemName={profile.fullName || profile.name}
+        isDeleting={deleteHealth.isPending}
+        onCancel={() => setConfirmHealthDelete(false)}
+        onConfirm={async () => {
+          try { await deleteHealth.mutateAsync(); setConfirmHealthDelete(false); }
+          catch { /* error toast from useDeleteHealth; keep modal open */ }
+        }}
+      />
     </RequirePermission>
   );
 }

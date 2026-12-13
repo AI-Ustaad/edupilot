@@ -41,6 +41,11 @@ export interface IAdmissionsPortalService {
     userId: string,
     authorName?: string
   ): Promise<AdmissionApplication>;
+  deleteApplication(
+    tenantId: string,
+    applicationId: string,
+    userId: string
+  ): Promise<void>;
   enroll(
     tenantId: string,
     applicationId: string,

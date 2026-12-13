@@ -203,7 +203,7 @@ export class AdmissionsPortalService implements IAdmissionsPortalService {
     applicationId: string
   ): Promise<PublicApplicationStatus | null> {
     const doc = await this.repository.findById(applicationId, tenantId);
-    if (!doc) return null;
+    if (!doc || doc.isDeleted) return null;
     return toPublicApplicationStatus(toEntity(doc));
   }
 
@@ -212,7 +212,7 @@ export class AdmissionsPortalService implements IAdmissionsPortalService {
     applicationId: string
   ): Promise<AdmissionApplication | null> {
     const doc = await this.repository.findById(applicationId, tenantId);
-    if (!doc) return null;
+    if (!doc || doc.isDeleted) return null;
     return toEntity(doc);
   }
 
@@ -224,6 +224,7 @@ export class AdmissionsPortalService implements IAdmissionsPortalService {
       ? await this.repository.findByStage(tenantId, stage)
       : await this.repository.findAll(tenantId);
     return docs
+      .filter((doc) => !doc.isDeleted)
       .map(toEntity)
       .sort((a, b) => (b.submittedAt || "").localeCompare(a.submittedAt || ""));
   }
@@ -310,6 +311,29 @@ export class AdmissionsPortalService implements IAdmissionsPortalService {
       throw new BusinessError(`Application ${applicationId} not found`);
     }
     return toEntity(updated);
+  }
+
+  /** Soft-delete an inquiry/application (admin CRM cleanup). Enrolled
+   *  applications are refused — a student record exists for them. */
+  async deleteApplication(
+    tenantId: string,
+    applicationId: string,
+    userId: string
+  ): Promise<void> {
+    const doc = await this.repository.findById(applicationId, tenantId);
+    if (!doc || doc.isDeleted) {
+      throw new BusinessError(`Application ${applicationId} not found`);
+    }
+    if (doc.stage === "enrolled" || doc.studentId) {
+      throw new BusinessError(
+        "An enrolled application cannot be deleted because a student record exists for it."
+      );
+    }
+    await this.repository.update(
+      applicationId,
+      { isDeleted: true, deletedAt: nowISO(), deletedBy: userId, updatedBy: userId },
+      tenantId
+    );
   }
 
   async enroll(

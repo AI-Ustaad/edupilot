@@ -3,6 +3,7 @@
 //   PATCH /api/v1/admissions/applications/[id]
 //         { "stage": "contacted" } — move along the pipeline
 //         { "note": "..." }        — append a note (tagged with current stage)
+//   DELETE — soft-delete the inquiry (admissions.delete; enrolled refused)
 export const dynamic = "force-dynamic";
 import { withErrorHandler, withAuth, withTenant } from "@/route-helpers";
 import { withPermission } from "@/lib/auth/rbac";
@@ -98,6 +99,31 @@ export const PATCH = withErrorHandler(
           }
 
           return createErrorResponse(400, "Provide a stage, a note, or a follow-up date");
+        }
+      )
+    )
+  )
+);
+
+export const DELETE = withErrorHandler(
+  withAuth(
+    withTenant(
+      withPermission(PERMISSIONS.admissions.delete)(
+        async (req: Request, context: TenantContext & { params?: { id: string } }) => {
+          const { tenantId, user } = context;
+          const service = new AdmissionsPortalService();
+          try {
+            await service.deleteApplication(tenantId, getIdFromContextOrUrl(req, context), user.uid);
+          } catch (err: any) {
+            if (String(err?.message || "").includes("not found")) {
+              return createErrorResponse(404, err.message);
+            }
+            if (String(err?.message || "").includes("enrolled")) {
+              return createErrorResponse(400, err.message);
+            }
+            throw err;
+          }
+          return createSuccessResponse(null, { message: "Inquiry deleted" });
         }
       )
     )

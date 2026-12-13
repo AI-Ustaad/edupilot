@@ -9,6 +9,8 @@ import { safeArray } from "@/lib/api/safeResponse";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/components/ToastProvider";
 import { TableSkeleton } from "@/components/Skeletons";
+import ConfirmDeleteModal from "@/components/ui/ConfirmDeleteModal";
+import { extractErrorMessage } from "@/lib/api/errorMessage";
 
 // Library (feature #7): physical book catalogue + issue/return, admin side.
 // Catalogue entries are Smart Book Center books with stock (total /
@@ -46,6 +48,7 @@ export default function LibraryPage() {
   const [issueStudentId, setIssueStudentId] = useState("");
   const [issueDueDate, setIssueDueDate] = useState(defaultDueDate());
   const [issueError, setIssueError] = useState("");
+  const [bookToDelete, setBookToDelete] = useState<any | null>(null);
 
   // Canonical source: GET /library/books returns an ARRAY (same `books`
   // collection Teacher Manage Books reads). safeObject() on an array
@@ -114,11 +117,13 @@ export default function LibraryPage() {
     mutationFn: async (id: string) => apiClient.delete(`/library/books/${id}`),
     onSuccess: async () => {
       showToast("Book removed from the catalogue.", "success");
+      setBookToDelete(null);
       await refresh();
     },
     onError: (err: any) => {
-      const message = err?.response?.data?.message || "Failed to delete the book.";
-      showToast(message, "error");
+      // e.g. ACTIVE_LOANS_EXIST: "Cannot delete this book: N copies are
+      // still out on loan" — surface it, keep modal open.
+      showToast(extractErrorMessage(err, "Failed to delete the book."), "error");
     },
   });
 
@@ -273,7 +278,7 @@ export default function LibraryPage() {
                             <Pencil size={14} />
                           </button>
                           <button
-                            onClick={() => { if (window.confirm(`Delete "${b.title}" from the catalogue?`)) deleteMutation.mutate(b.id); }}
+                            onClick={() => setBookToDelete(b)}
                             disabled={deleteMutation.isPending}
                             title="Delete"
                             className="p-1.5 rounded border hover:bg-red-50 text-red-600"
@@ -382,6 +387,15 @@ export default function LibraryPage() {
           )}
         </div>
       </div>
+      <ConfirmDeleteModal
+        isOpen={!!bookToDelete}
+        title="Delete book"
+        description="Remove this book from the catalogue? Books with copies still out on loan cannot be deleted."
+        itemName={bookToDelete?.title}
+        isDeleting={deleteMutation.isPending}
+        onCancel={() => setBookToDelete(null)}
+        onConfirm={() => bookToDelete && deleteMutation.mutate(bookToDelete.id)}
+      />
     </RequirePermission>
   );
 }

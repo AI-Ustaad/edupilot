@@ -1,6 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
-import { Check, X, Loader2, UserPlus, StickyNote } from "lucide-react";
+import { Check, X, Loader2, UserPlus, StickyNote, Trash2 } from "lucide-react";
+import ConfirmDeleteModal from "@/components/ui/ConfirmDeleteModal";
 import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { usePendingAdmissions, useUpdateAdmissionStatus } from "@/hooks/useAdmissions";
@@ -52,6 +53,8 @@ function AdmissionsCrm() {
   const queryClient = useQueryClient();
   const { showToast } = useToast();
   const [inquiryError, setInquiryError] = useState("");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const { data: applications = [], isLoading } = useApplications(stageFilter);
   // Counts come from the unfiltered list — the filtered list above only
@@ -90,6 +93,20 @@ function AdmissionsCrm() {
       { id: selected.id, note: noteDraft.trim() },
       { onSuccess: () => setNoteDraft("") }
     );
+  };
+
+  const handleDelete = async () => {
+    if (!selected) return;
+    setDeleting(true);
+    try {
+      await apiClient.delete(`/admissions/applications/${selected.id}`);
+      showToast("Inquiry deleted.", "success");
+      setConfirmDelete(false);
+      setSelectedId(null);
+      await queryClient.invalidateQueries();
+    } catch (err: any) {
+      showToast(extractErrorMessage(err, "Could not delete the inquiry."), "error");
+    } finally { setDeleting(false); }
   };
 
   const handleEnroll = () => {
@@ -240,6 +257,13 @@ function AdmissionsCrm() {
                   </dl>
                 </div>
 
+                <RequirePermission permissions={[PERMISSIONS.admissions.delete]}>
+                  <button onClick={() => setConfirmDelete(true)}
+                    className="inline-flex items-center gap-1 bg-red-50 text-red-600 hover:bg-red-600 hover:text-white px-3 py-2 rounded-lg text-sm font-bold transition">
+                    <Trash2 size={14} /> Delete inquiry
+                  </button>
+                </RequirePermission>
+
                 <RequirePermission permissions={[PERMISSIONS.admissions.update]}>
                   <div>
                     <p className="text-sm font-bold text-gray-700 mb-2">Move to stage</p>
@@ -337,6 +361,15 @@ function AdmissionsCrm() {
           </div>
         </div>
       )}
+      <ConfirmDeleteModal
+        isOpen={confirmDelete && !!selected}
+        title="Delete inquiry"
+        description="Delete this admission inquiry? It will be removed from the pipeline."
+        itemName={selected ? `${selected.studentFirstName} ${selected.studentLastName}` : undefined}
+        isDeleting={deleting}
+        onCancel={() => setConfirmDelete(false)}
+        onConfirm={handleDelete}
+      />
     </div>
   );
 }
