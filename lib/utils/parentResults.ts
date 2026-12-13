@@ -71,6 +71,9 @@ export interface ParentResultsSummary {
   terms: ParentResultTerm[];
   /** GPA across every deduplicated subject in every term, 2dp or null. */
   overallGpa: number | null;
+  /** Aggregate across canonical marks, e.g. 437 / 500. */
+  totalObtained: number;
+  totalMax: number;
   /** Flat deduplicated marks (back-compat shape for existing consumers). */
   results: (ParentResultSubject & { term: string; academicYear: string | null })[];
 }
@@ -169,6 +172,8 @@ export function summarizeParentResults(
   return {
     terms,
     overallGpa: calculateGpaForGrades(allSubjects.map((r) => r.grade)),
+    totalObtained: allSubjects.reduce((sum, r) => sum + r.marksObtained, 0),
+    totalMax: allSubjects.reduce((sum, r) => sum + r.totalMarks, 0),
     results: terms.flatMap((t) =>
       t.subjects.map((s) => ({ ...s, term: t.term, academicYear: t.academicYear }))
     ),

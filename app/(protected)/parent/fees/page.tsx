@@ -13,6 +13,7 @@ import {
   useInitiateFeePayment,
 } from "@/hooks/useOnlinePayments";
 import { formatClassSectionLabel } from "@/lib/utils/formatClassLabel";
+import { parentFeeTotals } from "@/lib/utils/receipt";
 
 function formatDate(raw: string): string {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw || "");
@@ -50,7 +51,10 @@ function FeesContent() {
   const { data: children = [] } = useParentDashboard();
   const [selectedId, setSelectedId] = useState<string>(searchParams.get("studentId") || "");
   const effectiveId = selectedId || (children[0] as any)?.student?.id || "";
-  const { data: fees = [], isLoading, error } = useParentFees(effectiveId || undefined);
+  const { data: rawFees = [], isLoading, error } = useParentFees(effectiveId || undefined);
+  // Canonical one record/student/month at assessed amount (Dec must read
+  // Rs 5,000 paid, all-time Rs 10,000 — never summed duplicates).
+  const { fees, paidTotal, dueTotal } = parentFeeTotals(rawFees as any[]);
   const { data: gatewayConfig } = usePaymentGatewayConfig();
   const { data: payments = [] } = useParentPayments(effectiveId || undefined);
   const { data: plans = [] } = useParentPlans();
@@ -61,11 +65,6 @@ function FeesContent() {
   const [receiptFee, setReceiptFee] = useState<any>(null);
   const [checkout, setCheckout] = useState<{ checkoutUrl: string; formFields: Record<string, string> } | null>(null);
   const paymentOutcome = searchParams.get("payment");
-
-  const paid = fees.filter((f: any) => String(f.status || "").toLowerCase() === "paid");
-  const due = fees.filter((f: any) => String(f.status || "").toLowerCase() !== "paid");
-  const paidTotal = paid.reduce((s: number, f: any) => s + (Number(f.amountPaid) || Number(f.amount) || 0), 0);
-  const dueTotal = due.reduce((s: number, f: any) => s + (Number(f.amountDue) || Number(f.amount) || 0), 0);
 
   const jazzcashAvailable = !!(gatewayConfig as any)?.jazzcash?.available;
   const easypaisaAvailable = !!(gatewayConfig as any)?.easypaisa?.available;

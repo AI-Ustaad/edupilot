@@ -54,7 +54,7 @@ describe("summarizeParentResults dedupe", () => {
   });
 
   it("ignores deleted and empty input", () => {
-    expect(summarizeParentResults([])).toEqual({ terms: [], overallGpa: null, results: [] });
+    expect(summarizeParentResults([])).toEqual({ terms: [], overallGpa: null, totalObtained: 0, totalMax: 0, results: [] });
     expect(summarizeParentResults(undefined).overallGpa).toBeNull();
     const summary = summarizeParentResults([
       { id: "x", subject: "English", term: "Final Exams", marksObtained: 88, totalMarks: 100, percentage: 88, deleted: true },

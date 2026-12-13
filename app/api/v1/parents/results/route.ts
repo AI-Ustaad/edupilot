@@ -38,6 +38,8 @@ export const GET = withErrorHandler(
               results: summary.results,
               terms: summary.terms,
               overallGpa: summary.overallGpa,
+              totalObtained: summary.totalObtained,
+              totalMax: summary.totalMax,
             };
           })
         );
