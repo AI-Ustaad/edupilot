@@ -87,9 +87,14 @@ describe("LibraryService (feature #7: library catalogue + issue/return)", () => 
   });
 
   describe("issueBook", () => {
+    // Relative future date: a hard-coded due date silently turns this
+    // suite red once the calendar passes it (isOverdue flips to true).
+    const futureDueDate = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .slice(0, 10);
     it("issues a copy and decrements availability", async () => {
       const loan = await service.issueBook(
-        { bookId: "book-1", studentId: "student-1", dueDate: "2026-12-22" },
+        { bookId: "book-1", studentId: "student-1", dueDate: futureDueDate },
         tenantId,
         userId
       );
@@ -100,7 +105,7 @@ describe("LibraryService (feature #7: library catalogue + issue/return)", () => 
         studentId: "student-1",
         studentName: "Ali Ahmed",
         status: "issued",
-        dueDate: "2026-12-22",
+        dueDate: futureDueDate,
         isOverdue: false,
       });
       expect(stock["book-1"].availableCopies).toBe(1);
@@ -114,7 +119,7 @@ describe("LibraryService (feature #7: library catalogue + issue/return)", () => 
 
     it("cannot issue when 0 copies are available", async () => {
       await expect(
-        service.issueBook({ bookId: "book-empty", studentId: "student-1", dueDate: "2026-12-22" }, tenantId, userId)
+        service.issueBook({ bookId: "book-empty", studentId: "student-1", dueDate: futureDueDate }, tenantId, userId)
       ).rejects.toMatchObject({ code: "NO_COPIES_AVAILABLE" });
       expect(stock["book-empty"].availableCopies).toBe(0);
       expect(mockAuditLog).not.toHaveBeenCalled();
@@ -122,16 +127,16 @@ describe("LibraryService (feature #7: library catalogue + issue/return)", () => 
 
     it("cannot issue the last copy twice", async () => {
       stock["book-1"].availableCopies = 1;
-      await service.issueBook({ bookId: "book-1", studentId: "student-1", dueDate: "2026-12-22" }, tenantId, userId);
+      await service.issueBook({ bookId: "book-1", studentId: "student-1", dueDate: futureDueDate }, tenantId, userId);
       await expect(
-        service.issueBook({ bookId: "book-1", studentId: "student-1", dueDate: "2026-12-22" }, tenantId, userId)
+        service.issueBook({ bookId: "book-1", studentId: "student-1", dueDate: futureDueDate }, tenantId, userId)
       ).rejects.toMatchObject({ code: "NO_COPIES_AVAILABLE" });
       expect(stock["book-1"].availableCopies).toBe(0);
     });
 
     it("refuses an unknown student without touching stock", async () => {
       await expect(
-        service.issueBook({ bookId: "book-1", studentId: "student-404", dueDate: "2026-12-22" }, tenantId, userId)
+        service.issueBook({ bookId: "book-1", studentId: "student-404", dueDate: futureDueDate }, tenantId, userId)
       ).rejects.toMatchObject({ code: "STUDENT_NOT_FOUND" });
       expect(mockLoanRepo.issueLoanAtomic).not.toHaveBeenCalled();
       expect(stock["book-1"].availableCopies).toBe(2);
@@ -139,7 +144,7 @@ describe("LibraryService (feature #7: library catalogue + issue/return)", () => 
 
     it("refuses an unknown book", async () => {
       await expect(
-        service.issueBook({ bookId: "book-404", studentId: "student-1", dueDate: "2026-12-22" }, tenantId, userId)
+        service.issueBook({ bookId: "book-404", studentId: "student-1", dueDate: futureDueDate }, tenantId, userId)
       ).rejects.toMatchObject({ code: "BOOK_NOT_FOUND" });
       expect(mockLoanRepo.issueLoanAtomic).not.toHaveBeenCalled();
     });

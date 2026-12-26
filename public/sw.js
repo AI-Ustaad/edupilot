@@ -3,7 +3,7 @@
 // fallback. API calls are never cached (school data must stay fresh);
 // offline attendance/marks queue lives in localStorage (see
 // components/gap/OfflineQueueBanner.tsx) and syncs on reconnect.
-const CACHE = "edupilot-shell-v1";
+const CACHE = "edupilot-shell-v2";
 const SHELL = ["/", "/login", "/manifest.json", "/icons/icon-192x192.png", "/icons/icon-512x512.png"];
 
 self.addEventListener("install", (event) => {
