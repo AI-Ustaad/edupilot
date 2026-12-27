@@ -274,7 +274,7 @@ export class FeesService implements IFeesService {
         const existingRecords = byStudentMonth.get(key) || [];
         if (existingRecords.length === 0) {
           const feeDocId = `fee_${student.id}_${currentNorm.key.replace("_", "")}`;
-          const amount = Number(student.monthlyFee) || 5000;
+          const amount = student.monthlyFee === undefined || student.monthlyFee === null || student.monthlyFee === "" ? 5000 : Number(student.monthlyFee) || 0;
           const newFeeDoc = {
             id: feeDocId,
             tenantId,

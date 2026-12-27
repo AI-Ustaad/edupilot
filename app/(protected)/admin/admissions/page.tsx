@@ -125,7 +125,8 @@ function AdmissionsCrm() {
       await apiClient.post("/admissions/applications", inquiry);
       setInquiry({ source: "walk-in" });
       showToast("Inquiry added to the pipeline.", "success");
-      await queryClient.invalidateQueries();
+      // Audit 27 Dec 2026: list/counts stayed stale (All 0) until reload.
+      await queryClient.refetchQueries({ queryKey: ["admissions-portal"] });
     } catch (err: any) {
       const message = extractErrorMessage(err, "Could not add the inquiry. Please check the details and try again.");
       setInquiryError(message);

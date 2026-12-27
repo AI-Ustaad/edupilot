@@ -10,6 +10,7 @@ import { useStaff } from "@/hooks/useStaff";
 import { useToast } from "@/components/ToastProvider";
 import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
 import { normalizePersonName } from "@/lib/utils/normalization";
+import ConfirmDeleteModal from "@/components/ui/ConfirmDeleteModal";
 
 // 🛡️ Natural Sorting Logic (Prep, Class 1, Class 2, Class 10)
 const sortClasses = (a: any, b: any) => {
@@ -47,6 +48,7 @@ export default function ClassesManagementPage() {
   const [newClass, setNewClass] = useState("");
   const [newSection, setNewSection] = useState("");
   const [error, setError] = useState("");
+  const [sectionToDelete, setSectionToDelete] = useState<string | null>(null);
 
   // Dynamic student counts
   const studentCounts = useMemo(() => {
@@ -149,11 +151,7 @@ export default function ClassesManagementPage() {
     );
   };
 
-  const handleDelete = (id: string) => {
-    if (confirm("Are you sure? This will archive the section.")) {
-      deleteMutation.mutate(id);
-    }
-  };
+  const handleDelete = (id: string) => setSectionToDelete(id);
 
   return (
     <RequirePermission permissions={[PERMISSIONS.settings.manage]}>
@@ -374,6 +372,14 @@ export default function ClassesManagementPage() {
           )}
         </div>
       </div>
+      <ConfirmDeleteModal
+        isOpen={!!sectionToDelete}
+        title="Archive Section"
+        description="Are you sure? This will archive the section."
+        isDeleting={deleteMutation.isPending}
+        onConfirm={() => { if (sectionToDelete) deleteMutation.mutate(sectionToDelete, { onSettled: () => setSectionToDelete(null) }); }}
+        onCancel={() => setSectionToDelete(null)}
+      />
     </RequirePermission>
   );
 }

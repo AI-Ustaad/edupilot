@@ -52,6 +52,23 @@ export const useSetCurrentAcademicYear = () => {
   });
 };
 
+export const useDeleteAcademicYear = () => {
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const tenantId = user?.tenantId || "unknown";
+  const { showToast } = useToast();
+  return useMutation({
+    mutationFn: async (id: string) => apiClient.delete(`/academic-year/${id}`),
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ["academicYears", tenantId] });
+      await queryClient.invalidateQueries({ queryKey: ["currentAcademicYear", tenantId] });
+      showToast("Academic year deleted.", "success");
+    },
+    onError: (err: any) =>
+      showToast(extractErrorMessage(err, "Failed to delete the academic year."), "error"),
+  });
+};
+
 // 3. Audit Logs
 export const useAuditLogs = (search = "") => {
   const { user } = useAuth();

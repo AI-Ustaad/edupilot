@@ -199,6 +199,23 @@ export class MarksService implements IMarksService {
     await this.audit.log({ action: "skill.recorded", userId, tenantId, entityId: parsed.studentId, entityType: "skill", metadata: { studentId: parsed.studentId, subject: parsed.subject, term: parsed.term, skills: parsed.skills } });
   }
 
+  /** Audit 27 Dec 2026: skills had no delete. Remove the named skill
+   * key from every marks doc of the student (tenant-scoped). */
+  async deleteSkill(tenantId: string, studentId: string, skill: string, userId: string): Promise<number> {
+    const docs = await this.repo.findWithFilters(tenantId, { studentId });
+    let changed = 0;
+    for (const doc of docs as any[]) {
+      if (doc.skills && Object.prototype.hasOwnProperty.call(doc.skills, skill)) {
+        const next = { ...doc.skills };
+        delete next[skill];
+        await this.repo.upsert(doc.id, { skills: next, updatedBy: userId }, tenantId);
+        changed += 1;
+      }
+    }
+    await this.audit.log({ action: "skill.deleted", userId, tenantId, entityId: studentId, entityType: "skill", metadata: { studentId, skill, changed } });
+    return changed;
+  }
+
   async getSkills(tenantId: string, studentId: string, term?: string): Promise<Record<string, number>[]> {
     return this.repo.findSkills(tenantId, studentId, term);
   }

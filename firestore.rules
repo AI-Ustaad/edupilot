@@ -25,15 +25,15 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isAuthenticated() && getUserRole() == 'admin';
+      return isAuthenticated() && (getUserRole() == 'admin' || getUserRole() == 'schoolAdmin' || getUserRole() == 'principal');
     }
 
     function isSuperAdmin() {
-      return isAuthenticated() && (getUserRole() == 'superAdmin' || getUserRole() == 'super_admin');
+      return isAuthenticated() && (getUserRole() == 'superAdmin' || getUserRole() == 'super_admin' || getUserRole() == 'super-admin');
     }
 
     function isStaff() {
-      return isAuthenticated() && (getUserRole() == 'admin' || getUserRole() == 'teacher' || getUserRole() == 'staff');
+      return isAuthenticated() && (getUserRole() == 'admin' || getUserRole() == 'schoolAdmin' || getUserRole() == 'principal' || getUserRole() == 'superAdmin' || getUserRole() == 'super_admin' || getUserRole() == 'super-admin' || getUserRole() == 'teacher' || getUserRole() == 'staff');
     }
 
     // Users collection - users can read their own data, admins can read tenant users.

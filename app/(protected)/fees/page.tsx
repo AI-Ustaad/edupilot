@@ -204,7 +204,7 @@ export default function FeesPage() {
       const cls = formatClassLabel(s.classGrade || "");
       const sec = cleanSectionName(s.section || "A");
       const month = selectedMonth;
-      const amount = s.monthlyFee ? Number(s.monthlyFee) : 5000;
+      const amount = s.monthlyFee === undefined || s.monthlyFee === null || s.monthlyFee === "" ? 5000 : Number(s.monthlyFee) || 0;
       const amountPaid = 0;
       const status = "PENDING";
       const receipt = "";
@@ -620,7 +620,7 @@ export default function FeesPage() {
                                 studentSection,
                                 rollNumber,
                                 displayAmount,
-                                receiptNumber: fee.receiptNumber || "RCP-202611-UWW1LV",
+                                receiptNumber: fee.receiptNumber || fee.paymentDetails?.receiptNumber || fee.financial?.receiptNumber || "—",
                                 date: fee.paidAt || fee.createdAt || "2026-11-20",
                               })}
                               className="text-blue-600 hover:text-blue-800 bg-blue-50 hover:bg-blue-100 px-2.5 py-1.5 rounded-lg transition flex items-center gap-1 text-xs font-bold"

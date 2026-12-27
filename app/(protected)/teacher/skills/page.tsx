@@ -1,11 +1,12 @@
 "use client";
 import { useState, useMemo } from "react";
-import { Loader2, UserCheck, Star, History } from "lucide-react";
+import { Loader2, UserCheck, Star, History, Trash2 } from "lucide-react";
+import ConfirmDeleteModal from "@/components/ui/ConfirmDeleteModal";
 import RequirePermission from "@/components/RequirePermission";
 import { useClasses } from "@/hooks/useClasses";
 import { useSections } from "@/hooks/useSections";
 import { useStudents } from "@/hooks/useStudents";
-import { useRecordSkill, useSkills } from "@/hooks/useTeacher";
+import { useRecordSkill, useSkills, useDeleteSkill } from "@/hooks/useTeacher";
 import { extractUniqueClasses, CANONICAL_SUBJECTS } from "@/lib/utils/formatClassLabel";
 
 // Same term list as the Exams page — skills are stored per student/term/subject.
@@ -31,6 +32,8 @@ export default function SkillsPage() {
   // The page previously posted to /behavior, so no skill was ever saved and
   // the Audit Center showed a phantom second behavior entry instead.
   const recordMutation = useRecordSkill();
+  const deleteSkillMutation = useDeleteSkill();
+  const [skillToDelete, setSkillToDelete] = useState<string | null>(null);
   // B13 (N10) — visible history: the skills actually stored for this student.
   const { data: skillsData = [], isLoading: skillsLoading } = useSkills(studentId || undefined);
   const skillHistory = useMemo(() => {
@@ -147,8 +150,13 @@ export default function SkillsPage() {
                 {skillHistory.map((row, idx) => (
                   <li key={`${row.skill}-${idx}`} className="py-3 flex items-center justify-between gap-4">
                     <p className="text-sm font-bold text-gray-800">{row.skill}</p>
-                    <span className={`text-sm font-black px-3 py-1 rounded-full ${row.points > 0 ? "bg-green-50 text-green-700" : row.points < 0 ? "bg-red-50 text-red-700" : "bg-gray-100 text-gray-700"}`}>
-                      {row.points > 0 ? `+${row.points}` : row.points}
+                    <span className="flex items-center gap-2">
+                      <span className={`text-sm font-black px-3 py-1 rounded-full ${row.points > 0 ? "bg-green-50 text-green-700" : row.points < 0 ? "bg-red-50 text-red-700" : "bg-gray-100 text-gray-700"}`}>
+                        {row.points > 0 ? `+${row.points}` : row.points}
+                      </span>
+                      <button type="button" aria-label={`Delete skill ${row.skill}`} className="text-red-500 hover:text-red-700" onClick={() => setSkillToDelete(row.skill)}>
+                        <Trash2 size={16} />
+                      </button>
                     </span>
                   </li>
                 ))}
@@ -157,6 +165,14 @@ export default function SkillsPage() {
           </div>
         )}
       </div>
+      <ConfirmDeleteModal
+        isOpen={!!skillToDelete}
+        title="Delete Skill"
+        itemName={skillToDelete || undefined}
+        isDeleting={deleteSkillMutation.isPending}
+        onConfirm={() => { if (skillToDelete && studentId) deleteSkillMutation.mutate({ studentId, skill: skillToDelete }, { onSettled: () => setSkillToDelete(null) }); }}
+        onCancel={() => setSkillToDelete(null)}
+      />
     </RequirePermission>
   );
 }

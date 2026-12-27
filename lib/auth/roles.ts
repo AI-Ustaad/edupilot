@@ -24,7 +24,7 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
     // Set Current action on academicYear.update, but no role held any
     // academicYear.* permission — even admin got 403 (same bug class
     // as B11/syllabus). Admin-only; no other role holds these.
-    "academicYear.view", "academicYear.create", "academicYear.update", "academicYear.manage",
+    "academicYear.view", "academicYear.create", "academicYear.update", "academicYear.delete", "academicYear.manage",
     "billing.view", "billing.create", "billing.update", "billing.manage",
     "users.view", "users.create", "users.update", "users.delete",
     "audit.view",
@@ -34,7 +34,7 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
     // Same bug class as B11/syllabus — the Transport admin page and its
     // API routes gate on these, so the role must hold them.
     "transport.view", "transport.create", "transport.update", "transport.delete", "transport.mark", "transport.manage",
-    "homework.create", "homework.view", "homework.delete",
+    "homework.create", "homework.view", "homework.update", "homework.delete",
     "assignments.view", "assignments.create", "assignments.grade", "assignments.delete",
     "quizzes.view", "quizzes.create", "quizzes.grade", "quizzes.delete",
     "lessonPlans.create", "lessonPlans.view", "lessonPlans.delete",
@@ -108,7 +108,7 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
     "classes.view",
     "attendance.view", "attendance.create", "attendance.update", "attendance.mark",
     "dashboard.view", "analytics.view",
-    "homework.create", "homework.view", "homework.delete",
+    "homework.create", "homework.view", "homework.update", "homework.delete",
     "assignments.view", "assignments.create", "assignments.grade", "assignments.delete",
     "quizzes.view", "quizzes.create", "quizzes.delete",
     "lessonPlans.create", "lessonPlans.view", "lessonPlans.delete",
@@ -154,5 +154,12 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
 ROLE_PERMISSIONS.schoolAdmin = [...ROLE_PERMISSIONS.admin];
 ROLE_PERMISSIONS.superAdmin = [...ROLE_PERMISSIONS.admin];
 ROLE_PERMISSIONS.super_admin = [...ROLE_PERMISSIONS.admin];
+// Audit 27 Dec 2026: "super-admin" (hyphen) and "principal" are known
+// administrator spellings (menu normalizer + rbac-guard accept them) but
+// had NO entry here, so server withPermission and client usePermission
+// returned zero permissions — Student 360 showed "Access Denied – admin
+// role required" to a signed-in admin.
+ROLE_PERMISSIONS["super-admin"] = [...ROLE_PERMISSIONS.admin];
+ROLE_PERMISSIONS.principal = [...ROLE_PERMISSIONS.admin];
 
 export type Role = keyof typeof ROLE_PERMISSIONS;

@@ -10,6 +10,7 @@ import { useCurrentAcademicYear } from "@/hooks/useCurrentAcademicYear";
 import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
 import { calculateGrade, getGradeBadgeClasses, calculateGpaForGrades } from "@/lib/utils/grading";
 import { downloadStudentReportPDF, downloadAllStudentsReportPDF } from "@/lib/utils/reportCardPdf";
+import { remarkForPercentage } from "@/lib/report/remarks";
 import apiClient from "@/lib/api/client";
 import { safeArray } from "@/lib/api/safeResponse";
 
@@ -496,7 +497,7 @@ export default function ResultsPage() {
                     <p className="text-xs text-gray-400 uppercase font-bold mb-2">Class Teacher&apos;s Remarks</p>
                     <div className="border border-slate-200 bg-slate-50/50 rounded-xl p-3 min-h-[60px]">
                       <p className="text-xs text-gray-700 italic">
-                        {activeReport.marks?.[0]?.teacherComment || "Excellent performance. Demonstrated thorough subject comprehension and consistent academic dedication."}
+                        {activeReport.marks?.[0]?.teacherComment || remarkForPercentage(activeReport.percentage)}
                       </p>
                     </div>
                   </div>

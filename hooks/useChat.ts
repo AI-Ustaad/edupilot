@@ -1,6 +1,7 @@
 // hooks/useChat.ts
 import { useEffect, useState } from "react";
-import { collection, query, where, onSnapshot, orderBy, limitToLast, addDoc, serverTimestamp } from "firebase/firestore";
+import { collection, query, where, onSnapshot, orderBy, limitToLast } from "firebase/firestore";
+import apiClient from "@/lib/api/client";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/context/AuthContext";
 import { logger } from "@/lib/logger/logger";
@@ -63,23 +64,20 @@ export const useSendMessage = () => {
     meta?: { teacherId?: string; parentId?: string }
   ) => {
     if (!user?.uid || !text.trim()) return;
+    if (!receiverId) {
+      throw new Error("This parent has no portal account yet, so chat cannot reach them.");
+    }
 
-    const chatId = [user.uid, receiverId].sort().join("_");
-
-    await addDoc(collection(db, "chat_messages"), {
-      chatId,
-      senderId: user.uid,
-      senderRole: user.role,
-      senderUid: user.uid,
+    // Audit 27 Dec 2026: client-side addDoc failed ("Failed to send
+    // message", nothing persisted) — Firestore rules reject the write
+    // for admin role spellings / missing receiver. Send through the
+    // API route (Admin SDK) which validates and persists server-side;
+    // the realtime listener still delivers it to both sides.
+    await apiClient.post("/chat", {
       receiverId,
-      // Thread fields so the parent's API history load (filter parentId)
-      // finds school replies too — without them only parent-sent messages
-      // carry parentId and replies stay invisible to the parent.
+      text: text.trim(),
       teacherId: meta?.teacherId || user.uid,
       parentId: meta?.parentId || receiverId,
-      text: text.trim(),
-      tenantId: user.tenantId,
-      createdAt: serverTimestamp(),
     });
   };
 

@@ -63,20 +63,25 @@ export default function PromoteStudentsPage() {
 
   const normClass = (c: any) => String(c || "").replace(/^Class\s*/i, "").trim().toLowerCase();
 
-  // Dynamic Class Options strictly restricted to canonical 1..10
+  // Audit 27 Dec 2026: custom/test classes (e.g. TEST Class) were
+  // filtered out, so their students could never be promoted. Numeric
+  // classes keep canonical "1".."10" values; custom class labels are
+  // appended as-is.
   const availableClasses = useMemo(() => {
     const extracted = extractUniqueClasses(classesData);
-    if (extracted && extracted.length > 0) {
-      const filtered = extracted
-        .map(c => c.replace(/\D/g, ""))
-        .filter(c => {
-          const num = parseInt(c, 10);
-          return !isNaN(num) && num >= 1 && num <= 10;
-        })
-        .sort((a, b) => parseInt(a, 10) - parseInt(b, 10));
-      if (filtered.length > 0) return filtered;
+    const numeric = new Set<string>();
+    const custom: string[] = [];
+    for (const c of extracted) {
+      const digits = c.replace(/\D/g, "");
+      const num = parseInt(digits, 10);
+      const isCanonical = /^Class\s*\d+$/i.test(c.trim()) && num >= 1 && num <= 10;
+      if (isCanonical) numeric.add(String(num));
+      else if (c.trim()) custom.push(c.trim());
     }
-    return CANONICAL_CLASSES;
+    const ordered = [...numeric].sort((a, b) => parseInt(a, 10) - parseInt(b, 10));
+    return ordered.length > 0 || custom.length > 0
+      ? [...ordered, ...custom.sort((a, b) => a.localeCompare(b))]
+      : CANONICAL_CLASSES;
   }, [classesData]);
 
   // Filter students by fromClass and fromSection (normalized and sorted numerically by roll number)

@@ -8,6 +8,7 @@
 import jsPDF from "jspdf";
 import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
 import { calculateGrade, calculateGpaForGrades } from "@/lib/utils/grading";
+import { remarkForPercentage } from "@/lib/report/remarks";
 
 export interface ReportCardSubject {
   subject: string;
@@ -225,7 +226,7 @@ export function buildStudentReportCardDoc(
   doc.setFont("helvetica", "normal");
   doc.setFontSize(10);
   doc.setTextColor(30, 41, 59);
-  const comment = marksList[0]?.teacherComment || "Excellent performance. Demonstrated thorough subject comprehension and consistent academic dedication.";
+  const comment = marksList[0]?.teacherComment || remarkForPercentage(data.percentage);
   doc.text(comment, 24, currentY + 14, { maxWidth: 162 });
 
   currentY += 45;

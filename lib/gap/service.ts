@@ -114,6 +114,7 @@ export async function gapInsights(tenantId: string) {
   const batches = await new BaseRepository<any>("gap_academy_batches").findAll(tenantId).catch(() => []);
   const tests = await new BaseRepository<any>("gap_academy_tests").findAll(tenantId).catch(() => []);
   const lectures = await new BaseRepository<any>("gap_academy_lectures").findAll(tenantId).catch(() => []);
+  const promises = await new BaseRepository<any>("gap_promise_to_pay").findAll(tenantId).catch(() => []);
   return {
     settings,
     email: emailStatus(),
@@ -149,8 +150,10 @@ export async function gapInsights(tenantId: string) {
       scheme,
     },
     compliance: compliance.map((c: any) => ({ ...c, computedStatus: complianceStatus(c) })),
+    promises,
     academy: {
       batches, tests: tests.map((t: any) => ({ ...t, rankings: rankTestSeries(t.results || []) })),
+      lectures,
       lecturePay: perLecturePay(lectures as any[]),
     },
   };

@@ -36,8 +36,9 @@ export default function TeacherChatPage() {
         teacherId: user?.uid,
         parentId: selectedStudent.parentId,
       });
-    } catch (err) {
-      alert("Failed to send message");
+    } catch (err: any) {
+      setInput(msgText);
+      alert(err?.response?.data?.message || err?.message || "Failed to send message");
     }
   };
 

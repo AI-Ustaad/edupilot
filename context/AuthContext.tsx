@@ -31,7 +31,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshUser = async () => {
     try {
-      const res = await apiClient.get("/auth/me");
+      // Audit 27 Dec 2026: direct navigation (e.g. OCR Admission) sat on
+      // "Authenticating User..." >10s. Bound the session probe so the
+      // layout reaches an explicit state instead of an endless spinner.
+      const res = await apiClient.get("/auth/me", { timeout: 8000 });
       const userData = safeObject(res);
       setUser(userData);
       return userData as UserType;
