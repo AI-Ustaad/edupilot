@@ -30,6 +30,9 @@ const config: Config.InitialOptions = {
   transformIgnorePatterns: ['/node_modules/(?!(jose)/)'],
   moduleNameMapper: {
     '^@/(.*)$': '<rootDir>/$1',
+    // @serwist/next is ESM-only (import.meta) and next.config.js
+    // requires it; stub it for suites that load next.config.js.
+    '^@serwist/next$': '<rootDir>/__mocks__/serwist-next.js',
   },
   setupFiles: ['<rootDir>/test-setup.ts'],
   setupFilesAfterEnv: ['<rootDir>/__tests__/setup.ts'],

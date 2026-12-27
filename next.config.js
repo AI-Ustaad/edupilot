@@ -1,5 +1,21 @@
 const withNextIntl = require("next-intl/plugin")("./i18n/request.ts");
 
+// PWA: Serwist (@serwist/next) replaces next-pwa 5.6 (27 Dec 2026
+// toolchain branch). Backup note: next-pwa was only a package.json
+// dependency — it was never wired into this config; the live offline
+// shell was the hand-written public/sw.js (public/sw.js.disabled is
+// the older copy). Serwist now compiles app/sw.ts to public/sw.js at
+// build time (already gitignored) and registers it automatically.
+// Disabled in development so HMR is never served stale.
+const withSerwist = require("@serwist/next").default({
+  swSrc: "app/sw.ts",
+  swDest: "public/sw.js",
+  // Also disabled under Storybook: @storybook/nextjs loads this
+  // config and the Serwist webpack plugin breaks its builder.
+  disable:
+    process.env.NODE_ENV === "development" || !!process.env.STORYBOOK,
+});
+
 // T9 — Content-Security-Policy in Report-Only mode first. The policy is
 // NOT enforced yet: violations are reported (to Sentry's security endpoint
 // by default, or CSP_REPORT_URI when set) so the allow-list can be tuned
@@ -83,7 +99,7 @@ const nextConfig = {
   },
 };
 
-module.exports = withNextIntl(nextConfig);
+module.exports = withSerwist(withNextIntl(nextConfig));
 
 // =========================================================
 // 🚨 Sentry Configuration (مستقبل میں Use کرنے کے لیے تیار)
