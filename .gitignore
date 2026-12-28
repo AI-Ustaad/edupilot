@@ -14,3 +14,6 @@ build
 .env.local
 *.tsbuildinfo
 .kilo/
+
+# Generated PWA icons (scripts/generate-pwa-icons.mjs, prebuild/pretest)
+public/icons/*.png
