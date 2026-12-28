@@ -1,0 +1,25 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "app/**/page.tsx",
+    "app/**/layout.tsx",
+    "app/**/route.ts",
+    "middleware.ts",
+    "instrumentation.ts",
+    "playwright.config.ts",
+    "e2e/**/*.spec.ts",
+    ".storybook/main.ts",
+    "app/sw.ts"
+  ],
+  "ignore": [
+    "public/**",
+    ".next/**"
+  ],
+  "ignoreDependencies": [
+    "@lhci/cli",
+    "axe-core"
+  ],
+  "project": [
+    "**/*.{ts,tsx}"
+  ]
+}

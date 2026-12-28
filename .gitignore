@@ -17,3 +17,5 @@ build
 
 # Generated PWA icons (scripts/generate-pwa-icons.mjs, prebuild/pretest)
 public/icons/*.png
+# Serwist-generated service worker (from app/sw.ts)
+public/sw.js
