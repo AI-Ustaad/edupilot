@@ -7,7 +7,7 @@ import { extractErrorMessage } from "@/lib/api/errorMessage";
 import { buildFeeStructurePayload, validateFeeAmountInput } from "@/lib/validation/fee-structure";
 import {
   Sliders, ArrowLeft, Save, Loader2, CheckCircle,
-  DollarSign, Shield, Layers, Tag, Percent, RefreshCw,
+  DollarSign, Shield, Layers, Tag, Percent, RefreshCw, Plus, Trash2,
 } from "lucide-react";
 import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
@@ -63,6 +63,7 @@ export default function FeeStructurePage() {
     { name: "Transport Fee", feeType: "Transport", amount: "3000", frequency: "Monthly" },
   ]);
 
+  const [deletedCategories, setDeletedCategories] = useState<string[]>([]);
   const [discounts, setDiscounts] = useState<DiscountPolicy[]>([
     { name: "Sibling Discount", percentage: 20, type: "percentage" },
     { name: "Need-Based Scholarship", percentage: 50, type: "percentage" },
@@ -107,7 +108,7 @@ export default function FeeStructurePage() {
             }))
           );
         }
-        if (data?.categories && data.categories.length > 0) {
+        if (Array.isArray(data?.categories)) {
           setCategories(
             data.categories.map((cat: any) => ({
               name: cat.name,
@@ -160,6 +161,26 @@ export default function FeeStructurePage() {
     });
   };
 
+  const handleAddCategory = () => {
+    setCategories((prev) => {
+      let n = prev.length + 1;
+      while (prev.some((c) => c.name === `New Category ${n}`)) n += 1;
+      return [...prev, { name: `New Category ${n}`, feeType: "Other", amount: "1000", frequency: "Monthly" }];
+    });
+  };
+
+  const handleDeleteCategory = (index: number) => {
+    setCategories((prev) => {
+      const removed = prev[index];
+      if (removed) setDeletedCategories((d) => [...d, removed.name]);
+      return prev.filter((_, i) => i !== index);
+    });
+  };
+
+  const handleCategoryNameChange = (index: number, val: string) => {
+    setCategories((prev) => prev.map((c, i) => (i === index ? { ...c, name: val } : c)));
+  };
+
   const handleDiscountChange = (index: number, val: string) => {
     const num = Math.min(100, Math.max(0, Number(val) || 0));
     setDiscounts((prev) => {
@@ -188,8 +209,10 @@ export default function FeeStructurePage() {
       await apiClient.post("/fees/structure", {
         classFees: payload.classFees,
         categories: payload.categories,
+        deletedCategories,
         discounts,
       });
+      setDeletedCategories([]);
       setSuccess("Fee structure saved successfully! Active student fees updated.");
       setTimeout(() => setSuccess(""), 4000);
     } catch (err: any) {
@@ -324,11 +347,19 @@ export default function FeeStructurePage() {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
               {categories.map((cat, idx) => (
                 <div key={cat.name} className="border border-gray-200 rounded-xl p-4 bg-gray-50/50 hover:bg-white transition space-y-2">
-                  <div className="flex justify-between items-start">
-                    <span className="font-bold text-gray-900 text-sm">{cat.name}</span>
-                    <span className="text-[10px] bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-bold">
+                  <div className="flex justify-between items-start gap-2">
+                    <input
+                      value={cat.name}
+                      onChange={(e) => handleCategoryNameChange(idx, e.target.value)}
+                      aria-label="Category name"
+                      className="font-bold text-gray-900 text-sm bg-transparent border-b border-transparent hover:border-gray-300 focus:border-green-500 outline-none w-full"
+                    />
+                    <span className="text-[10px] bg-green-100 text-green-700 px-2 py-0.5 rounded-full font-bold shrink-0">
                       {cat.frequency}
                     </span>
+                    <button type="button" onClick={() => handleDeleteCategory(idx)} aria-label={`Delete ${cat.name}`} className="text-red-500 hover:text-red-700 shrink-0">
+                      <Trash2 size={16} />
+                    </button>
                   </div>
                   <div className="flex items-center gap-2">
                     <span className="text-sm font-bold text-gray-400">Rs.</span>
@@ -350,6 +381,9 @@ export default function FeeStructurePage() {
                 </div>
               ))}
             </div>
+            <button type="button" onClick={handleAddCategory} className="flex items-center gap-2 text-sm font-bold text-green-700 bg-green-50 hover:bg-green-100 border border-green-200 rounded-xl px-4 py-2">
+              <Plus size={16} /> Add Category
+            </button>
           </div>
 
           {/* Card 3: Concessions & Discounts */}

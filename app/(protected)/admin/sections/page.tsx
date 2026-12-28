@@ -8,6 +8,7 @@ import { useToast } from "@/components/ToastProvider";
 import { Plus, Trash2, UserCheck, Layers, BookOpen, Users, Loader2 } from "lucide-react";
 import apiClient from "@/lib/api/client";
 import { formatClassLabel } from "@/lib/utils/formatClassLabel";
+import ConfirmDeleteModal from "@/components/ui/ConfirmDeleteModal";
 
 const TABS = ["Class Overview", "Section Management", "Teacher Allocation"];
 
@@ -27,6 +28,7 @@ export default function SectionsPage() {
   // Allocation State (classId -> teacherId)
   const [allocations, setAllocations] = useState<Record<string, string>>({});
   const [savingAllocationId, setSavingAllocationId] = useState<string | null>(null);
+  const [sectionToDelete, setSectionToDelete] = useState<{ id: string; label: string } | null>(null);
 
   const existingClasses = Array.from(new Set(classes.map((c: any) => c.classGrade as string))).filter(Boolean);
 
@@ -52,14 +54,15 @@ export default function SectionsPage() {
     }
   };
 
-  const handleDeleteSection = async (id: string, label: string) => {
-    if (!confirm(`Are you sure you want to delete ${label}?`)) return;
+  const handleDeleteSection = (id: string, label: string) => setSectionToDelete({ id, label });
+  const confirmDeleteSection = async () => {
+    if (!sectionToDelete) return;
     try {
-      await deleteClassMutation.mutateAsync(id);
-      showToast(`${label} deleted successfully!`, "success");
+      await deleteClassMutation.mutateAsync(sectionToDelete.id);
+      showToast(`${sectionToDelete.label} deleted successfully!`, "success");
     } catch (err: any) {
       showToast(err?.message || "Failed to delete section.", "error");
-    }
+    } finally { setSectionToDelete(null); }
   };
 
   const handleSaveAllocation = async (classId: string, teacherId: string) => {
@@ -324,6 +327,14 @@ export default function SectionsPage() {
           )}
         </div>
       </div>
+      <ConfirmDeleteModal
+        isOpen={!!sectionToDelete}
+        title="Delete Section"
+        itemName={sectionToDelete?.label}
+        isDeleting={deleteClassMutation.isPending}
+        onConfirm={confirmDeleteSection}
+        onCancel={() => setSectionToDelete(null)}
+      />
     </RequirePermission>
   );
 }

@@ -94,6 +94,9 @@ export default function NotificationsDropdown() {
                 ))
               )}
             </div>
+            <div className="p-3 border-t border-gray-100 bg-gray-50 text-[11px] text-gray-400 font-medium">
+              System notifications appear here automatically (fees, leave, admissions). There is no manual create — use Alerts to message parents.
+            </div>
           </motion.div>
         )}
       </AnimatePresence>

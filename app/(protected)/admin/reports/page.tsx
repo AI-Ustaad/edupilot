@@ -9,6 +9,7 @@ import { safeArray, safeObject } from "@/lib/api/safeResponse";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/components/ToastProvider";
 import { TableSkeleton } from "@/components/Skeletons";
+import { formatDateValue } from "@/lib/date";
 
 // Report builder + scheduled reports + early-warning analytics (Top 10 #10).
 // Saved definitions produce CSV reports on demand (Run / Download) or on a
@@ -335,7 +336,7 @@ export default function ReportsPage() {
                 <tbody>
                   {runs.map((r: any) => (
                     <tr key={r.id} className="border-b">
-                      <td className="py-2 pr-2">{r.createdAt ? String(r.createdAt).slice(0, 10) : "—"}</td>
+                      <td className="py-2 pr-2">{formatDateValue(r.createdAt)}</td>
                       <td className="py-2 pr-2">{r.definitionName}</td>
                       <td className="py-2 pr-2">{r.triggeredBy}</td>
                       <td className="py-2 pr-2">{r.rowCount}</td>

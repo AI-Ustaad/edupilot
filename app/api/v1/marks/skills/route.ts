@@ -35,3 +35,18 @@ export const GET = withErrorHandler(
     )
   )
 );
+
+export const DELETE = withErrorHandler(
+  withAuth(
+    withTenant(
+      withPermission(PERMISSIONS.marks.update)(async (req: Request, { tenantId, user }: TenantContext) => {
+        const { searchParams } = new URL(req.url);
+        const studentId = searchParams.get("studentId");
+        const skill = searchParams.get("skill");
+        if (!studentId || !skill) return createApiResponse(400, null, "Student ID and skill required");
+        const changed = await marksService.deleteSkill(tenantId, studentId, skill, user.uid);
+        return createApiResponse(200, { deleted: skill, changed });
+      })
+    )
+  )
+);

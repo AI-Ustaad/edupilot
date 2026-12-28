@@ -1,12 +1,12 @@
 "use client";
 import { useState, useMemo } from "react";
-import { Loader2, Send, Calendar, CheckCircle, Trash2 } from "lucide-react";
+import { Loader2, Send, Calendar, CheckCircle, Trash2, Pencil, X } from "lucide-react";
 import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useClasses } from "@/hooks/useClasses";
 import { useSections } from "@/hooks/useSections";
 import { useSettings } from "@/hooks/useSettings";
-import { useHomework, useCreateHomework, useDeleteHomework } from "@/hooks/useHomework";
+import { useHomework, useCreateHomework, useDeleteHomework, useUpdateHomework } from "@/hooks/useHomework";
 import { extractUniqueClasses } from "@/lib/utils/formatClassLabel";
 import ConfirmDeleteModal from "@/components/ui/ConfirmDeleteModal";
 
@@ -40,9 +40,31 @@ export default function TeacherHomeworkPage() {
   const { data: assignments = [], isLoading: listLoading } = useHomework();
   const createMutation = useCreateHomework();
   const deleteMutation = useDeleteHomework(); // 🚀 Delete Hook
+  const updateMutation = useUpdateHomework();
+  const [editingId, setEditingId] = useState<string | null>(null);
+
+  const handleEdit = (a: any) => {
+    setEditingId(a.id);
+    setForm({
+      title: a.title || "",
+      description: a.description || "",
+      classGrade: a.classGrade || "",
+      section: a.section || "",
+      subject: a.subject || "",
+      dueDate: a.dueDate ? String(a.dueDate).slice(0, 10) : "",
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (editingId) {
+      updateMutation.mutate(
+        { id: editingId, data: { title: form.title, description: form.description, classGrade: form.classGrade, section: form.section, subject: form.subject, dueDate: form.dueDate || undefined } },
+        { onSuccess: () => { setSuccess("Homework updated successfully!"); setEditingId(null); setForm({ ...form, title: "", description: "", dueDate: "" }); setTimeout(() => setSuccess(""), 3000); } }
+      );
+      return;
+    }
     createMutation.mutate(
       { title: form.title, description: form.description, classGrade: form.classGrade, section: form.section, subject: form.subject, dueDate: form.dueDate || undefined },
       {
@@ -96,9 +118,16 @@ export default function TeacherHomeworkPage() {
             </div>
           </div>
           <textarea placeholder="Description" rows={3} value={form.description} onChange={e => setForm({ ...form, description: e.target.value })} className="w-full bg-gray-50 border rounded-xl p-3" required />
-          <button type="submit" disabled={createMutation.isPending} className="bg-blue-600 text-white px-6 py-3 rounded-xl font-bold flex items-center gap-2 disabled:opacity-50">
-            {createMutation.isPending ? <Loader2 className="animate-spin" size={18} /> : <Send size={18} />} Post Homework
-          </button>
+          <div className="flex gap-3">
+            <button type="submit" disabled={createMutation.isPending || updateMutation.isPending} className="bg-blue-600 text-white px-6 py-3 rounded-xl font-bold flex items-center gap-2 disabled:opacity-50">
+              {(createMutation.isPending || updateMutation.isPending) ? <Loader2 className="animate-spin" size={18} /> : <Send size={18} />} {editingId ? "Save Changes" : "Post Homework"}
+            </button>
+            {editingId && (
+              <button type="button" onClick={() => { setEditingId(null); setForm({ ...form, title: "", description: "", dueDate: "" }); }} className="bg-gray-100 text-gray-700 px-5 py-3 rounded-xl font-bold flex items-center gap-2">
+                <X size={18} /> Cancel edit
+              </button>
+            )}
+          </div>
         </form>
       </RequirePermission>
 
@@ -122,6 +151,13 @@ export default function TeacherHomeworkPage() {
                   <p className="text-sm text-gray-600">{a.description}</p>
                 </div>
                 <RequirePermission permissions={[PERMISSIONS.homework.create]}>
+                  <button
+                    onClick={() => handleEdit(a)}
+                    aria-label={`Edit ${a.title}`}
+                    className="text-blue-600 hover:bg-blue-50 p-2 rounded-lg transition"
+                  >
+                    <Pencil size={16}/>
+                  </button>
                   <button 
                     onClick={() => handleDelete(a.id, a.title)} 
                     className="text-red-500 hover:bg-red-50 p-2 rounded-lg transition disabled:opacity-50"

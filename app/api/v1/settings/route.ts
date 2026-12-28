@@ -43,7 +43,13 @@ export const PUT = withErrorHandler(
         const repo = new ConfigurationRepository();
         const existingConfig = await repo.getConfiguration(tenantId);
 
-        const currentGrades = existingConfig?.academic?.classes?.length
+        // Audit 27 Dec 2026: the Curriculum Settings page PUTs
+        // { subjects: [...] } / { classes: [...] }, but this handler
+        // ignored the body and re-saved the existing config — the UI
+        // toasted "Settings updated!" while nothing persisted. Honour
+        // body subjects/classes when present, preserving each existing
+        // class's scheme of study by name.
+        const existingGrades = existingConfig?.academic?.classes?.length
           ? existingConfig.academic.classes.map((c) => ({
               id: c.id,
               name: c.name,
@@ -61,11 +67,42 @@ export const PUT = withErrorHandler(
               },
             ];
 
-        const currentSubjects = existingConfig?.academic?.subjects?.length
+        const currentGrades = Array.isArray(body.classes) && body.classes.length > 0
+          ? body.classes
+              .map((c: any) => {
+                const name = String(c?.name || c?.classGrade || "").trim();
+                if (!name) return null;
+                const existing = existingGrades.find(
+                  (g) => g.name.toLowerCase() === name.toLowerCase()
+                );
+                return existing
+                  ? { ...existing, name }
+                  : {
+                      id: `grade_${name.toLowerCase().replace(/[^a-z0-9]+/g, "_")}`,
+                      name,
+                      level: c?.level || "Primary",
+                      schemeOfStudy: { subjects: [] as { name: string }[] },
+                    };
+              })
+              .filter(Boolean)
+          : existingGrades;
+
+        const existingSubjects = existingConfig?.academic?.subjects?.length
           ? existingConfig.academic.subjects.map((s) =>
               typeof s === "string" ? { id: s, name: s } : s
             )
           : [{ id: "sub_eng", name: "English" }, { id: "sub_math", name: "Mathematics" }];
+
+        const currentSubjects = Array.isArray(body.subjects) && body.subjects.length > 0
+          ? Array.from(
+              new Map(
+                body.subjects
+                  .map((s: any) => String(typeof s === "string" ? s : s?.name || "").trim())
+                  .filter(Boolean)
+                  .map((name: string) => [name.toLowerCase(), { id: name, name }])
+              ).values()
+            )
+          : existingSubjects;
 
         const currentLevels = existingConfig?.academic?.levels?.length
           ? existingConfig.academic.levels

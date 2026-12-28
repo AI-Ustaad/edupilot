@@ -57,9 +57,10 @@ export const GET = withErrorHandler(
         return { classGrade: d.classGrade, amount: found ? Number(found.amount) : d.amount };
       });
 
-      const categories = existing.filter((item: any) => !item.classGrade && item.feeType).length > 0
-        ? existing.filter((item: any) => !item.classGrade && item.feeType)
-        : DEFAULT_CATEGORIES;
+      // Audit 27 Dec 2026: once a tenant has saved a structure, an empty
+      // category list means the admin deleted them all — never resurrect
+      // the defaults.
+      const categories = existing.filter((item: any) => !item.classGrade && item.feeType);
 
       const discountsItem = existing.find((item: any) => item.name === "discounts_config");
       const discounts = discountsItem?.discounts || DEFAULT_DISCOUNTS;
@@ -82,7 +83,7 @@ export const POST = withErrorHandler(
       const userId = context.user.uid;
       const body = await req.json();
 
-      const { classFees = [], categories = [], discounts = [] } = body;
+      const { classFees = [], categories = [], discounts = [], deletedCategories = [] } = body;
 
       // Fee-structure validation hole (live-verified 29 Nov 2026): the
       // old code wrote any number a caller sent — a -1 class fee was
@@ -135,6 +136,25 @@ export const POST = withErrorHandler(
             frequency: cat.frequency || "Monthly",
             tenantId,
             deleted: false,
+            updatedBy: userId,
+            updatedAt: new Date().toISOString(),
+          },
+        });
+      }
+
+      // Tombstone deleted categories so they stay deleted after reload.
+      for (const name of deletedCategories) {
+        const docId = `fee_cat_${tenantId}_${String(name).replace(/\s+/g, "_").toLowerCase()}`;
+        entries.push({
+          id: docId,
+          data: {
+            id: docId,
+            name: String(name),
+            feeType: "Other",
+            amount: 0,
+            frequency: "Monthly",
+            tenantId,
+            deleted: true,
             updatedBy: userId,
             updatedAt: new Date().toISOString(),
           },

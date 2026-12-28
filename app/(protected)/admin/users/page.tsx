@@ -108,11 +108,12 @@ export default function ManageUsersPage() {
                           disabled={updateRoleMutation.isPending && (updateRoleMutation.variables as any)?.uid === u.uid}
                           className="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2 text-sm font-bold outline-none focus:border-blue-400 disabled:opacity-50 transition"
                         >
+                          {!["admin","teacher","accountant"].includes(u.role) && (
+                            <option value={u.role}>{u.role} (current)</option>
+                          )}
                           <option value="admin">Admin</option>
                           <option value="teacher">Teacher</option>
                           <option value="accountant">Accountant</option>
-                          <option value="parent">Parent</option>
-                          <option value="student">Student</option>
                         </select>
                       </td>
 

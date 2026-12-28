@@ -72,3 +72,18 @@ export const useDeleteHomework = () => {
     },
   });
 };
+
+export const useUpdateHomework = () => {
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const tenantId = user?.tenantId || "unknown";
+  const { showToast } = useToast();
+  return useMutation({
+    mutationFn: async ({ id, data }: { id: string; data: any }) => apiClient.put(`/homework/${id}`, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["homework", tenantId] });
+      showToast("Homework updated successfully!", "success");
+    },
+    onError: () => showToast("Failed to update homework.", "error"),
+  });
+};

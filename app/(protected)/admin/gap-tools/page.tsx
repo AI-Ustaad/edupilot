@@ -1,7 +1,7 @@
 "use client";
 import React, { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Rocket, CreditCard, Mail, Users, Award, ShieldCheck, GraduationCap, MessageCircle, Printer, Download, Plus } from "lucide-react";
+import { Rocket, CreditCard, Mail, Users, Award, ShieldCheck, GraduationCap, MessageCircle, Printer, Download, Plus, Trash2 } from "lucide-react";
 import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import apiClient from "@/lib/api/client";
@@ -10,6 +10,7 @@ import { PageHeader, ColourTabs, KpiCard } from "@/components/ui/design-system";
 import WhatsAppButton from "@/components/gap/WhatsAppButton";
 import { WA_TEMPLATES, DEFAULT_COMPLIANCE_ITEMS } from "@/lib/gap/core";
 import { useToast } from "@/components/ToastProvider";
+import ConfirmDeleteModal from "@/components/ui/ConfirmDeleteModal";
 
 // Gap points 2–10 (Dec 2026): fee rails, email checklist, defaulters +
 // family billing + challan, BISE pack, compliance tracker, academy mode,
@@ -64,6 +65,12 @@ export default function GapToolsPage() {
     onError: () => showToast("Add failed", "error"),
   });
   const [newItem, setNewItem] = useState<any>({});
+  const [itemToDelete, setItemToDelete] = useState<{ name: string; id: string; label: string } | null>(null);
+  const deleteItem = useMutation({
+    mutationFn: async ({ name, id }: any) => apiClient.delete(`/gap/collections/${name}?id=${encodeURIComponent(id)}`),
+    onSuccess: () => { showToast("Deleted", "success"); qc.invalidateQueries({ queryKey: ["gap-insights"] }); },
+    onError: () => showToast("Delete failed", "error"),
+  });
   const [statement, setStatement] = useState("");
   const [recon, setRecon] = useState<any>(null);
   const ageing = d.ageing || {};
@@ -180,6 +187,10 @@ export default function GapToolsPage() {
                     <button className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-4 py-2.5 font-bold text-white"
                       onClick={() => addItem.mutate({ name: "promise-to-pay", body: { ...newItem, status: "promised" } })}><Plus size={16} /> Record promise</button>
                   </div>
+                  <ul className="text-sm space-y-1 mt-3">{safeArray(d.promises).map((pr: any) => (
+                    <li key={pr.id} className="flex items-center gap-2 font-semibold">{pr.studentName || "Student"} · {pr.promisedDate || ""} · {money(pr.amount)}
+                      <button aria-label="Delete promise" className="text-red-500 hover:text-red-700" onClick={() => setItemToDelete({ name: "promise-to-pay", id: pr.id, label: `Promise for ${pr.studentName || "student"}` })}><Trash2 size={15} /></button>
+                    </li>))}</ul>
                 </div>
               </section>
             )}
@@ -250,7 +261,7 @@ export default function GapToolsPage() {
                     <label className="text-sm font-semibold">Subject<input className="mt-1 block rounded-xl border border-slate-300 px-3 py-2" onChange={(e) => setNewItem({ ...newItem, batchSubject: e.target.value })} /></label>
                     <button className="rounded-xl bg-emerald-600 px-4 py-2.5 font-bold text-white" onClick={() => addItem.mutate({ name: "academy-batches", body: { name: newItem.batchName, subject: newItem.batchSubject } })}>Add batch</button>
                   </div>
-                  <ul className="text-sm space-y-1">{safeArray(d.academy?.batches).map((b: any) => <li key={b.id} className="font-semibold">{b.name} <span className="text-slate-400">· {b.subject || ""}</span></li>)}</ul>
+                  <ul className="text-sm space-y-1">{safeArray(d.academy?.batches).map((b: any) => <li key={b.id} className="flex items-center gap-2 font-semibold">{b.name} <span className="text-slate-400">· {b.subject || ""}</span><button aria-label={`Delete batch ${b.name}`} className="text-red-500 hover:text-red-700" onClick={() => setItemToDelete({ name: "academy-batches", id: b.id, label: `Batch ${b.name}` })}><Trash2 size={15} /></button></li>)}</ul>
                   <h3 className="font-black pt-2">Test series rankings</h3>
                   {safeArray(d.academy?.tests).map((t: any) => (
                     <div key={t.id}><p className="font-semibold text-sm">{t.name}</p>
@@ -265,6 +276,7 @@ export default function GapToolsPage() {
                     <button className="rounded-xl bg-emerald-600 px-4 py-2.5 font-bold text-white" onClick={() => addItem.mutate({ name: "academy-lectures", body: { teacherId: newItem.teacherName, teacherName: newItem.teacherName, ratePerLecture: newItem.rate || 0, count: newItem.count || 1 } })}>Record lectures</button>
                   </div>
                   <ul className="text-sm space-y-1">{safeArray(d.academy?.lecturePay).map((p: any) => <li key={p.teacherId} className="font-semibold">{p.teacherName}: {p.lectures} lectures · {money(p.amount)}</li>)}</ul>
+                  <ul className="text-sm space-y-1">{safeArray(d.academy?.lectures).map((l: any) => <li key={l.id} className="flex items-center gap-2 text-slate-600">{l.teacherName}: {l.count || 1} lecture(s) @ {money(l.ratePerLecture)}<button aria-label="Delete lecture record" className="text-red-500 hover:text-red-700" onClick={() => setItemToDelete({ name: "academy-lectures", id: l.id, label: `Lecture record for ${l.teacherName}` })}><Trash2 size={15} /></button></li>)}</ul>
                 </div>
               </section>
             )}
@@ -287,6 +299,13 @@ export default function GapToolsPage() {
           </div>
         )}
       </div>
+      <ConfirmDeleteModal
+        isOpen={!!itemToDelete}
+        itemName={itemToDelete?.label}
+        isDeleting={deleteItem.isPending}
+        onConfirm={() => { if (itemToDelete) deleteItem.mutate(itemToDelete, { onSettled: () => setItemToDelete(null) }); }}
+        onCancel={() => setItemToDelete(null)}
+      />
     </RequirePermission>
   );
 }

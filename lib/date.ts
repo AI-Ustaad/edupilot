@@ -56,3 +56,24 @@ export function formatFeeHistoryDate(f: {
     ? "N/A"
     : d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 }
+
+/**
+ * Audit 27 Dec 2026: Firestore timestamps arrive as
+ * { _seconds, _nanoseconds } (or { seconds }) objects; String(value)
+ * rendered "[object Ob..." in the Report Builder run list. Format any
+ * date-like value safely, "—" when unparseable.
+ */
+export function formatDateValue(value: unknown): string {
+  if (!value) return "—";
+  let date: Date | null = null;
+  if (value instanceof Date) date = value;
+  else if (typeof value === "string" || typeof value === "number") date = new Date(value);
+  else if (typeof value === "object") {
+    const v = value as any;
+    if (typeof v.toDate === "function") date = v.toDate();
+    else if (typeof v._seconds === "number") date = new Date(v._seconds * 1000);
+    else if (typeof v.seconds === "number") date = new Date(v.seconds * 1000);
+  }
+  if (!date || Number.isNaN(date.getTime())) return "—";
+  return date.toISOString().slice(0, 10);
+}

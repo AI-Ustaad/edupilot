@@ -138,6 +138,29 @@ export class AcademicYearService {
     return { id, name: target.name };
   }
 
+  /** Audit 27 Dec 2026: delete existed nowhere. Refuse deleting the
+   * current year (set another year current first); tenant-scoped. */
+  async delete(id: string, tenantId: string, userId: string): Promise<void> {
+    const years = await this.repository.findAllByTenant(tenantId);
+    const target = (years || []).find((y) => y.id === id);
+    const targetTenant = (target as any)?.tenantId ?? (target as any)?.schoolId;
+    if (!target || targetTenant !== tenantId) {
+      throw new NotFoundException("Academic year not found");
+    }
+    if (target.isCurrent) {
+      throw new Error("Cannot delete the current academic year. Set another year current first.");
+    }
+    await this.repository.delete(id, tenantId);
+    await this.audit.log({
+      action: "academic_year.delete",
+      userId,
+      tenantId,
+      entityId: id,
+      entityType: "academicYear",
+      metadata: { name: target.name },
+    });
+  }
+
   async create(data: AcademicYear, tenantId: string, userId: string): Promise<string> {
     // Single-current is enforced atomically inside
     // AcademicYearRepository.create: a year created with isCurrent=true

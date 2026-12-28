@@ -3,7 +3,8 @@ import { useState } from "react";
 import { Loader2, Plus, Trash2, CalendarDays } from "lucide-react";
 import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
-import { useAcademicYears, useSaveAcademicYear, useSetCurrentAcademicYear } from "@/hooks/useAdmin";
+import { useAcademicYears, useSaveAcademicYear, useSetCurrentAcademicYear, useDeleteAcademicYear } from "@/hooks/useAdmin";
+import ConfirmDeleteModal from "@/components/ui/ConfirmDeleteModal";
 import { TableSkeleton } from "@/components/Skeletons";
 import { deriveAcademicYearName } from "@/lib/utils/academic-year";
 
@@ -11,6 +12,8 @@ export default function AcademicYearPage() {
   const { data: years = [], isLoading } = useAcademicYears();
   const saveMutation = useSaveAcademicYear();
   const setCurrentMutation = useSetCurrentAcademicYear();
+  const deleteMutation = useDeleteAcademicYear();
+  const [yearToDelete, setYearToDelete] = useState<any | null>(null);
   const [form, setForm] = useState({ name: "", startDate: "", endDate: "", isCurrent: false });
   const [pendingCurrent, setPendingCurrent] = useState<any | null>(null);
   const currentCount = years.filter((y: any) => y.isCurrent).length;
@@ -119,6 +122,18 @@ export default function AcademicYearPage() {
                         ONLY current year. Legacy dual-Current data shows
                         the action on both badged rows too — choosing one
                         atomically unsets Current on the other. */}
+                    {!year.isCurrent && (
+                      <RequirePermission permissions={[PERMISSIONS.settings.manage]}>
+                        <button
+                          type="button"
+                          onClick={() => setYearToDelete(year)}
+                          aria-label={`Delete ${year.name}`}
+                          className="ml-2 text-red-500 hover:text-red-700 align-middle"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </RequirePermission>
+                    )}
                     {!(year.isCurrent && currentCount === 1) && (
                       <RequirePermission permissions={[PERMISSIONS.settings.manage]}>
                         <button
@@ -139,6 +154,14 @@ export default function AcademicYearPage() {
         </table>
       </div>
 
+      <ConfirmDeleteModal
+        isOpen={!!yearToDelete}
+        title="Delete Academic Year"
+        itemName={yearToDelete?.name}
+        isDeleting={deleteMutation.isPending}
+        onConfirm={() => { if (yearToDelete) deleteMutation.mutate(yearToDelete.id, { onSettled: () => setYearToDelete(null) }); }}
+        onCancel={() => setYearToDelete(null)}
+      />
       {pendingCurrent && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" role="dialog" aria-modal="true" aria-label="Confirm current academic year">
           <div className="bg-white rounded-2xl shadow-xl max-w-md w-full p-6">

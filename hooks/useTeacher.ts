@@ -239,3 +239,17 @@ export const useRecordSkill = () => {
     onError: () => showToast("Failed to record skill.", "error"),
   });
 };
+
+export const useDeleteSkill = () => {
+  const queryClient = useQueryClient();
+  const { showToast } = useToast();
+  return useMutation({
+    mutationFn: async ({ studentId, skill }: { studentId: string; skill: string }) =>
+      apiClient.delete(`/marks/skills?studentId=${encodeURIComponent(studentId)}&skill=${encodeURIComponent(skill)}`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["skills"] });
+      showToast("Skill deleted.", "success");
+    },
+    onError: () => showToast("Failed to delete skill.", "error"),
+  });
+};
