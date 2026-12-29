@@ -15,6 +15,8 @@ export interface IMarksRepository {
   softDeleteMark(...args: any[]): Promise<any>;
   update(...args: any[]): Promise<any>;
   upsert(...args: any[]): Promise<any>;
+  /** Wholesale skills-map replace (merge-upsert cannot delete nested keys). */
+  replaceSkills(id: string, skills: Record<string, number>, userId: string): Promise<void>;
   /** T11: update every mark doc of one student (cascade helper). */
   updateByStudent(tenantId: string, studentId: string, patch: Record<string, unknown>): Promise<number>;
 }

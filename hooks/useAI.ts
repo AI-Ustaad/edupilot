@@ -4,10 +4,13 @@ import apiClient from "@/lib/api/client";
 import { safeObject, safeArray } from "@/lib/api/safeResponse";
 
 // 🤖 Ask AI Chatbot
+// AI generation exceeds the shared 15s client timeout (Gemini 25s x2);
+// every AI hook gets 60s or the request aborts with no response and the
+// page shows "AI service is temporarily unavailable" (29 Dec live FAIL).
 export const useAskChatbot = () => {
   return useMutation({
     mutationFn: async (question: string) => {
-      const res = await apiClient.post("/ai/chatbot", { question });
+      const res = await apiClient.post("/ai/chatbot", { question }, { timeout: 60000 });
       return safeObject(res); // Returns { answer: "..." }
     },
   });
@@ -17,7 +20,7 @@ export const useAskChatbot = () => {
 export const useGenerateExamQuestions = () => {
   return useMutation({
     mutationFn: async (data: { className: string; subject: string; topic: string; difficulty: string }) => {
-      const res = await apiClient.post("/ai/exam-questions", data);
+      const res = await apiClient.post("/ai/exam-questions", data, { timeout: 60000 });
       return safeObject(res); // Returns { mcqs: [...], shortAnswers: [...], longAnswer: {...} }
     },
   });
@@ -39,7 +42,7 @@ export const useGenerateTimetable = () => {
 export const useGenerateReportComments = () => {
   return useMutation({
     mutationFn: async (data: any) => {
-      const res = await apiClient.post("/ai/report-comments", data);
+      const res = await apiClient.post("/ai/report-comments", data, { timeout: 60000 });
       return safeObject(res);
     },
   });
@@ -49,7 +52,7 @@ export const useGenerateReportComments = () => {
 export const useAskSmartBookCenter = () => {
   return useMutation({
     mutationFn: async (data: any) => {
-      const res = await apiClient.post("/ai/smart-book-center", data);
+      const res = await apiClient.post("/ai/smart-book-center", data, { timeout: 60000 });
       return safeObject(res);
     },
   });

@@ -153,6 +153,19 @@ export class MarksRepository extends BaseRepository<Mark> implements IMarksRepos
     }, { merge: true });
   }
 
+  /** Replace the whole skills map. Firestore set(...,{merge:true})
+   * deep-merges nested maps, so a skill key removed from the object
+   * survives a merge-upsert — deleteSkill appeared to succeed (toast)
+   * but the skill persisted after reload (29 Dec live FAIL). update()
+   * replaces the map field wholesale. */
+  async replaceSkills(id: string, skills: Record<string, number>, userId: string): Promise<void> {
+    await this.db.collection(this.collectionName).doc(id).update({
+      skills,
+      updatedBy: userId,
+      updatedAt: dbTimestamp,
+    });
+  }
+
   async softDeleteMark(id: string, tenantId: string, userId: string): Promise<void> {
     const docRef = this.db.collection(this.collectionName).doc(id);
     const docSnap = await docRef.get();

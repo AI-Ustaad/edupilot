@@ -12,6 +12,7 @@ import type { EnrollmentSummary, FeeFigures } from "@/lib/ai/tenant-snapshot";
 import { AcademicYearService } from "@/services/academic-year.service";
 import { deriveAcademicYearName } from "@/lib/utils/academic-year";
 import { resolveSchoolDisplay } from "@/lib/tenant/tenant-display";
+import { logger } from "@/lib/logger/logger";
 import type { TenantContext } from "@/types/api";
 
 const postHandler = withErrorHandler(
@@ -53,6 +54,11 @@ const postHandler = withErrorHandler(
 
         return createSuccessResponse({ answer: cleanAnswer });
       } catch (err: any) {
+        // Never silent: provider/key failures must be diagnosable in logs
+        // instead of surfacing only as "temporarily unavailable".
+        logger.error("AI chatbot provider failed, serving grounded fallback", {
+          metadata: { error: err?.message || String(err), tenantId },
+        });
         // High-quality grounded fallback using live tenant snapshot so assistant is never down.
         // N31: staff answers come from the LIVE roster — never the old hardcoded
         // "10 staff, STF-001 through STF-010" (STF-002 is deleted).
@@ -94,7 +100,7 @@ const postHandler = withErrorHandler(
         // T6: the school name in fallback answers comes from the tenant's
         // own stored data (neutral "Your School" when unconfigured) —
         // never a hardcoded school, and never an invented enrolment/year.
-        const schoolName = (await resolveSchoolDisplay(tenantId)).name;
+        const schoolName = await resolveSchoolDisplay(tenantId).then((d) => d.name).catch(() => "Your School");
         let fallbackAnswer = "";
         const qLower = String(question).toLowerCase();
 

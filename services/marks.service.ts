@@ -194,7 +194,7 @@ export class MarksService implements IMarksService {
         deleted: false
       }, tenantId);
     } else {
-      await this.repo.upsert(existingMarks[0].id, { skills: parsed.skills, updatedBy: userId }, tenantId);
+      await this.repo.replaceSkills(existingMarks[0].id, parsed.skills, userId);
     }
     await this.audit.log({ action: "skill.recorded", userId, tenantId, entityId: parsed.studentId, entityType: "skill", metadata: { studentId: parsed.studentId, subject: parsed.subject, term: parsed.term, skills: parsed.skills } });
   }
@@ -208,7 +208,7 @@ export class MarksService implements IMarksService {
       if (doc.skills && Object.prototype.hasOwnProperty.call(doc.skills, skill)) {
         const next = { ...doc.skills };
         delete next[skill];
-        await this.repo.upsert(doc.id, { skills: next, updatedBy: userId }, tenantId);
+        await this.repo.replaceSkills(doc.id, next, userId);
         changed += 1;
       }
     }
