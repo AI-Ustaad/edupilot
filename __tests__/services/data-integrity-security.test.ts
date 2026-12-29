@@ -445,6 +445,10 @@ describe('Sprint 11 — Data Integrity Security Regression Tests', () => {
       const mockMarksRepo = {
         create: mockCreate,
         upsert: mockUpsert,
+        // saveSkills now replaces the skills map wholesale (merge-upsert
+        // cannot delete nested keys); route it to the same mock.
+        replaceSkills: (id: string, skills: any, userId: string) =>
+          mockUpsert(id, { skills, updatedBy: userId }),
         findWithFilters: mockFindWithFilters,
       } as any;
 

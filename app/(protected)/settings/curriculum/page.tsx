@@ -6,6 +6,7 @@ import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useSettings, useUpdateSettings } from "@/hooks/useSettings";
 import { useClasses } from "@/hooks/useClasses";
 import { formatClassLabel, normalizeSectionName } from "@/lib/utils/formatClassLabel";
+import ConfirmDeleteModal from "@/components/ui/ConfirmDeleteModal";
 
 export default function SettingsPage() {
   const { data: settings, isLoading: isSettingsLoading } = useSettings();
@@ -82,14 +83,18 @@ export default function SettingsPage() {
   };
 
   const [subjectError, setSubjectError] = useState("");
+  // Native window.confirm is auto-cancelled in some browsers/automation,
+  // so subject delete silently did nothing (29 Dec live FAIL). Use the
+  // shared ConfirmDeleteModal like every other delete in the app.
+  const [subjectToDelete, setSubjectToDelete] = useState<string | null>(null);
   const handleDeleteSubject = (name: string) => {
-    if (!window.confirm(`Delete subject "${name}"?`)) return;
     setSubjectError("");
     updateMutation.mutate(
       { subjects: subjects.filter((s: string) => s !== name) },
       {
         onSuccess: () => { setSuccess("Subject deleted."); setTimeout(()=>setSuccess(""), 3000); },
         onError: (e: any) => setSubjectError(e?.response?.data?.message || "Could not delete subject — it may be in use."),
+        onSettled: () => setSubjectToDelete(null),
       }
     );
   };
@@ -156,7 +161,7 @@ export default function SettingsPage() {
             {subjects.map((s: string) => (
               <span key={s} className="bg-gray-100 pl-3 pr-1.5 py-1 rounded-full text-sm font-medium text-gray-700 flex items-center gap-1.5">
                 {s}
-                <button type="button" aria-label={`Delete subject ${s}`} onClick={() => handleDeleteSubject(s)} className="text-red-500 hover:text-red-700">
+                <button type="button" aria-label={`Delete subject ${s}`} onClick={() => setSubjectToDelete(s)} className="text-red-500 hover:text-red-700">
                   <Trash2 size={14} />
                 </button>
               </span>
@@ -164,6 +169,14 @@ export default function SettingsPage() {
           </div>
         </div>
       </div>
+      <ConfirmDeleteModal
+        isOpen={!!subjectToDelete}
+        title="Delete Subject"
+        itemName={subjectToDelete || undefined}
+        isDeleting={updateMutation.isPending}
+        onConfirm={() => { if (subjectToDelete) handleDeleteSubject(subjectToDelete); }}
+        onCancel={() => setSubjectToDelete(null)}
+      />
     </RequirePermission>
   );
 }
