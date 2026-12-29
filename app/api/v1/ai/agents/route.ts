@@ -7,6 +7,8 @@ import { withAuth, withTenant, withErrorHandler, withOriginCheck, withRateLimit 
 import { aiRateLimit } from "@/lib/ratelimit";
 import { createSuccessResponse, createErrorResponse } from "@/lib/api/response";
 import { agentRegistry, AgentNotFoundError } from "@/lib/ai/agents/AgentRegistry";
+import { GEMINI_LITE_MODEL } from "@/lib/ai/providers/GeminiProvider";
+import { logger } from "@/lib/logger/logger";
 import { ROLE_PERMISSIONS, Role } from "@/lib/auth/roles";
 import { enforceAiQuota, createAiErrorResponse, recordAiTelemetry } from "@/lib/ai/ai-quota-guard";
 import { getTenantContextSnapshot, getStaffRosterSummary, getEnrollmentSummary, getFeeFigures, formatEnrollmentLine, formatFeeLine } from "@/lib/ai/tenant-snapshot";
@@ -75,7 +77,7 @@ const postHandler = withErrorHandler(
           userRole: user.role,
           query,
           tenantSnapshot,
-        });
+        }, { model: GEMINI_LITE_MODEL, timeoutMs: 45000, maxRetries: 1 });
 
         await recordAiTelemetry({
           tenantId,
@@ -85,12 +87,15 @@ const postHandler = withErrorHandler(
           success: true,
         });
 
-        return createSuccessResponse({ answer: result });
+        return createSuccessResponse({ answer: result, fallback: false });
       } catch (error: any) {
         if (error instanceof AgentNotFoundError) {
           return createErrorResponse(400, error.message);
         }
 
+        logger.error("AI agent provider failed, serving grounded fallback", {
+          metadata: { error: error?.message || String(error), status: error?.status ?? error?.details?.status, tenantId, agentType },
+        });
         // Grounded executive fallback using live tenant data so copilot is never down.
         // N31: the Faculty line comes from the LIVE staff roster — never the old
         // hardcoded "10 staff, STF-001 through STF-010" (STF-002 is deleted).
@@ -124,7 +129,7 @@ const postHandler = withErrorHandler(
           // T6: the school name comes from the tenant's own stored data.
           resolveSchoolDisplay(tenantId).then((d) => d.name),
         ]);
-        const fallbackInsight = `Executive School Briefing for ${schoolName} (Academic Year ${academicYearName}):
+        const fallbackInsight = `(Note: the AI provider could not answer right now — this is a fallback briefing from live school data.)\nExecutive School Briefing for ${schoolName} (Academic Year ${academicYearName}):
 • ${formatEnrollmentLine(enrollment)}
 • Faculty: ${staffSummary}
 • Financials: ${formatFeeLine(feeFigures)}
@@ -135,10 +140,11 @@ const postHandler = withErrorHandler(
           userId: user.uid,
           featureKey: `agent:${agentType}`,
           latencyMs: Date.now() - startTime,
-          success: true,
+          success: false,
+          error: error?.message || String(error),
         });
 
-        return createSuccessResponse({ answer: fallbackInsight });
+        return createSuccessResponse({ answer: fallbackInsight, fallback: true });
       }
     })
   )

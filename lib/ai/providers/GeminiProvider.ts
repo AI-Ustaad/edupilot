@@ -11,6 +11,12 @@ import { logger } from "@/lib/logger/logger";
 // Flash model on v1beta (Vertex lifecycle: retirement Sep 2027 or later).
 export const GEMINI_DEFAULT_MODEL = "gemini-3.8-flash";
 
+// Latency-sensitive lite tier (Stable/GA, same key/API). Interactive chat
+// uses this: the 3.8-flash default timed out at 25 s x 2 attempts on the
+// live chatbot (29 Dec 21:31 PKT log: "AI request timed out after
+// retries"), and the route masked it with a generic English briefing.
+export const GEMINI_LITE_MODEL = "gemini-3.5-flash-lite";
+
 // Model names Google has retired (Vertex AI lifecycle + Gemini API). Any of
 // these configured via GEMINI_MODEL (or left over from an old default) falls
 // back to GEMINI_DEFAULT_MODEL instead of failing at request time.
@@ -185,7 +191,7 @@ export class GeminiProvider implements AIProvider {
         const responseText = await res.text();
 
         if (!res.ok) {
-          logger.warn(`[GeminiProvider] API error (attempt ${attempt + 1}):`, { metadata: { response: responseText } });
+          logger.warn(`[GeminiProvider] API error (attempt ${attempt + 1}):`, { metadata: { model, status: res.status, response: responseText.slice(0, 500) } });
           const isRetryable = /429|500|502|503|504/.test(String(res.status));
           if (isRetryable && attempt < maxRetries - 1) {
             await this.delay(1000 * (attempt + 1));
@@ -222,6 +228,9 @@ export class GeminiProvider implements AIProvider {
         }
 
         const text = candidate.content?.parts?.map((p: any) => p.text ?? "").join("") ?? "";
+        if (!text.trim()) {
+          throw new ProviderException(`AI returned an empty response (model ${model}, finishReason ${candidate.finishReason ?? "unknown"})`);
+        }
 
         return {
           text,
@@ -236,10 +245,11 @@ export class GeminiProvider implements AIProvider {
         if (error instanceof ProviderException) throw error;
         if (error.name === "AbortError") {
           if (attempt < maxRetries - 1) {
-            logger.warn(`[GeminiProvider] Timeout (attempt ${attempt + 1}), retrying...`);
+            logger.warn(`[GeminiProvider] Timeout (attempt ${attempt + 1}), retrying...`, { metadata: { model, timeoutMs } });
             continue;
           }
           // With a single attempt there were no retries — say so plainly.
+          logger.error("[GeminiProvider] Request timed out", { metadata: { model, timeoutMs, attempts: maxRetries } });
           throw new ProviderException(
             maxRetries > 1 ? "AI request timed out after retries" : "AI request timed out"
           );
