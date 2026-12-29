@@ -1,4 +1,7 @@
 export const dynamic = 'force-dynamic';
+// Gemini generation (25s x 2 attempts) + tenant snapshot can exceed the
+// default function duration; match the other AI routes.
+export const maxDuration = 60;
 import { withAuth, withTenant, withErrorHandler, withOriginCheck, withRateLimit } from "@/route-helpers";
 import { aiRateLimit } from "@/lib/ratelimit";
 import { createSuccessResponse, createErrorResponse } from "@/lib/api/response";

@@ -1,6 +1,6 @@
 "use client";
 import { useState, useMemo } from "react";
-import { Loader2, Plus, CheckCircle } from "lucide-react";
+import { Loader2, Plus, CheckCircle, Trash2 } from "lucide-react";
 import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useSettings, useUpdateSettings } from "@/hooks/useSettings";
@@ -81,6 +81,19 @@ export default function SettingsPage() {
     );
   };
 
+  const [subjectError, setSubjectError] = useState("");
+  const handleDeleteSubject = (name: string) => {
+    if (!window.confirm(`Delete subject "${name}"?`)) return;
+    setSubjectError("");
+    updateMutation.mutate(
+      { subjects: subjects.filter((s: string) => s !== name) },
+      {
+        onSuccess: () => { setSuccess("Subject deleted."); setTimeout(()=>setSuccess(""), 3000); },
+        onError: (e: any) => setSubjectError(e?.response?.data?.message || "Could not delete subject — it may be in use."),
+      }
+    );
+  };
+
   const handleAddSubject = () => {
     if (!newSubject.trim()) return;
     updateMutation.mutate(
@@ -138,9 +151,15 @@ export default function SettingsPage() {
             <input placeholder="New subject" value={newSubject} onChange={(e) => setNewSubject(e.target.value)} className="border border-gray-300 rounded-xl px-4 py-2 flex-1" />
             <button onClick={handleAddSubject} className="bg-indigo-600 text-white px-4 py-2 rounded-xl font-bold">Add Subject</button>
           </div>
+          {subjectError && <div className="bg-red-50 text-red-700 p-3 rounded-xl font-bold border border-red-100 mb-3">{subjectError}</div>}
           <div className="flex flex-wrap gap-2">
             {subjects.map((s: string) => (
-              <span key={s} className="bg-gray-100 px-3 py-1 rounded-full text-sm font-medium text-gray-700">{s}</span>
+              <span key={s} className="bg-gray-100 pl-3 pr-1.5 py-1 rounded-full text-sm font-medium text-gray-700 flex items-center gap-1.5">
+                {s}
+                <button type="button" aria-label={`Delete subject ${s}`} onClick={() => handleDeleteSubject(s)} className="text-red-500 hover:text-red-700">
+                  <Trash2 size={14} />
+                </button>
+              </span>
             ))}
           </div>
         </div>

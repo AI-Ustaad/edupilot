@@ -3,7 +3,7 @@ export const dynamic = 'force-dynamic';
 import { withErrorHandler, withAuth, withTenant } from "@/route-helpers";
 import { withPermission } from "@/lib/auth/rbac";
 import { PERMISSIONS } from "@/lib/auth/permissions";
-import { createSuccessResponse } from "@/lib/api/response";
+import { createSuccessResponse, createErrorResponse } from "@/lib/api/response";
 import { configurationService } from "@/services/configuration.service"; // 🚀 FIX: configurationService
 import { ConfigurationRepository } from "@/repositories/configuration.repository";
 import type { TenantContext } from "@/types/api";
@@ -93,7 +93,23 @@ export const PUT = withErrorHandler(
             )
           : [{ id: "sub_eng", name: "English" }, { id: "sub_math", name: "Mathematics" }];
 
-        const currentSubjects = Array.isArray(body.subjects) && body.subjects.length > 0
+        // Audit 29 Dec 2026: subject delete. An explicit subjects array
+        // (even empty) is honoured; removing a subject still assigned in
+        // a class scheme of study is refused with a clear error.
+        if (Array.isArray(body.subjects)) {
+          const kept = new Set(body.subjects.map((s: any) => String(typeof s === "string" ? s : s?.name || "").trim().toLowerCase()));
+          const inUse = new Set<string>();
+          for (const g of existingGrades) {
+            for (const s of g.schemeOfStudy?.subjects || []) inUse.add(String(s.name).toLowerCase());
+          }
+          const removedInUse = (existingConfig?.academic?.subjects || [])
+            .map((s: any) => String(typeof s === "string" ? s : s?.name || ""))
+            .filter((name: string) => name && !kept.has(name.toLowerCase()) && inUse.has(name.toLowerCase()));
+          if (removedInUse.length > 0) {
+            return createErrorResponse(400, `Cannot delete subject "${removedInUse[0]}" — it is assigned to a class. Remove it from the class scheme of study first.`);
+          }
+        }
+        const currentSubjects = Array.isArray(body.subjects)
           ? Array.from(
               new Map(
                 body.subjects

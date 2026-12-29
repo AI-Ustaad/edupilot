@@ -1,5 +1,5 @@
 "use client";
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Rocket, CreditCard, Mail, Users, Award, ShieldCheck, GraduationCap, MessageCircle, Printer, Download, Plus, Trash2 } from "lucide-react";
 import RequirePermission from "@/components/RequirePermission";
@@ -45,6 +45,11 @@ function printChallan(s: any, settings: any) {
 
 export default function GapToolsPage() {
   const [tab, setTab] = useState<Tab>("rails");
+  // Deep links: /admin/gap-tools?tab=academy | ?tab=defaulters (promise-to-pay)
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("tab");
+    if (t && ["rails","email","defaulters","bise","compliance","academy","whatsapp"].includes(t)) setTab(t as Tab);
+  }, []);
   const qc = useQueryClient();
   const { showToast } = useToast();
   const { data, isLoading } = useQuery({

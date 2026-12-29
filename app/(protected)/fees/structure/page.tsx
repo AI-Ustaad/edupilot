@@ -218,6 +218,16 @@ export default function FeeStructurePage() {
         discounts,
       });
       setDeletedCategories([]);
+      // Reload from server so what is shown is what persisted (#137);
+      // same single safeObject envelope unwrap as the initial load.
+      const res: any = await apiClient.get("/fees/structure");
+      const data: any = safeObject(res);
+      if (Array.isArray(data?.categories)) {
+        setCategories(data.categories.map((cat: any) => ({
+          name: cat.name, feeType: cat.feeType,
+          amount: String(cat.amount ?? 0), frequency: cat.frequency,
+        })));
+      }
       setSuccess("Fee structure saved successfully! Active student fees updated.");
       setTimeout(() => setSuccess(""), 4000);
     } catch (err: any) {
