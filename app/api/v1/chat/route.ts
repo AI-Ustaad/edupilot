@@ -102,6 +102,17 @@ export const POST = withErrorHandler(
           return createErrorResponse(400, "Recipient ID is required");
         }
 
+        // Audit 29 Dec 2026 (#137): a message to a non-existent /
+        // non-portal receiver persisted silently and could never be
+        // delivered. After round-2 resolution above (studentId ->
+        // portal parent, parent -> tenant admin), verify the final
+        // receiver is a real user in this tenant before persisting.
+        const receiver = (await new UserRepository().findAllByTenant(tenantId))
+          .find((u: any) => u.uid === receiverId || u.id === receiverId);
+        if (!receiver) {
+          return createErrorResponse(400, "This parent has no portal account yet, so chat cannot reach them.");
+        }
+
         const senderId = user.uid;
         const chatId = body.chatId || [senderId, receiverId].sort().join("_");
         

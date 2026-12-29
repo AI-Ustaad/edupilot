@@ -34,7 +34,10 @@ export default function AdminAiAssistantPanel() {
     setInput("");
     setBusy(true);
     try {
-      const res: any = await apiClient.post("/ai/chatbot", { question });
+      // AI generation routinely exceeds the shared 15s client timeout
+      // (Gemini provider budget is 25s x 2 attempts); without this the
+      // request aborts with no response and surfaces as "Network Error".
+      const res: any = await apiClient.post("/ai/chatbot", { question }, { timeout: 60000 });
       const answer = safeObject(res)?.answer;
       setMsgs((m) => [...m, {
         role: "assistant",

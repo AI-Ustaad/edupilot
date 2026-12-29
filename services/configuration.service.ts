@@ -195,7 +195,7 @@ export class ConfigurationService implements IConfigurationService {
           const uniqueClasses = new Map<string, any>();
           const uniqueSecs = new Set<string>();
 
-          sections.forEach((d: any) => {
+          sections.filter((d: any) => !d.deleted).forEach((d: any) => {
             const rawGrade = d.classGrade || d.name;
             const normGrade = formatClassLabel(rawGrade);
             const secLetter = normalizeSectionName(d.sectionName || d.section);
