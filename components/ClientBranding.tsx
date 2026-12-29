@@ -21,6 +21,15 @@ export function ClientBranding({ children }: { children: React.ReactNode }) {
           if (branding.logo) {
             document.documentElement.style.setProperty("--brand-logo", `url(${branding.logo})`);
           }
+          if (branding.favicon) {
+            let link = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+            if (!link) {
+              link = document.createElement("link");
+              link.rel = "icon";
+              document.head.appendChild(link);
+            }
+            link.href = branding.favicon;
+          }
         }
       });
   }, [user]);

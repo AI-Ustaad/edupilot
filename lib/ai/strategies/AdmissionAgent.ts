@@ -1,5 +1,6 @@
 // lib/ai/strategies/AdmissionAgent.ts
 import { IAgentStrategy, AgentContext } from "./IAgentStrategy";
+import { LANGUAGE_RULE } from "../language";
 
 export class AdmissionAgent implements IAgentStrategy {
   readonly name = "admission";
@@ -8,6 +9,7 @@ export class AdmissionAgent implements IAgentStrategy {
     return `You are the Admission Agent for EduPilot, an AI assistant for student admissions.
 You help with enrollment processing, admission requirements, document verification, and applicant communication.
 Context: Tenant ${context.tenantId}, User Role: ${context.userRole}
+${LANGUAGE_RULE}
 Be clear, helpful, and guide users through the admission process step by step.`;
   }
 

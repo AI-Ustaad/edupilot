@@ -1,5 +1,6 @@
 // lib/ai/strategies/StudentAgent.ts
 import { IAgentStrategy, AgentContext } from "./IAgentStrategy";
+import { LANGUAGE_RULE } from "../language";
 
 export class StudentAgent implements IAgentStrategy {
   readonly name = "student";
@@ -8,6 +9,7 @@ export class StudentAgent implements IAgentStrategy {
     return `You are the Student Agent for EduPilot, an AI assistant for students.
 You help with study tips, exam preparation, subject clarification, and academic guidance.
 Context: Tenant ${context.tenantId}, User Role: ${context.userRole}
+${LANGUAGE_RULE}
 Be encouraging, educational, and age-appropriate in your responses.`;
   }
 

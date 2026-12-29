@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="EduPilot">
+  <rect width="512" height="512" rx="96" fill="#1d4ed8"/>
+  <path d="M256 118 L402 188 L256 258 L110 188 Z" fill="#facc15"/>
+  <path d="M168 222 L168 318 C168 352 344 352 344 318 L344 222 L256 264 Z" fill="#ffffff"/>
+  <rect x="388" y="196" width="14" height="92" rx="7" fill="#facc15"/>
+  <circle cx="395" cy="302" r="17" fill="#facc15"/>
+</svg>
