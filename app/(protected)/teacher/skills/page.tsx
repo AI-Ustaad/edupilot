@@ -136,12 +136,14 @@ export default function SkillsPage() {
         </form>
 
         {/* B13 (N10) — history: the skills actually stored for this student. */}
-        {studentId && (
+        {true && (
           <div className="bg-white border border-gray-200 rounded-2xl p-6 shadow-sm">
             <h2 className="text-lg font-black text-gray-900 flex items-center gap-2 mb-4">
               <History className="text-blue-600" size={20} /> Skills History
             </h2>
-            {skillsLoading ? (
+            {!studentId ? (
+              <p className="text-sm text-gray-400">Select a student above to see and delete their recorded skills.</p>
+            ) : skillsLoading ? (
               <p className="text-sm text-gray-400">Loading history…</p>
             ) : skillHistory.length === 0 ? (
               <p className="text-sm text-gray-400">No skills recorded for this student yet.</p>

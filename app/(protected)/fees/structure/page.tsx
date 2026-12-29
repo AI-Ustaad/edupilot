@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
 import apiClient from "@/lib/api/client";
 import { extractErrorMessage } from "@/lib/api/errorMessage";
+import { safeObject } from "@/lib/api/safeResponse";
 import { buildFeeStructurePayload, validateFeeAmountInput } from "@/lib/validation/fee-structure";
 import {
   Sliders, ArrowLeft, Save, Loader2, CheckCircle,
@@ -99,7 +100,12 @@ export default function FeeStructurePage() {
       try {
         setLoading(true);
         const res: any = await apiClient.get("/fees/structure");
-        const data = res?.data || res;
+        // Audit 29 Dec 2026: axios res.data is the API envelope
+        // {success,message,data:{...}} — reading res.data.classFees was
+        // always undefined, so the page forever showed hardcoded
+        // defaults and a saved category "vanished" on reload.
+        const unwrapped: any = safeObject(res);
+        const data: any = unwrapped?.categories ? unwrapped : (unwrapped?.data ?? unwrapped);
         if (data?.classFees && data.classFees.length > 0) {
           setClassFees(
             data.classFees.map((cf: any) => ({
@@ -213,6 +219,16 @@ export default function FeeStructurePage() {
         discounts,
       });
       setDeletedCategories([]);
+      // Reload from server so what is shown is what persisted.
+      const res: any = await apiClient.get("/fees/structure");
+      const unwrapped: any = safeObject(res);
+      const data: any = unwrapped?.categories ? unwrapped : (unwrapped?.data ?? unwrapped);
+      if (Array.isArray(data?.categories)) {
+        setCategories(data.categories.map((cat: any) => ({
+          name: cat.name, feeType: cat.feeType,
+          amount: String(cat.amount ?? 0), frequency: cat.frequency,
+        })));
+      }
       setSuccess("Fee structure saved successfully! Active student fees updated.");
       setTimeout(() => setSuccess(""), 4000);
     } catch (err: any) {
@@ -346,7 +362,7 @@ export default function FeeStructurePage() {
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
               {categories.map((cat, idx) => (
-                <div key={cat.name} className="border border-gray-200 rounded-xl p-4 bg-gray-50/50 hover:bg-white transition space-y-2">
+                <div key={idx} className="border border-gray-200 rounded-xl p-4 bg-gray-50/50 hover:bg-white transition space-y-2">
                   <div className="flex justify-between items-start gap-2">
                     <input
                       value={cat.name}

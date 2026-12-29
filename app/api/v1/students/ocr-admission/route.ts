@@ -174,8 +174,18 @@ export const POST = withErrorHandler(
             // fabricated data for the empty result.
             let worker: Awaited<ReturnType<typeof createWorker>> | null = null;
             try {
+              // Audit 29 Dec 2026: Gemini may burn 45s before falling
+              // through; unbounded Tesseract then blew the client 55s
+              // abort / Vercel 60s cap. Bound total OCR to ~50s.
+              const remainingMs = 50_000 - (Date.now() - startTime);
+              if (remainingMs < 5_000) throw new Error("ocr_deadline");
               worker = await createWorker("eng");
-              const { data } = await worker.recognize(buffer);
+              const { data } = await Promise.race([
+                worker.recognize(buffer),
+                new Promise<never>((_, reject) =>
+                  setTimeout(() => reject(new Error("ocr_deadline")), remainingMs)
+                ),
+              ]);
               extractedText = data.text;
             } catch {
               // Recognition failure means no text — fall through to the

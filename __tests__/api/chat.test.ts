@@ -4,6 +4,14 @@ import { getSessionUser } from "@/lib/auth/auth-server";
 
 jest.mock("@/lib/auth/auth-server");
 jest.mock("@/repositories/chat.repository");
+jest.mock("@/repositories/user.repository", () => ({
+  UserRepository: jest.fn().mockImplementation(() => ({
+    findAllByTenant: jest.fn().mockResolvedValue([
+      { uid: "teacher_001", role: "teacher" },
+      { uid: "parent_002", role: "parent" },
+    ]),
+  })),
+}));
 
 describe("Chat API - Protocol Harmonization and Security", () => {
   const tenantId = "tenant123";
