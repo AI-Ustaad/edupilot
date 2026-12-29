@@ -152,6 +152,18 @@ export default function OnlinePaymentsAdminPage() {
           />
         </div>
 
+        <div className="bg-white rounded-lg shadow p-4 space-y-3">
+          <h2 className="font-semibold">Merchant setup checklist (owner steps — no credentials are entered here)</h2>
+          <ol className="list-decimal ml-6 space-y-2 text-sm text-gray-700">
+            <li><b>JazzCash:</b> apply for a JazzCash merchant account (business/school documents + settlement bank account). On approval the portal issues Merchant ID, API password and Integrity Salt.</li>
+            <li><b>Easypaisa (Easypay):</b> apply for an Easypay merchant account. On approval you receive Store ID and Hash Key (16/24/32 characters).</li>
+            <li>In each merchant portal, register these callback/return URLs (replace the domain if NEXT_PUBLIC_BASE_URL differs): <code className="bg-gray-100 px-1 rounded break-all">{typeof window !== "undefined" ? window.location.origin : ""}/api/v1/payments/callback/jazzcash</code> and <code className="bg-gray-100 px-1 rounded break-all">{typeof window !== "undefined" ? window.location.origin : ""}/api/v1/payments/callback/easypaisa</code>.</li>
+            <li>In Vercel → Project → Settings → Environment Variables (Production) set <code className="bg-gray-100 px-1 rounded">JAZZCASH_MERCHANT_ID</code>, <code className="bg-gray-100 px-1 rounded">JAZZCASH_PASSWORD</code>, <code className="bg-gray-100 px-1 rounded">JAZZCASH_INTEGRITY_SALT</code>, <code className="bg-gray-100 px-1 rounded">EASYPAISA_STORE_ID</code>, <code className="bg-gray-100 px-1 rounded">EASYPAISA_HASH_KEY</code>. Keep <code className="bg-gray-100 px-1 rounded">JAZZCASH_ENV</code>/<code className="bg-gray-100 px-1 rounded">EASYPAISA_ENV</code> as <code className="bg-gray-100 px-1 rounded">sandbox</code> first. Never paste these values into chat, Firestore, or this page.</li>
+            <li>Redeploy, confirm both cards above show <b>Configured (sandbox)</b>, enable the gateway, and pay one small test fee as a parent. Verify the fee flips to Paid and a receipt number is minted.</li>
+            <li>Only after the sandbox test passes: switch both <code className="bg-gray-100 px-1 rounded">*_ENV</code> values to <code className="bg-gray-100 px-1 rounded">production</code> with the live credentials, redeploy, and repeat with one real small payment before announcing to parents.</li>
+          </ol>
+        </div>
+
         <div className="bg-white rounded-lg shadow p-4 space-y-2">
           <h2 className="font-semibold">Payment reminders</h2>
           <label className="flex items-center gap-2 text-sm font-medium cursor-pointer">

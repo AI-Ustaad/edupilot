@@ -13,6 +13,15 @@ export function generateMetadata(): Metadata {
     title: "EduPilot | School Management System",
     description: "Next-gen school management and administration platform.",
     manifest: "/manifest.json",
+    icons: {
+      icon: [{ url: "/branding/favicon.svg", type: "image/svg+xml" }],
+      apple: [{ url: "/branding/logo.svg", type: "image/svg+xml" }],
+    },
+    openGraph: {
+      title: "EduPilot | School Management System",
+      description: "Next-gen school management and administration platform.",
+      images: [{ url: "/branding/cover.svg", width: 1600, height: 600 }],
+    },
     themeColor: "#3b82f6",
     other: {
       ...Sentry.getTraceData(),

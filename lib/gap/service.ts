@@ -15,6 +15,7 @@ import {
 import { currentMonthLabel } from "@/lib/utils/billingMonth";
 import { resolveEmailFrom } from "@/lib/email";
 import { getGatewayAvailability } from "@/lib/payments/gateway-config";
+import { guardianContactQuality } from "@/lib/parents/contact-quality";
 
 export const GAP_COLLECTIONS: Record<string, { collection: string; permission: string }> = {
   "promise-to-pay": { collection: "gap_promise_to_pay", permission: "fees" },
@@ -118,6 +119,7 @@ export async function gapInsights(tenantId: string) {
   return {
     settings,
     email: emailStatus(),
+    guardianContacts: guardianContactQuality(students as any[]),
     gateways: getGatewayAvailability(),
     ageing: defaulterAgeing(currentMonthFees as any[]),
     ageingAllPeriods: defaulterAgeing(canonicalFees as any[]),

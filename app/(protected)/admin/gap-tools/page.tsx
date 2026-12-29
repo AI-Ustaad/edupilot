@@ -296,6 +296,28 @@ export default function GapToolsPage() {
                   <li><b>Automatic alerts = paid:</b> official Meta Cloud API utility templates (~Rs 4–5/message in Pakistan at current reported rates — verify before quoting). Parent-initiated replies get 1,000 free service messages/month per number.</li>
                   <li><b>Never:</b> unofficial Baileys/whatsapp-web.js automation — ban risk lands on the school&apos;s own number; not built here on purpose.</li>
                 </ul>
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 space-y-3">
+                  <h3 className="font-black">Guardian contact quality — who cannot be reached?</h3>
+                  <p className="text-sm text-slate-700">
+                    {d.guardianContacts ? <>Of {d.guardianContacts.totalStudents} students: <b>{d.guardianContacts.reachableByEmail}</b> guardians reachable by email, <b>{d.guardianContacts.reachableByMobile}</b> by valid 11-digit mobile, <b>{d.guardianContacts.fullyReachable}</b> by both. Missing email: {d.guardianContacts.counts?.["missing-email"] ?? 0} · invalid email: {d.guardianContacts.counts?.["invalid-email"] ?? 0} · missing mobile: {d.guardianContacts.counts?.["missing-mobile"] ?? 0} · legacy 10-digit mobile (one digit missing — correct by hand, never guessed): {d.guardianContacts.counts?.["legacy-mobile"] ?? 0} · invalid mobile: {d.guardianContacts.counts?.["invalid-mobile"] ?? 0}.</> : "Contact report unavailable."}
+                  </p>
+                  {safeArray(d.guardianContacts?.rows).length > 0 && (
+                    <>
+                      <div className="max-h-64 overflow-auto rounded-lg bg-white">
+                        <table className="w-full text-left text-sm">
+                          <thead><tr className="border-b"><th className="py-2 pr-2">Student</th><th className="py-2 pr-2">Guardian</th><th className="py-2 pr-2">Email on file</th><th className="py-2 pr-2">Mobile on file</th><th className="py-2">Issue</th></tr></thead>
+                          <tbody>{safeArray(d.guardianContacts.rows).slice(0, 100).map((r: any) => (
+                            <tr key={r.studentId} className="border-b last:border-0"><td className="py-2 pr-2 font-semibold">{r.studentName}{r.classGrade ? ` · ${r.classGrade}` : ""}</td><td className="py-2 pr-2">{r.guardianName || "—"}</td><td className="py-2 pr-2 break-all">{r.guardianEmail || "—"}</td><td className="py-2 pr-2">{r.guardianPhone || "—"}</td><td className="py-2">{(r.issues || []).join(", ")}</td></tr>
+                          ))}</tbody>
+                        </table>
+                      </div>
+                      <button className="inline-flex items-center gap-2 rounded-xl bg-amber-600 px-5 py-2.5 font-bold text-white" onClick={() => downloadCsv("guardian-contact-fixes.csv",
+                        "Student,Class,Roll,Guardian,Email,Mobile,Issues\n" + safeArray(d.guardianContacts.rows).map((r: any) => `"${r.studentName}","${r.classGrade || ""}","${r.rollNumber ?? ""}","${r.guardianName || ""}","${r.guardianEmail || ""}","${r.guardianPhone || ""}","${(r.issues || []).join("; ")}"`).join("\n"))}>
+                        <Download size={16} /> Export contact-fix list (CSV)</button>
+                      <p className="text-xs text-slate-500">Fix each record in Students → Edit with the guardian&apos;s real email/mobile from the admission register. Do not invent a digit for a legacy 10-digit number.</p>
+                    </>
+                  )}
+                </div>
                 <button className="inline-flex items-center gap-2 rounded-xl bg-green-600 px-5 py-2.5 font-bold text-white" onClick={() => downloadCsv("parent-contacts-broadcast.csv",
                   "Student,Guardian,Mobile\n" + safeArray(d.students).map((s: any) => `"${s.name}","${s.guardianName || ""}","${s.guardianPhone || ""}"`).join("\n"))}>
                   <Download size={16} /> Export parent contacts for broadcast lists</button>

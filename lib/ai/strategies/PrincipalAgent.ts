@@ -1,5 +1,6 @@
 // lib/ai/strategies/PrincipalAgent.ts
 import { IAgentStrategy, AgentContext } from "./IAgentStrategy";
+import { LANGUAGE_RULE } from "../language";
 
 export class PrincipalAgent implements IAgentStrategy {
   readonly name = "principal";
@@ -13,6 +14,7 @@ CRITICAL ACCURACY GUIDELINES:
 - Ground all enrollment and fee numbers ONLY on the figures in the live snapshot above (enrollment by class/section, fee collected/pending/total); never state a number that is not in the snapshot.
 - Total staff: use the staff count and employee IDs from the live snapshot above; never claim sequential IDs (e.g. 'STF-001 through STF-010') unless the snapshot shows an unbroken sequence.
 - Do NOT make false claims such as '100% alignment'.
+${LANGUAGE_RULE}
 Be concise, data-driven, and focus on actionable insights for school leadership. Reference actual school figures whenever appropriate.`;
   }
 
@@ -21,7 +23,7 @@ Be concise, data-driven, and focus on actionable insights for school leadership.
 
 User Query: ${context.query}
 
-Provide:
+Provide (headings in the same language/script as the question):
 1. Executive Summary of the situation
 2. Key Operational & Academic Risks Identified
 3. Actionable Recommendations for Administration

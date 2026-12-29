@@ -3,6 +3,7 @@ import { withAuth, withTenant, withErrorHandler } from "@/route-helpers";
 import { createSuccessResponse, createApiResponse } from "@/lib/api/response";
 import { TenantBrandingService } from "@/services/tenant-branding.service";
 import { resolveSchoolDisplay } from "@/lib/tenant/tenant-display";
+import { withDefaultBranding } from "@/lib/tenant/default-branding";
 import type { TenantContext } from "@/types/api";
 import { withPermission } from "@/lib/auth/rbac";
 import { PERMISSIONS } from "@/lib/auth/permissions";
@@ -22,12 +23,12 @@ export const GET = withErrorHandler(
             ...(branding || {}),
             tenantId: branding?.tenantId || tenantId,
             schoolName: branding?.schoolName || defaultName,
-            primaryColor: branding?.primaryColor || "#3b82f6",
-            secondaryColor: branding?.secondaryColor || "#10b981",
-          };
+          } as any;
         }
 
-        return createSuccessResponse(branding || {});
+        // Missing logo/favicon/cover fall back to the shipped neutral
+        // defaults; a school-uploaded value always wins.
+        return createSuccessResponse(withDefaultBranding(branding || {}));
       })
     )
   )

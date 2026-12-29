@@ -14,6 +14,7 @@ import { AcademicYearService } from "@/services/academic-year.service";
 import { deriveAcademicYearName } from "@/lib/utils/academic-year";
 import { resolveSchoolDisplay } from "@/lib/tenant/tenant-display";
 import { logger } from "@/lib/logger/logger";
+import { detectQuestionLanguage } from "@/lib/ai/language";
 import type { TenantContext } from "@/types/api";
 
 const postHandler = withErrorHandler(
@@ -113,13 +114,19 @@ const postHandler = withErrorHandler(
         // AI answer) and must reply in the question's language/script.
         const q = String(question);
         const qLower = q.toLowerCase();
-        const isUrduScript = /[\u0600-\u06FF]/.test(q);
-        const isRomanUrdu = /\b(kitne|kitni|kitna|batao|batain|kya|hai|hain|mujhe|ustad|talib|bachay|saal|school mein|fees?)\b/.test(qLower) && !isUrduScript;
+        const lang = detectQuestionLanguage(q);
+        const isUrduScript = lang === "urdu-script";
+        const isRomanUrdu = lang === "roman-urdu";
         const label = isUrduScript
           ? "(نوٹ: AI provider اس وقت جواب نہیں دے سکا — یہ live school data پر مبنی fallback جواب ہے۔) "
           : isRomanUrdu
             ? "(Note: AI provider is waqt jawab nahi de saka — ye live school data par mabni fallback jawab hai.) "
             : "(Note: the AI provider could not answer right now — this is a fallback answer from live school data.) ";
+        const staffAnswerRoman = staffRoster
+          ? (staffRoster.count > 0
+            ? `Is waqt ${staffRoster.count} active staff members hain ${staffRoster.idPhrase}. Roster: ${staffRoster.rosterLine}.`
+            : `Koi active staff member record par nahi hai.`)
+          : `Live staff roster load nahi ho saka, is liye staff ki list nahi bata sakta.`;
         const wantsClass1 = qLower.includes("class 1") || qLower.includes("grade 1") || q.includes("کلاس 1") || q.includes("پہلی کلاس");
         const wantsFee = /fee|collect|pending|revenue/.test(qLower) || q.includes("فیس");
         const wantsStaff = /teacher|staff|ustad/.test(qLower) || q.includes("استاد") || q.includes("عملہ") || q.includes("اساتذہ");
@@ -130,39 +137,49 @@ const postHandler = withErrorHandler(
           const c1 = findClassBreakdown(enrollment, "1");
           fallbackAnswer =
             enrollment.total === null
-              ? (isUrduScript ? "Live student list load nahi ho saki, is liye Class 1 ki tadaad nahi bata sakta." : "The live student list could not be loaded, so I cannot report current Class 1 enrollment.")
+              ? (isUrduScript || isRomanUrdu ? "Live student list load nahi ho saki, is liye Class 1 ki tadaad nahi bata sakta." : "The live student list could not be loaded, so I cannot report current Class 1 enrollment.")
               : c1
                 ? (isUrduScript
                     ? `کلاس 1 میں اس وقت ${c1.total} طلبہ ہیں (${c1.sections.map((s) => `Section ${s.section}: ${s.count}`).join(", ")})۔ کل طلبہ: ${enrollment.total}۔`
-                    : `Class 1 currently has ${c1.total} enrolled students (${c1.sections.map((s) => `${s.count} in Section ${s.section}`).join(", ")}). Total school enrollment is ${enrollment.total} students.`)
-                : (isUrduScript ? `کلاس 1 میں کوئی طالب علم نہیں۔ کل طلبہ: ${enrollment.total}۔` : `Class 1 has no students on file. Total school enrollment is ${enrollment.total} students.`);
+                    : isRomanUrdu
+                      ? `Class 1 mein is waqt ${c1.total} talib ilm hain (${c1.sections.map((s) => `Section ${s.section}: ${s.count}`).join(", ")}). Kul talib ilm: ${enrollment.total}.`
+                      : `Class 1 currently has ${c1.total} enrolled students (${c1.sections.map((s) => `${s.count} in Section ${s.section}`).join(", ")}). Total school enrollment is ${enrollment.total} students.`)
+                : (isUrduScript ? `کلاس 1 میں کوئی طالب علم نہیں۔ کل طلبہ: ${enrollment.total}۔` : isRomanUrdu ? `Class 1 mein koi talib ilm nahi hai. Kul talib ilm: ${enrollment.total}.` : `Class 1 has no students on file. Total school enrollment is ${enrollment.total} students.`);
         } else if (wantsFee) {
           fallbackAnswer = isUrduScript
             ? `فیس کی صورتحال (live data): ${formatFeeLine(feeFigures)}`
-            : formatFeeLine(feeFigures);
+            : isRomanUrdu
+              ? `Fees ki surat-e-haal (live data): kul ${feeFigures.totalRecords ?? 0} fee records, Rs ${Number(feeFigures.totalCollected || 0).toLocaleString()} jama, Rs ${Number(feeFigures.totalPending || 0).toLocaleString()} pending (${feeFigures.pendingCount} accounts).`
+              : formatFeeLine(feeFigures);
         } else if (wantsStaff) {
           fallbackAnswer = isUrduScript && staffRoster && staffRoster.count > 0
             ? `اس وقت ${staffRoster.count} active staff members ہیں ${staffRoster.idPhrase}۔ Roster: ${staffRoster.rosterLine}۔`
-            : staffAnswer;
+            : isRomanUrdu ? staffAnswerRoman : staffAnswer;
         } else if (wantsStudents) {
           fallbackAnswer =
             enrollment.total === null
-              ? (isUrduScript ? "Live student list load nahi ho saki, is liye tadaad nahi bata sakta." : "The live student list could not be loaded, so I cannot report current enrollment.")
+              ? (isUrduScript || isRomanUrdu ? "Live student list load nahi ho saki, is liye tadaad nahi bata sakta." : "The live student list could not be loaded, so I cannot report current enrollment.")
               : isUrduScript
                 ? `${schoolName} — کل ${enrollment.total} طلبہ داخل ہیں۔ تعلیمی سال ${academicYearName} جاری ہے۔`
-                : `${schoolName} — ${formatEnrollmentLine(enrollment)} Academic year ${academicYearName} is active.`;
+                : isRomanUrdu
+                  ? `${schoolName} — kul ${enrollment.total} talib ilm dakhil hain. Taleemi saal ${academicYearName} jari hai.`
+                  : `${schoolName} — ${formatEnrollmentLine(enrollment)} Academic year ${academicYearName} is active.`;
         } else if (wantsYear) {
           fallbackAnswer = isUrduScript
             ? `جاری تعلیمی سال ${academicYearName} ہے۔`
-            : `The active academic year across all modules is ${academicYearName}.`;
+            : isRomanUrdu
+              ? `Jari taleemi saal ${academicYearName} hai.`
+              : `The active academic year across all modules is ${academicYearName}.`;
         } else {
           const enrollmentShort =
             enrollment.total === null
               ? (isUrduScript ? "طلبہ کی تعداد load nahi ho saki" : "an enrollment count that could not be loaded")
-              : isUrduScript ? `${enrollment.total} طلبہ` : `${enrollment.total} students`;
+              : isUrduScript ? `${enrollment.total} طلبہ` : isRomanUrdu ? `${enrollment.total} talib ilm` : `${enrollment.total} students`;
           fallbackAnswer = isUrduScript
             ? `${schoolName} — تعلیمی سال ${academicYearName} جاری ہے، ${enrollmentShort} اور ${staffShort}۔ ${formatFeeShort(feeFigures)} اپنا سوال دوبارہ پوچھیں، AI provider بحال ہوتے ہی مکمل جواب ملے گا۔`
-            : `Welcome to ${schoolName} management assistant. Academic year ${academicYearName} is active with ${enrollmentShort} and ${staffShort}. ${formatFeeShort(feeFigures)} Please ask again in a moment for a full AI answer.`;
+            : isRomanUrdu
+              ? `${schoolName} — taleemi saal ${academicYearName} jari hai, ${enrollmentShort} hain. Fees: Rs ${Number(feeFigures.totalCollected || 0).toLocaleString()} jama, Rs ${Number(feeFigures.totalPending || 0).toLocaleString()} pending. Apna sawal dobara poochain, AI provider bahal hotay hi mukammal jawab milay ga.`
+              : `Welcome to ${schoolName} management assistant. Academic year ${academicYearName} is active with ${enrollmentShort} and ${staffShort}. ${formatFeeShort(feeFigures)} Please ask again in a moment for a full AI answer.`;
         }
         fallbackAnswer = label + fallbackAnswer;
 
