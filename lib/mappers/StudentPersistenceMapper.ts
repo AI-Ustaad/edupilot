@@ -43,6 +43,10 @@ export class StudentPersistenceMapper {
       medical: dto.medical,
       demographics: dto.demographics,
       status: dto.status as StudentStatus,
+      // Round 3: carry explicit monthlyFee (0 included) DTO -> entity,
+      // otherwise toFirestore omits it and reads default to Rs 5,000.
+      ...((dto as any).monthlyFee !== undefined ? { monthlyFee: Number((dto as any).monthlyFee) } : {}),
+      ...((dto as any).admissionStatus !== undefined ? { admissionStatus: (dto as any).admissionStatus } : {}),
       metadata: {
         version: dto.metadata?.version || 1,
         source: dto.metadata?.source,
