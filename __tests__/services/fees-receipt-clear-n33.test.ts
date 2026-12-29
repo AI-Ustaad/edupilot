@@ -117,6 +117,79 @@ describe("FeesService receipt clearing — N33", () => {
     expect(savedDoc.paidAt).toBeDefined();
   });
 
+  // Receipt-preserve (29 Dec 2026): the Fees page never sends
+  // receiptNumber, so a paid re-save used to mint a fresh random receipt
+  // and overwrite the canonical doc (live: Ahmed Shah's November receipt
+  // changed after a re-save). A receipt already issued must not change.
+  test("createFee: paid re-save without a client receipt preserves the prior receipt and paidAt", async () => {
+    const service = new FeesService(mockFeesRepo, mockLedgerService);
+
+    await service.createFee(
+      {
+        studentId: "student-ayaan",
+        studentName: "Ayaan Shah",
+        rollNumber: 5,
+        classGrade: "Class 1",
+        section: "A",
+        feeMonth: "November 2026",
+        amount: 5000,
+        amountPaid: 5000,
+        status: "paid",
+        paymentMethod: "Cash",
+      } as any,
+      "tenant-alpha",
+      "user-admin"
+    );
+
+    expect(savedDoc.receiptNumber).toBe("RCP-202611-XQ7TXG");
+    expect(savedDoc.paidAt).toBe("2026-11-20T10:00:00.000Z");
+  });
+
+  test("createFee: an explicit client receipt still wins over the prior receipt", async () => {
+    const service = new FeesService(mockFeesRepo, mockLedgerService);
+
+    await service.createFee(
+      {
+        studentId: "student-ayaan",
+        studentName: "Ayaan Shah",
+        feeMonth: "November 2026",
+        amount: 5000,
+        amountPaid: 5000,
+        status: "paid",
+        paymentMethod: "Cash",
+        receiptNumber: "RCP-202611-CLIENT1",
+      } as any,
+      "tenant-alpha",
+      "user-admin"
+    );
+
+    expect(savedDoc.receiptNumber).toBe("RCP-202611-CLIENT1");
+  });
+
+  test("createFee: receipt on a same-month legacy duplicate is preserved when the canonical doc has none", async () => {
+    mockFeesRepo.findById.mockImplementation(async () => null);
+    mockFeesRepo.findByTenantAndStudent.mockResolvedValue([
+      { ...priorPaidDoc, id: "legacy-doc-1", receiptNumber: "RCP-202611-LEGACY1" },
+    ]);
+    const service = new FeesService(mockFeesRepo, mockLedgerService);
+
+    await service.createFee(
+      {
+        studentId: "student-ayaan",
+        studentName: "Ayaan Shah",
+        feeMonth: "November 2026",
+        amount: 5000,
+        amountPaid: 5000,
+        status: "paid",
+        paymentMethod: "Cash",
+      } as any,
+      "tenant-alpha",
+      "user-admin"
+    );
+
+    expect(savedDoc.receiptNumber).toBe("RCP-202611-LEGACY1");
+  });
+
   test("createFee: a brand-new pending fee carries no receipt keys at all (no delete sentinel on a set)", async () => {
     mockFeesRepo.findById.mockImplementation(async () => null);
     const service = new FeesService(mockFeesRepo, mockLedgerService);

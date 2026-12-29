@@ -55,7 +55,7 @@ function saveButton(): HTMLElement {
 describe("Fee Structure page — inline validation (#56)", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    apiClient.get.mockResolvedValue({ data: STRUCTURE });
+    apiClient.get.mockResolvedValue({ data: { success: true, data: STRUCTURE } });
     apiClient.post.mockResolvedValue({ data: {} });
   });
 

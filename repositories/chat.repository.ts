@@ -1,5 +1,6 @@
 import { BaseRepository } from "./base.repository";
 import { IChatRepository } from "@/interfaces/IChatRepository";
+import { sortChatMessages } from "@/lib/chat/portalParent";
 
 export interface ChatMessage {
   id?: string;
@@ -33,27 +34,33 @@ export class ChatRepository extends BaseRepository<ChatMessage> implements IChat
     parentId?: string,
     limitCount = 100
   ): Promise<ChatMessage[]> {
-    let query: any = this.db.collection(this.collectionName).where("tenantId", "==", tenantId);
-    
-    if (typeof teacherIdOrFilter === "object" && teacherIdOrFilter !== null) {
-      if (teacherIdOrFilter.chatId) {
-        query = query.where("chatId", "==", teacherIdOrFilter.chatId);
-      } else {
-        if (teacherIdOrFilter.teacherId) query = query.where("teacherId", "==", teacherIdOrFilter.teacherId);
-        if (teacherIdOrFilter.parentId) query = query.where("parentId", "==", teacherIdOrFilter.parentId);
-      }
-    } else {
-      if (teacherIdOrFilter) query = query.where("teacherId", "==", teacherIdOrFilter);
-      if (parentId) query = query.where("parentId", "==", parentId);
-    }
-    
-    query = query.orderBy("createdAt", "asc").limit(limitCount);
+    const filter: ChatFilter =
+      typeof teacherIdOrFilter === "object" && teacherIdOrFilter !== null
+        ? teacherIdOrFilter
+        : { teacherId: teacherIdOrFilter || undefined, parentId: parentId || undefined };
 
-    const snapshot = await query.get();
-    return snapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data(),
-    } as ChatMessage));
+    // Audit 29 Dec 2026 (round 2): tenantId + parentId/chatId + orderBy
+    // createdAt needs a Firestore composite index that is not deployed —
+    // history errored/spun and sent messages never appeared. Query ONE
+    // equality field (single-field index), filter the rest and sort in
+    // memory.
+    const [field, value] = filter.chatId
+      ? ["chatId", filter.chatId]
+      : filter.parentId
+        ? ["parentId", filter.parentId]
+        : filter.teacherId
+          ? ["teacherId", filter.teacherId]
+          : ["tenantId", tenantId];
+
+    const snapshot = await this.db.collection(this.collectionName).where(field, "==", value).get();
+    const messages = snapshot.docs
+      .map((doc: any) => ({ id: doc.id, ...doc.data() } as ChatMessage))
+      .filter((m: ChatMessage) => m.tenantId === tenantId)
+      .filter((m: ChatMessage) => !filter.chatId || m.chatId === filter.chatId)
+      .filter((m: ChatMessage) => filter.chatId || !filter.parentId || m.parentId === filter.parentId)
+      .filter((m: ChatMessage) => filter.chatId || !filter.teacherId || m.teacherId === filter.teacherId);
+
+    return sortChatMessages(messages).slice(-limitCount);
   }
 
   async createMessage(data: Partial<ChatMessage> & { tenantId: string; text?: string; message?: string }): Promise<string> {

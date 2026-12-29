@@ -106,7 +106,7 @@ export const POST = withErrorHandler(
             guardianRelation: guardianRelation || "Guardian",
             guardianPhone: guardianPhoneResult.value || undefined,
             guardianEmail: guardianEmailResult.value || undefined,
-            monthlyFee: monthlyFee ? Number(monthlyFee) : 5000,
+            monthlyFee: monthlyFee === undefined || monthlyFee === null || monthlyFee === "" ? 5000 : Number(monthlyFee) || 0,
           });
         });
 

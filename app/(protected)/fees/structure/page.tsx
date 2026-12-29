@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
 import apiClient from "@/lib/api/client";
 import { extractErrorMessage } from "@/lib/api/errorMessage";
+import { safeObject } from "@/lib/api/safeResponse";
 import { buildFeeStructurePayload, validateFeeAmountInput } from "@/lib/validation/fee-structure";
 import {
   Sliders, ArrowLeft, Save, Loader2, CheckCircle,
@@ -99,7 +100,11 @@ export default function FeeStructurePage() {
       try {
         setLoading(true);
         const res: any = await apiClient.get("/fees/structure");
-        const data = res?.data || res;
+        // Audit 29 Dec 2026 (round 2): res.data is the API envelope
+        // {success,message,data:{...}} — reading res.data.categories was
+        // always undefined, so the page forever showed the hardcoded 4
+        // defaults and a saved category "vanished" on reload.
+        const data: any = safeObject(res);
         if (data?.classFees && data.classFees.length > 0) {
           setClassFees(
             data.classFees.map((cf: any) => ({
@@ -345,8 +350,10 @@ export default function FeeStructurePage() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 pt-2">
+              {/* key must NOT be cat.name: renaming remounted the card on every
+                  keystroke, dropping focus and truncating typing (29 Dec). */}
               {categories.map((cat, idx) => (
-                <div key={cat.name} className="border border-gray-200 rounded-xl p-4 bg-gray-50/50 hover:bg-white transition space-y-2">
+                  <div key={idx} className="border border-gray-200 rounded-xl p-4 bg-gray-50/50 hover:bg-white transition space-y-2">
                   <div className="flex justify-between items-start gap-2">
                     <input
                       value={cat.name}
