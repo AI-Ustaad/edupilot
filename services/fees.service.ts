@@ -239,32 +239,30 @@ export class FeesService implements IFeesService {
             queueDelete(rec.id);
           }
         }
+        // Audit 29 Dec 2026 (round 2): explicit Rs 0 is a real fee
+        // (concession/free), not corruption to "heal" to 5,000. Only a
+        // MISSING amount is healed; 0 is preserved exactly.
+        const rawAmount = primaryRec.data.amount ?? primaryRec.data.amountDue;
         if ((primaryRec.data.status || "").toLowerCase() === "paid") {
-          // Preserve and ensure paidRecord amount is valid
           const currentPaid = Number(primaryRec.data.amountPaid || 0);
-          const currentAssessed = Number(primaryRec.data.amount || 5000);
-          const effectivePaid = currentPaid > 0 ? currentPaid : (currentAssessed > 0 ? currentAssessed : 5000);
-          if (currentPaid <= 0 || currentAssessed <= 0) {
+          const currentAssessed = rawAmount === undefined || rawAmount === null ? currentPaid : Number(rawAmount);
+          if (currentPaid <= 0 && currentAssessed > 0) {
             queueUpdate(primaryRec.id, {
-              amount: currentAssessed > 0 ? currentAssessed : 5000,
-              amountPaid: effectivePaid,
+              amount: currentAssessed,
+              amountPaid: currentAssessed,
               amountDue: 0,
               status: "paid",
               updatedAt: new Date().toISOString(),
             });
           }
-        } else {
-          // Ensure amount is 5000
-          const currentAmount = Number(primaryRec.data.amount || primaryRec.data.amountDue || 0);
-          if (currentAmount <= 0) {
-            queueUpdate(primaryRec.id, {
-              amount: 5000,
-              amountDue: 5000,
-              amountPaid: 0,
-              status: "Pending",
-              updatedAt: new Date().toISOString(),
-            });
-          }
+        } else if (rawAmount === undefined || rawAmount === null || rawAmount === "") {
+          queueUpdate(primaryRec.id, {
+            amount: 5000,
+            amountDue: 5000,
+            amountPaid: 0,
+            status: "Pending",
+            updatedAt: new Date().toISOString(),
+          });
         }
       }
 
@@ -275,6 +273,9 @@ export class FeesService implements IFeesService {
         if (existingRecords.length === 0) {
           const feeDocId = `fee_${student.id}_${currentNorm.key.replace("_", "")}`;
           const amount = student.monthlyFee === undefined || student.monthlyFee === null || student.monthlyFee === "" ? 5000 : Number(student.monthlyFee) || 0;
+          // Explicit monthlyFee 0 = no fee: never seed a record that a
+          // later reconcile could resurrect as Rs 5,000.
+          if (amount === 0 && student.monthlyFee !== undefined && student.monthlyFee !== null && student.monthlyFee !== "") continue;
           const newFeeDoc = {
             id: feeDocId,
             tenantId,
@@ -312,13 +313,56 @@ export class FeesService implements IFeesService {
     parsed.feeMonth = effectiveMonth;
 
     const isPaid = (parsed.status || "paid").toLowerCase() === "paid";
-    const amountAssessed = Number(parsed.amount) || (Number(parsed.amountPaid) > 0 ? Number(parsed.amountPaid) : 5000);
-    const amountPaid = isPaid ? (Number(parsed.amountPaid) > 0 ? Number(parsed.amountPaid) : amountAssessed) : 0;
+    // Explicit 0 stays 0 (29 Dec round 2); only a missing amount falls
+    // back to amountPaid, then the Rs 5,000 default.
+    const amountAssessed = parsed.amount === undefined || parsed.amount === null
+      ? (Number(parsed.amountPaid) > 0 ? Number(parsed.amountPaid) : 5000)
+      : Number(parsed.amount) || 0;
+    const amountPaid = isPaid
+      ? (parsed.amountPaid === undefined || parsed.amountPaid === null ? amountAssessed : Number(parsed.amountPaid) || 0)
+      : 0;
     const amountDue = isPaid ? 0 : amountAssessed;
+    const feeDocId = `fee_${parsed.studentId}_${normalized.key.replace("_", "")}`;
+
+    // Receipt-preserve (29 Dec 2026, live: a November receipt number
+    // changed after a re-save): the
+    // Fees page never sends receiptNumber, so every paid re-save used to
+    // mint a fresh random receipt and overwrite the canonical doc — a
+    // receipt number already handed to a parent must never change. On a
+    // paid re-save with no client receipt, reuse the prior record's
+    // receipt (canonical doc first, then any same-month legacy duplicate
+    // the prune below would delete); mint only on first paid creation.
+    // paidAt is preserved the same way so a re-save does not move the
+    // payment date.
+    let priorReceipt: string | undefined;
+    let priorPaidAt: string | undefined;
+    if (isPaid && !parsed.receiptNumber) {
+      const readReceipt = (doc: unknown): void => {
+        const d = doc as Record<string, any> | null;
+        if (!d || priorReceipt) return;
+        const found = d.receiptNumber || d.paymentDetails?.receiptNumber || d.financial?.receiptNumber;
+        if (found) {
+          priorReceipt = String(found);
+          const foundPaidAt = d.paidAt || d.paymentDetails?.paidAt || d.financial?.paidAt;
+          if (foundPaidAt) priorPaidAt = String(foundPaidAt);
+        }
+      };
+      readReceipt(await this.repository.findById(feeDocId, tenantId).catch(() => null));
+      if (!priorReceipt && parsed.studentId) {
+        const existing = await this.repository
+          .findByTenantAndStudent(tenantId, parsed.studentId)
+          .catch(() => []);
+        for (const d of existing) {
+          const m = ((d as any).feeMonth || (d as any).month || "").toLowerCase().trim();
+          if (m.includes(normalized.monthName.toLowerCase().slice(0, 3))) readReceipt(d);
+          if (priorReceipt) break;
+        }
+      }
+    }
     const receiptNumber = isPaid
-      ? (parsed.receiptNumber || `RCP-${normalized.year}${normalized.monthNum}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`)
+      ? (parsed.receiptNumber || priorReceipt || `RCP-${normalized.year}${normalized.monthNum}-${Math.random().toString(36).substring(2, 8).toUpperCase()}`)
       : undefined;
-    const paidAt = isPaid ? (parsed.paidAt || new Date().toISOString()) : undefined;
+    const paidAt = isPaid ? (parsed.paidAt || priorPaidAt || new Date().toISOString()) : undefined;
 
     const entity = FeePersistenceMapper.fromDTO({
       ...parsed,
@@ -334,7 +378,6 @@ export class FeesService implements IFeesService {
     document.tenantId = tenantId;
     document.feeMonth = effectiveMonth;
 
-    const feeDocId = `fee_${parsed.studentId}_${normalized.key.replace("_", "")}`;
     document.id = feeDocId;
 
     // N33 (live-verified 3 Dec 2026): reverting a paid fee to Pending left

@@ -6,16 +6,39 @@ import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useStudents } from "@/hooks/useStudents";
 import { useRealtimeChat, useSendMessage } from "@/hooks/useChat";
 import { useAuth } from "@/context/AuthContext";
+import apiClient from "@/lib/api/client";
+import { safeObject } from "@/lib/api/safeResponse";
 
 export default function TeacherChatPage() {
   const { user } = useAuth();
   const { data: students = [] } = useStudents();
   const [selectedStudent, setSelectedStudent] = useState<any>(null);
+  // Audit 29 Dec 2026 (round 2): student records carry no parentId — the
+  // portal link is parent.studentIds. Resolve the parent Auth UID from
+  // the server by student id (name matching fails when guardian name !=
+  // portal display name).
+  const [parentUid, setParentUid] = useState<string>("");
+  const [resolvingParent, setResolvingParent] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setParentUid("");
+    if (!selectedStudent?.id) return;
+    setResolvingParent(true);
+    apiClient
+      .get(`/chat?resolveStudentId=${selectedStudent.id}`)
+      .then((res: any) => {
+        if (!cancelled) setParentUid(safeObject(res)?.parentUid || "");
+      })
+      .catch(() => { if (!cancelled) setParentUid(""); })
+      .finally(() => { if (!cancelled) setResolvingParent(false); });
+    return () => { cancelled = true; };
+  }, [selectedStudent?.id]);
   const [input, setInput] = useState("");
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   // 🚀 Live Chat Hook (Parent ID کے ساتھ)
-  const { messages, loading } = useRealtimeChat(selectedStudent?.parentId || "");
+  const { messages, loading } = useRealtimeChat(parentUid);
   const { sendMessage } = useSendMessage();
 
   // جب نیا میسج آئے تو خود بخول نیچے Scroll کرے
@@ -32,9 +55,10 @@ export default function TeacherChatPage() {
     
     try {
       // Stamp the thread fields so the parent's history load finds the reply.
-      await sendMessage(selectedStudent.parentId, msgText, {
+      await sendMessage(parentUid, msgText, {
         teacherId: user?.uid,
-        parentId: selectedStudent.parentId,
+        parentId: parentUid,
+        studentId: selectedStudent.id,
       });
     } catch (err: any) {
       setInput(msgText);
@@ -92,7 +116,13 @@ export default function TeacherChatPage() {
 
               {/* Messages Area */}
               <div className="flex-1 bg-gray-50 p-4 overflow-y-auto space-y-3">
-                {loading ? (
+                {resolvingParent ? (
+                  <div className="flex justify-center items-center h-full"><Loader2 className="animate-spin text-blue-500" /></div>
+                ) : !parentUid ? (
+                  <div className="flex items-center justify-center h-full text-gray-400 font-medium text-center px-6">
+                    This parent does not have a portal account yet, so chat cannot reach them.
+                  </div>
+                ) : loading ? (
                   <div className="flex justify-center items-center h-full"><Loader2 className="animate-spin text-blue-500" /></div>
                 ) : messages.length === 0 ? (
                   <div className="flex items-center justify-center h-full text-gray-400 font-medium">
@@ -123,7 +153,7 @@ export default function TeacherChatPage() {
                     placeholder="Type your message..."
                     className="flex-1 bg-gray-50 border border-gray-300 rounded-xl px-4 py-3 outline-none focus:ring-2 focus:ring-blue-500"
                   />
-                  <button type="submit" disabled={!input.trim()} className="bg-blue-600 hover:bg-blue-700 text-white p-3 rounded-xl transition disabled:opacity-50">
+                  <button type="submit" disabled={!input.trim() || !parentUid} className="bg-blue-600 hover:bg-blue-700 text-white p-3 rounded-xl transition disabled:opacity-50">
                     <Send size={20} />
                   </button>
                 </form>

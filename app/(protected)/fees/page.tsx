@@ -9,6 +9,7 @@ import {
 import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useToast } from "@/components/ToastProvider";
+import { resolveFeeAmount, firstFeeAmount } from "@/lib/fees/amount";
 
 // 🚀 Layered Architecture Hooks
 import { useClasses } from "@/hooks/useClasses";
@@ -185,7 +186,7 @@ export default function FeesPage() {
       const cls = formatClassLabel(f.classGrade || student?.classGrade || "");
       const sec = cleanSectionName(f.section || student?.section || "A");
       const month = f.feeMonth || selectedMonth;
-      const amount = f.amount || 5000;
+      const amount = resolveFeeAmount(f.amount);
       const amountPaid = f.amountPaid ?? (f.status?.toLowerCase() === "paid" ? amount : 0);
       const status = (f.status || "pending").toUpperCase();
       const receipt = f.receiptNumber || "";
@@ -232,12 +233,12 @@ export default function FeesPage() {
     );
     const isPaidExisting = (existing?.status || "").toLowerCase() === "paid";
     const defaultAmount = isPaidExisting
-      ? (existing?.amountPaid || 5000).toString()
-      : (existing?.amountDue || existing?.amount || 5000).toString();
+      ? firstFeeAmount(existing?.amountPaid, existing?.amount).toString()
+      : firstFeeAmount(existing?.amountDue, existing?.amount, student.monthlyFee).toString();
     const currentAmount = feeEntries[student.id]?.amount ?? defaultAmount;
     const currentStatus = feeEntries[student.id]?.status ?? existing?.status ?? (isPaidExisting ? "paid" : "pending");
     const isPaid = currentStatus.toLowerCase() === "paid";
-    const amt = Number(currentAmount) || 5000;
+    const amt = resolveFeeAmount(currentAmount);
 
     setSaving(true);
     try {
@@ -249,7 +250,7 @@ export default function FeesPage() {
         section: student.section,
         feeMonth: selectedMonth,
         amount: amt,
-        amountPaid: isPaid ? amt : (amt || 5000),
+        amountPaid: isPaid ? amt : 0,
         status: currentStatus,
       });
       showToast(`Fee record saved for ${student.fullName || student.name}!`, "success");
@@ -270,7 +271,7 @@ export default function FeesPage() {
   const handleSaveAll = async () => {
     const studentsToSave = filteredStudents.filter((student: any) => {
       const entry = feeEntries[student.id];
-      return entry && Number(entry.amount) > 0;
+      return entry && entry.amount !== undefined && entry.amount !== "" && Number(entry.amount) >= 0;
     });
 
     if (studentsToSave.length === 0) {
@@ -283,7 +284,7 @@ export default function FeesPage() {
       await Promise.all(studentsToSave.map((student: any) => {
         const entry = feeEntries[student.id];
         const isPaid = (entry.status || "paid").toLowerCase() === "paid";
-        const amt = Number(entry.amount) || 5000;
+        const amt = resolveFeeAmount(entry.amount);
         return saveMutation.mutateAsync({
           studentId: student.id,
           studentName: student.fullName || student.name,
@@ -292,7 +293,7 @@ export default function FeesPage() {
           section: student.section,
           feeMonth: selectedMonth,
           amount: amt,
-          amountPaid: isPaid ? amt : (amt || 5000),
+          amountPaid: isPaid ? amt : 0,
           status: entry.status || (isPaid ? "paid" : "pending"),
         });
       }));
@@ -476,7 +477,7 @@ export default function FeesPage() {
                 (f.feeMonth?.toLowerCase().includes(selectedMonth.toLowerCase().slice(0, 3)) || f.feeMonth === selectedMonth)
               );
               const isPaid = (existing?.status || "").toLowerCase() === "paid";
-              const defaultAmount = isPaid ? (existing?.amountPaid || 5000).toString() : (existing?.amountDue || existing?.amount || 5000).toString();
+              const defaultAmount = isPaid ? firstFeeAmount(existing?.amountPaid, existing?.amount).toString() : firstFeeAmount(existing?.amountDue, existing?.amount, student.monthlyFee).toString();
               const currentAmount = feeEntries[student.id]?.amount ?? defaultAmount;
               const currentStatus = feeEntries[student.id]?.status ?? existing?.status ?? (isPaid ? "paid" : "pending");
               return (
@@ -570,7 +571,7 @@ export default function FeesPage() {
                   const rollNumber = resolvedStudent?.rollNumber ?? fee.rollNumber ?? "—";
 
                   const isPaid = (fee.status || "").toLowerCase() === "paid";
-                  const displayAmount = isPaid ? (fee.amountPaid || fee.amount || 5000) : (fee.amountDue || fee.amount || 5000);
+                  const displayAmount = isPaid ? firstFeeAmount(fee.amountPaid, fee.amount) : firstFeeAmount(fee.amountDue, fee.amount);
 
                   return (
                     <tr key={fee.id} className="hover:bg-gray-50 transition">

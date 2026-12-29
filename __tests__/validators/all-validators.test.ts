@@ -497,17 +497,17 @@ describe("CreateFeeSchema", () => {
         feeMonth: "2024-01",
         amountPaid: -100,
       })
-    ).toThrow("Amount must be greater than 0");
+    ).toThrow("Amount cannot be negative");
   });
 
-  it("rejects zero amount", () => {
-    expect(() =>
-      CreateFeeSchema.parse({
-        studentId: "s1",
-        feeMonth: "2024-01",
-        amountPaid: 0,
-      })
-    ).toThrow("Amount must be greater than 0");
+  it("accepts zero amount (explicit Rs 0 fee, 29 Dec 2026)", () => {
+    const result = CreateFeeSchema.parse({
+      studentId: "s1",
+      feeMonth: "2024-01",
+      amount: 0,
+      amountPaid: 0,
+    });
+    expect(result.amountPaid).toBe(0);
   });
 
   it("accepts all payment methods", () => {

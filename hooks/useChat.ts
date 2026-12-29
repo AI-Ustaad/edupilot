@@ -61,10 +61,10 @@ export const useSendMessage = () => {
   const sendMessage = async (
     receiverId: string,
     text: string,
-    meta?: { teacherId?: string; parentId?: string }
+    meta?: { teacherId?: string; parentId?: string; studentId?: string }
   ) => {
     if (!user?.uid || !text.trim()) return;
-    if (!receiverId) {
+    if (!receiverId && !meta?.studentId) {
       throw new Error("This parent has no portal account yet, so chat cannot reach them.");
     }
 
@@ -78,6 +78,7 @@ export const useSendMessage = () => {
       text: text.trim(),
       teacherId: meta?.teacherId || user.uid,
       parentId: meta?.parentId || receiverId,
+      studentId: meta?.studentId,
     });
   };
 

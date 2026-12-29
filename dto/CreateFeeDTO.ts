@@ -8,8 +8,9 @@ export const CreateFeeSchema = z.object({
   classGrade: z.string().optional(),
   section: z.string().optional(),
   feeMonth: z.string().min(1, "Fee month is required"),
-  amountPaid: z.number().positive("Amount must be greater than 0"),
-  amount: z.number().optional(),
+  // Explicit Rs 0 is valid (concession / pending entry) — 29 Dec 2026.
+  amountPaid: z.number().nonnegative("Amount cannot be negative"),
+  amount: z.number().nonnegative().optional(),
   amountDue: z.number().optional(),
   receiptNumber: z.string().optional(),
   paidAt: z.string().optional(),

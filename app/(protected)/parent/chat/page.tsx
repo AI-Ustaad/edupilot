@@ -6,7 +6,7 @@ import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import { useAuth } from "@/context/AuthContext";
 import apiClient from "@/lib/api/client";
-import { safeArray } from "@/lib/api/safeResponse";
+import { safeArray, safeObject } from "@/lib/api/safeResponse";
 
 function formatTime(createdAt: any): string {
   if (!createdAt) return "";
@@ -40,13 +40,27 @@ export default function ParentChatPage() {
     enabled: !!user?.uid && user?.role === "parent",
     // Pick up school replies without a manual reload.
     refetchInterval: 15000,
+    // A failed history load must surface fast, not spin through retries
+    // (29 Dec 2026: prolonged spinner hid the parent's own messages).
+    retry: false,
   });
 
   const sendMutation = useMutation({
     mutationFn: async (text: string) => apiClient.post("/chat", { text }),
-    onSuccess: () => {
+    onSuccess: (res: any) => {
       setInput("");
       setSendError("");
+      // Show the persisted message immediately from the POST response,
+      // then refetch history to reconcile.
+      const saved = safeObject(res);
+      if (saved?.id) {
+        queryClient.setQueryData(["parent-chat", user?.tenantId, user?.uid], (old: any) => {
+          const list = Array.isArray(old) ? old : [];
+          return list.some((m: any) => m.id === saved.id)
+            ? list
+            : [...list, { id: saved.id, text: saved.text, senderId: user?.uid, createdAt: saved.createdAt }];
+        });
+      }
       queryClient.invalidateQueries({ queryKey: ["parent-chat", user?.tenantId, user?.uid] });
     },
     onError: () => setSendError("Failed to send message. Please try again."),
