@@ -6,6 +6,7 @@ import { withAuth, withTenant, withErrorHandler, withOriginCheck, withRateLimit 
 import { aiRateLimit } from "@/lib/ratelimit";
 import { createSuccessResponse, createErrorResponse } from "@/lib/api/response";
 import { agentRegistry } from "@/lib/ai/agents/AgentRegistry";
+import { GEMINI_LITE_MODEL } from "@/lib/ai/providers/GeminiProvider";
 import { enforceAiQuota, createAiErrorResponse, recordAiTelemetry } from "@/lib/ai/ai-quota-guard";
 import { getTenantContextSnapshot, getStaffRosterSummary, getEnrollmentSummary, getFeeFigures, formatEnrollmentLine, formatFeeLine, formatFeeShort, findClassBreakdown } from "@/lib/ai/tenant-snapshot";
 import type { EnrollmentSummary, FeeFigures } from "@/lib/ai/tenant-snapshot";
@@ -37,6 +38,13 @@ const postHandler = withErrorHandler(
           userRole: user.role,
           query: question,
           tenantSnapshot,
+        }, {
+          // Interactive chat on the lite tier, one 45 s attempt: the
+          // 3.8-flash default at 25 s x 2 timed out live (29 Dec) and
+          // the fallback below masked it as a generic briefing.
+          model: GEMINI_LITE_MODEL,
+          timeoutMs: 45000,
+          maxRetries: 1,
         });
 
         await recordAiTelemetry({
@@ -52,12 +60,12 @@ const postHandler = withErrorHandler(
           .replace(/^#{1,6}\s+/gm, "")
           .trim();
 
-        return createSuccessResponse({ answer: cleanAnswer });
+        return createSuccessResponse({ answer: cleanAnswer, fallback: false });
       } catch (err: any) {
         // Never silent: provider/key failures must be diagnosable in logs
         // instead of surfacing only as "temporarily unavailable".
         logger.error("AI chatbot provider failed, serving grounded fallback", {
-          metadata: { error: err?.message || String(err), tenantId },
+          metadata: { error: err?.message || String(err), status: err?.status ?? err?.details?.status, tenantId },
         });
         // High-quality grounded fallback using live tenant snapshot so assistant is never down.
         // N31: staff answers come from the LIVE roster — never the old hardcoded
@@ -101,49 +109,73 @@ const postHandler = withErrorHandler(
         // own stored data (neutral "Your School" when unconfigured) —
         // never a hardcoded school, and never an invented enrolment/year.
         const schoolName = await resolveSchoolDisplay(tenantId).then((d) => d.name).catch(() => "Your School");
+        // Fallback must be LABELLED as fallback (never passed off as an
+        // AI answer) and must reply in the question's language/script.
+        const q = String(question);
+        const qLower = q.toLowerCase();
+        const isUrduScript = /[\u0600-\u06FF]/.test(q);
+        const isRomanUrdu = /\b(kitne|kitni|kitna|batao|batain|kya|hai|hain|mujhe|ustad|talib|bachay|saal|school mein|fees?)\b/.test(qLower) && !isUrduScript;
+        const label = isUrduScript
+          ? "(نوٹ: AI provider اس وقت جواب نہیں دے سکا — یہ live school data پر مبنی fallback جواب ہے۔) "
+          : isRomanUrdu
+            ? "(Note: AI provider is waqt jawab nahi de saka — ye live school data par mabni fallback jawab hai.) "
+            : "(Note: the AI provider could not answer right now — this is a fallback answer from live school data.) ";
+        const wantsClass1 = qLower.includes("class 1") || qLower.includes("grade 1") || q.includes("کلاس 1") || q.includes("پہلی کلاس");
+        const wantsFee = /fee|collect|pending|revenue/.test(qLower) || q.includes("فیس");
+        const wantsStaff = /teacher|staff|ustad/.test(qLower) || q.includes("استاد") || q.includes("عملہ") || q.includes("اساتذہ");
+        const wantsStudents = /student|enroll|count|class|talib|bachay/.test(qLower) || q.includes("طالب") || q.includes("طلبہ") || q.includes("بچے");
+        const wantsYear = /year|academic|term|saal/.test(qLower) || q.includes("سال");
         let fallbackAnswer = "";
-        const qLower = String(question).toLowerCase();
-
-        if (qLower.includes("student") || qLower.includes("enroll") || qLower.includes("count") || qLower.includes("class 1") || qLower.includes("class")) {
-          if (qLower.includes("class 1") || qLower.includes("grade 1")) {
-            const c1 = findClassBreakdown(enrollment, "1");
-            fallbackAnswer =
-              enrollment.total === null
-                ? `The live student list could not be loaded, so I cannot report current Class 1 enrollment.`
-                : c1
-                  ? `Class 1 currently has ${c1.total} enrolled students (${c1.sections
-                      .map((s) => `${s.count} in Section ${s.section}`)
-                      .join(", ")}). Total school enrollment is ${enrollment.total} students.`
-                  : `Class 1 has no students on file. Total school enrollment is ${enrollment.total} students.`;
-          } else {
-            fallbackAnswer =
-              enrollment.total === null
-                ? `The live student list could not be loaded, so I cannot report current enrollment.`
+        if (wantsClass1) {
+          const c1 = findClassBreakdown(enrollment, "1");
+          fallbackAnswer =
+            enrollment.total === null
+              ? (isUrduScript ? "Live student list load nahi ho saki, is liye Class 1 ki tadaad nahi bata sakta." : "The live student list could not be loaded, so I cannot report current Class 1 enrollment.")
+              : c1
+                ? (isUrduScript
+                    ? `کلاس 1 میں اس وقت ${c1.total} طلبہ ہیں (${c1.sections.map((s) => `Section ${s.section}: ${s.count}`).join(", ")})۔ کل طلبہ: ${enrollment.total}۔`
+                    : `Class 1 currently has ${c1.total} enrolled students (${c1.sections.map((s) => `${s.count} in Section ${s.section}`).join(", ")}). Total school enrollment is ${enrollment.total} students.`)
+                : (isUrduScript ? `کلاس 1 میں کوئی طالب علم نہیں۔ کل طلبہ: ${enrollment.total}۔` : `Class 1 has no students on file. Total school enrollment is ${enrollment.total} students.`);
+        } else if (wantsFee) {
+          fallbackAnswer = isUrduScript
+            ? `فیس کی صورتحال (live data): ${formatFeeLine(feeFigures)}`
+            : formatFeeLine(feeFigures);
+        } else if (wantsStaff) {
+          fallbackAnswer = isUrduScript && staffRoster && staffRoster.count > 0
+            ? `اس وقت ${staffRoster.count} active staff members ہیں ${staffRoster.idPhrase}۔ Roster: ${staffRoster.rosterLine}۔`
+            : staffAnswer;
+        } else if (wantsStudents) {
+          fallbackAnswer =
+            enrollment.total === null
+              ? (isUrduScript ? "Live student list load nahi ho saki, is liye tadaad nahi bata sakta." : "The live student list could not be loaded, so I cannot report current enrollment.")
+              : isUrduScript
+                ? `${schoolName} — کل ${enrollment.total} طلبہ داخل ہیں۔ تعلیمی سال ${academicYearName} جاری ہے۔`
                 : `${schoolName} — ${formatEnrollmentLine(enrollment)} Academic year ${academicYearName} is active.`;
-          }
-        } else if (qLower.includes("fee") || qLower.includes("collect") || qLower.includes("pending") || qLower.includes("revenue")) {
-          fallbackAnswer = formatFeeLine(feeFigures);
-        } else if (qLower.includes("teacher") || qLower.includes("staff")) {
-          fallbackAnswer = staffAnswer;
-        } else if (qLower.includes("year") || qLower.includes("academic") || qLower.includes("term")) {
-          fallbackAnswer = `The active academic year across all modules is ${academicYearName}.`;
+        } else if (wantsYear) {
+          fallbackAnswer = isUrduScript
+            ? `جاری تعلیمی سال ${academicYearName} ہے۔`
+            : `The active academic year across all modules is ${academicYearName}.`;
         } else {
           const enrollmentShort =
             enrollment.total === null
-              ? `an enrollment count that could not be loaded`
-              : `${enrollment.total} students`;
-          fallbackAnswer = `Welcome to ${schoolName} management assistant. Academic year ${academicYearName} is active with ${enrollmentShort} and ${staffShort}. ${formatFeeShort(feeFigures)} How can I assist you further?`;
+              ? (isUrduScript ? "طلبہ کی تعداد load nahi ho saki" : "an enrollment count that could not be loaded")
+              : isUrduScript ? `${enrollment.total} طلبہ` : `${enrollment.total} students`;
+          fallbackAnswer = isUrduScript
+            ? `${schoolName} — تعلیمی سال ${academicYearName} جاری ہے، ${enrollmentShort} اور ${staffShort}۔ ${formatFeeShort(feeFigures)} اپنا سوال دوبارہ پوچھیں، AI provider بحال ہوتے ہی مکمل جواب ملے گا۔`
+            : `Welcome to ${schoolName} management assistant. Academic year ${academicYearName} is active with ${enrollmentShort} and ${staffShort}. ${formatFeeShort(feeFigures)} Please ask again in a moment for a full AI answer.`;
         }
+        fallbackAnswer = label + fallbackAnswer;
 
         await recordAiTelemetry({
           tenantId,
           userId: user.uid,
           featureKey: "chatbot",
           latencyMs: Date.now() - startTime,
-          success: true,
+          success: false,
+          error: err?.message || String(err),
         });
 
-        return createSuccessResponse({ answer: fallbackAnswer });
+        return createSuccessResponse({ answer: fallbackAnswer, fallback: true });
       }
     })
   )

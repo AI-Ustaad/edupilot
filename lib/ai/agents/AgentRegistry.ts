@@ -55,7 +55,11 @@ export class AgentRegistry {
     return Array.from(this.agents.keys());
   }
 
-  async execute(agentType: string, context: AgentContext): Promise<string> {
+  async execute(
+    agentType: string,
+    context: AgentContext,
+    options?: { model?: string; timeoutMs?: number; maxRetries?: number }
+  ): Promise<string> {
     const agent = this.getAgent(agentType);
     const startTime = Date.now();
     let success = false;
@@ -73,7 +77,13 @@ export class AgentRegistry {
         userPrompt,
         systemPrompt,
         undefined,
-        { temperature: agent.getTemperature(), maxOutputTokens: (context as any)?.maxOutputTokens || 768 }
+        {
+          temperature: agent.getTemperature(),
+          maxOutputTokens: (context as any)?.maxOutputTokens || 768,
+          model: options?.model,
+          timeoutMs: options?.timeoutMs,
+          maxRetries: options?.maxRetries,
+        }
       );
 
       success = true;
@@ -85,7 +95,7 @@ export class AgentRegistry {
         tenantId: context.tenantId,
         userId: context.userId,
         provider: this.provider.name,
-        model: this.provider.getConfig().model,
+        model: options?.model || this.provider.getConfig().model,
         tokens: tokensUsed,
         latencyMs: Date.now() - startTime,
         success,
