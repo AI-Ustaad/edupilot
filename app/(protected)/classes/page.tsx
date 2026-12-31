@@ -8,7 +8,7 @@ import { useCurrentAcademicYear } from "@/hooks/useCurrentAcademicYear";
 import { useStudents } from "@/hooks/useStudents";
 import { useStaff } from "@/hooks/useStaff";
 import { useToast } from "@/components/ToastProvider";
-import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
+import { formatClassLabel, cleanSectionName, sectionsMatch } from "@/lib/utils/formatClassLabel";
 import { normalizePersonName } from "@/lib/utils/normalization";
 import ConfirmDeleteModal from "@/components/ui/ConfirmDeleteModal";
 
@@ -84,7 +84,7 @@ export default function ClassesManagementPage() {
       const secLetter = cleanSectionName(section.sectionName || section.section);
 
       const existingIndex = groups[clsName].findIndex(
-        (s: any) => cleanSectionName(s.sectionName || s.section) === secLetter
+        (s: any) => sectionsMatch(s.sectionName || s.section, secLetter)
       );
 
       if (existingIndex >= 0) {

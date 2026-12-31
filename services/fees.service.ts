@@ -16,7 +16,7 @@ import type { FeeDocument } from "@/documents/FeeDocument";
 import type { CreateFeeDTO, UpdateFeeDTO } from "@/dto";
 import type { PaginatedResult } from "@/types/api";
 import { FeePersistenceMapper } from "@/lib/mappers/FeePersistenceMapper";
-import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
+import { formatClassLabel, cleanSectionName, sectionsMatch } from "@/lib/utils/formatClassLabel";
 import { computeFeeSummary, filterFeesByMonth, pickCanonicalFeeRecord } from "@/lib/aggregations/shared-metrics";
 import { compareLedgerRecords } from "@/lib/students/rollNumbers";
 
@@ -509,11 +509,9 @@ export class FeesService implements IFeesService {
       });
     }
     if (filters.section) {
-      const normSec = cleanSectionName(filters.section).toLowerCase();
-      fees = fees.filter(f => {
-        const sec = cleanSectionName(f.section || f.studentInfo?.sectionId || f.financial?.section || "").toLowerCase();
-        return sec === normSec;
-      });
+      fees = fees.filter(f =>
+        sectionsMatch(f.section || f.studentInfo?.sectionId || f.financial?.section || "", filters.section)
+      );
     }
 
     // B29 — sort strictly by roll number; records without one go last.

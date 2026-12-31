@@ -12,23 +12,14 @@ export class ConfigurationCacheService implements IConfigurationCacheService {
   }
 
   async getConfiguration(tenantId: string): Promise<any | null> {
-    const cacheKey = this.getCacheKey(tenantId);
-
-    try {
-      const cached = await this.memoryCache.get<any>(cacheKey);
-      if (cached) {
-        logger.info("CONFIGURATION_CACHE_HIT", { tenantId });
-        return cached;
-      }
-
-      logger.info("CONFIGURATION_CACHE_MISS", { tenantId });
-      return null;
-    } catch (error) {
-      logger.error("CONFIGURATION_CACHE_ERROR", {
-        metadata: { tenantId, error: error instanceof Error ? error.message : String(error) },
-      });
-      return null;
-    }
+    // Audit 30 Dec 2026: this cache is per-serverless-instance with a
+    // 300s TTL; a write invalidates only its own instance, so a refetch
+    // landing on another warm instance served the pre-delete config
+    // (deleted subject reappeared, totals stale). Never serve
+    // configuration from memory — callers always read the stored
+    // document. set/invalidate remain harmless no-ops for callers.
+    void tenantId;
+    return null;
   }
 
   async setConfiguration(tenantId: string, configuration: any, ttl?: number): Promise<void> {

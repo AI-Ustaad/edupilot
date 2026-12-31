@@ -20,7 +20,7 @@ type MarkWithLegacyFields = Mark & { id: string; examType?: string; rollNumber?:
 type StudentWithLegacyNames = StudentDocument & { id?: string; firstName?: string; name?: string };
 import type { IMarksService } from "@/interfaces/IMarksService";
 import { NotFoundException, BusinessError } from "@/errors/AppError";
-import { formatClassLabel, cleanSectionName, canonicalizeSubject, normalizeTerm } from "@/lib/utils/formatClassLabel";
+import { formatClassLabel, cleanSectionName, normalizeSectionName, canonicalizeSubject, normalizeTerm } from "@/lib/utils/formatClassLabel";
 import { calculateGrade } from "@/lib/utils/grading";
 import { AcademicYearService } from "@/services/academic-year.service";
 import { deriveAcademicYearName, normalizeAcademicYearName } from "@/lib/utils/academic-year";
@@ -72,7 +72,8 @@ export class MarksService implements IMarksService {
     if (!student) {
       throw new NotFoundException("Student not found");
     }
-    if (!student.classGrade) {
+    const studentClass = (student as any).classGrade || (student as any).className;
+    if (!studentClass) {
       throw new BusinessError("Student has no class assignment");
     }
 
@@ -93,8 +94,15 @@ export class MarksService implements IMarksService {
       studentId: parsed.studentId,
       studentName: parsed.studentName || student.fullName,
       rollNumber,
-      classGrade: student.classGrade,
-      section: student.section || "A",
+      // Audit 30 Dec 2026: store normalised class/section (with
+      // sectionName/className fallbacks and the payload's section as
+      // last resort) — raw values / silent "A" default misfiled marks
+      // so /result showed "No marks" for custom sections.
+      classGrade: formatClassLabel(studentClass),
+      section:
+        normalizeSectionName(student.section || (student as any).sectionName) ||
+        normalizeSectionName((parsed as any).section) ||
+        "A",
       term,
       examType: term,
       academicYear,
@@ -170,7 +178,8 @@ export class MarksService implements IMarksService {
     if (!student) {
       throw new NotFoundException("Student not found");
     }
-    if (!student.classGrade) {
+    const studentClass = (student as any).classGrade || (student as any).className;
+    if (!studentClass) {
       throw new BusinessError("Student has no class assignment");
     }
 
@@ -182,8 +191,8 @@ export class MarksService implements IMarksService {
         term: parsed.term,
         subject: parsed.subject,
         skills: parsed.skills,
-        classGrade: student.classGrade,
-        section: student.section || "A",
+        classGrade: formatClassLabel(studentClass),
+        section: normalizeSectionName(student.section || (student as any).sectionName) || "A",
         marksObtained: 0,
         totalMarks: 0,
         percentage: 0,

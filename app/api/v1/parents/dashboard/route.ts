@@ -5,7 +5,7 @@ import { ParentsService } from "@/services/parents.service";
 import { AttendanceService } from "@/services/attendance.service";
 import { FeesService } from "@/services/fees.service";
 import { QuizService } from "@/services/quiz.service";
-import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
+import { formatClassLabel, cleanSectionName, sectionsMatch } from "@/lib/utils/formatClassLabel";
 import { normalizeAttendanceDate } from "@/lib/aggregations/shared-metrics";
 import { computeStudentAttendanceStats } from "@/lib/attendance/student-attendance";
 import type { TenantContext } from "@/types/api";
@@ -84,7 +84,7 @@ export const GET = withErrorHandler(
               if (!q.dueDate || String(q.dueDate) < todayPk) return false;
               return (
                 formatClassLabel(q.classGrade) === formatClassLabel((child as any).classGrade) &&
-                cleanSectionName(q.section) === cleanSectionName((child as any).section)
+                sectionsMatch(q.section, (child as any).section)
               );
             })
             .sort((a, b) => String(a.dueDate).localeCompare(String(b.dueDate)));

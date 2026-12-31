@@ -40,7 +40,22 @@ export function mapAcademic(config: MasterSchoolConfiguration) {
     ...c,
     sections: c.sections.length > 0 ? c.sections : sections,
   }));
-  const subjects = config.academic?.subjects || [];
+  // Audit 30 Dec 2026: dedupe near-duplicate subjects (case/space
+  // variants) so deleting one chip cannot leave an identical twin.
+  const subjectByKey = new Map<string, string>();
+  for (const raw of config.academic?.subjects || []) {
+    const name = String(typeof raw === "string" ? raw : (raw as any)?.name || "")
+      .trim()
+      .replace(/\s+/g, " ");
+    if (!name) continue;
+    const key = name.toLowerCase().replace(/\s+/g, "");
+    const existing = subjectByKey.get(key);
+    // Prefer the spaced variant ("TEST Subject" over "TESTSubject").
+    if (!existing || (!existing.includes(" ") && name.includes(" "))) {
+      subjectByKey.set(key, name);
+    }
+  }
+  const subjects = Array.from(subjectByKey.values());
 
   return {
     levels: config.academic?.levels || [],

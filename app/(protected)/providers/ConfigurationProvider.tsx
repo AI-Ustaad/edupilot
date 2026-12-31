@@ -36,7 +36,7 @@ export function ConfigurationProvider({ children }: { children: ReactNode }) {
         history: payload?.history || []
       };
     },
-    staleTime: 5 * 60 * 1000,
+    staleTime: 0, // totals must reflect the latest mutation (30 Dec audit)
     retry: 1,
   });
 

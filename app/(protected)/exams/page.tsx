@@ -15,10 +15,9 @@ import { useCurrentAcademicYear } from "@/hooks/useCurrentAcademicYear";
 import { useToast } from "@/components/ToastProvider";
 import { calculateGrade } from "@/lib/utils/grading";
 import { findStoredMark, storedMarkValue } from "@/lib/marks/entry-values";
-import { formatClassLabel, cleanSectionName, extractUniqueClasses, CANONICAL_SUBJECTS, canonicalizeSubject, deduplicateSubjects, normalizeTerm } from "@/lib/utils/formatClassLabel";
+import { formatClassLabel, cleanSectionName, sectionsMatch, looseNameKey, extractUniqueClasses, CANONICAL_SUBJECTS, canonicalizeSubject, deduplicateSubjects, normalizeTerm } from "@/lib/utils/formatClassLabel";
 
 const EXAM_TERMS = ["Final Exams", "1st Term", "2nd Term", "Monthly Test", "Mock Exams", "SBA"];
-const norm = (str?: string) => (str || "").trim().toLowerCase();
 
 function ExamsAndMarksContent() {
   const { user } = useAuth();
@@ -99,11 +98,9 @@ function ExamsAndMarksContent() {
 
   const filtered = useMemo(() => {
     return students.filter(s => {
-      const sCls = norm(s.classGrade || s.className).replace(/^class\s*/i, "");
-      const targetCls = norm(cls).replace(/^class\s*/i, "");
-      const sSec = norm(s.section || s.sectionName).replace(/^section\s*/i, "");
-      const targetSec = norm(sec).replace(/^section\s*/i, "");
-      return sCls === targetCls && sSec === targetSec;
+      const sCls = looseNameKey(String(s.classGrade || s.className || "").replace(/^class\s*/i, ""));
+      const targetCls = looseNameKey(cls.replace(/^class\s*/i, ""));
+      return sCls === targetCls && sectionsMatch(s.section || s.sectionName, sec);
     });
   }, [students, cls, sec]);
 

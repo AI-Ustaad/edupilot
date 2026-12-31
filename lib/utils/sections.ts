@@ -99,6 +99,19 @@ export function resolveSectionNames(input: ResolveSectionsInput = {}): ResolvedS
   }
 
   const fromConfig = dedupeSections(input.configSectionNames ?? []);
+  const fromClassesForClass = input.classGrade
+    ? extractSectionsFromClasses(input.classRows, input.classGrade)
+    : [];
+  // Audit 30 Dec 2026: tenant-wide config sections shadowed a custom
+  // class's real section, so Promote never offered it and showed 0
+  // eligible. When a class is selected, union its actual sections
+  // (from the sections collection) with the configured names.
+  if (fromClassesForClass.length > 0) {
+    return {
+      sections: dedupeSections([...fromClassesForClass, ...fromConfig]),
+      isDefault: false,
+    };
+  }
   if (fromConfig.length > 0) return { sections: fromConfig, isDefault: false };
 
   const fromClasses = extractSectionsFromClasses(input.classRows, input.classGrade);

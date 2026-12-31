@@ -4,7 +4,7 @@ import { collection, query, where, onSnapshot } from "firebase/firestore";
 import { db } from "@/lib/firebase"; // آپ کا Firebase Client Instance
 import { useAuth } from "@/context/AuthContext";
 import { logger } from "@/lib/logger/logger";
-import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
+import { formatClassLabel, sectionsMatch } from "@/lib/utils/formatClassLabel";
 import type { Attendance, AttendanceStatus } from "@/types/attendance";
 
 export const useRealtimeAttendance = (classGrade: string, section: string, date: string) => {
@@ -30,7 +30,7 @@ export const useRealtimeAttendance = (classGrade: string, section: string, date:
     );
 
     const normClass = formatClassLabel(classGrade).toLowerCase();
-    const normSection = cleanSectionName(section).toLowerCase();
+    const normSection = section;
 
     // 🔄 Live Listener
     const unsubscribe = onSnapshot(q, (snapshot) => {
@@ -53,8 +53,7 @@ export const useRealtimeAttendance = (classGrade: string, section: string, date:
         })
         .filter(doc => {
           const docClass = formatClassLabel(doc.classGrade).toLowerCase();
-          const docSection = cleanSectionName(doc.section).toLowerCase();
-          return (!normClass || docClass === normClass) && (!normSection || docSection === normSection);
+          return (!normClass || docClass === normClass) && (!normSection || sectionsMatch(doc.section, normSection));
         });
 
       setRecords(data);

@@ -7,7 +7,7 @@ import { useClasses } from "@/hooks/useClasses";
 import { useStudents } from "@/hooks/useStudents";
 import { useSettings } from "@/hooks/useSettings";
 import { useCurrentAcademicYear } from "@/hooks/useCurrentAcademicYear";
-import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
+import { formatClassLabel, cleanSectionName, sectionsMatch, looseNameKey, extractUniqueClasses } from "@/lib/utils/formatClassLabel";
 import { calculateGrade, getGradeBadgeClasses, calculateGpaForGrades } from "@/lib/utils/grading";
 import { downloadStudentReportPDF, downloadAllStudentsReportPDF } from "@/lib/utils/reportCardPdf";
 import { remarkForPercentage } from "@/lib/report/remarks";
@@ -44,10 +44,7 @@ export default function ResultsPage() {
 
   const { data: classesData = [] } = useClasses();
   const availableClasses = useMemo(
-    () =>
-      Array.from(new Set(classesData.map((c: any) => formatClassLabel(c.classGrade))))
-        .filter(Boolean)
-        .sort((a: any, b: any) => (parseInt(a.replace(/[^0-9]/g, ""), 10) || 0) - (parseInt(b.replace(/[^0-9]/g, ""), 10) || 0)),
+    () => extractUniqueClasses(classesData),
     [classesData]
   );
   const availableSections = useMemo(
@@ -67,13 +64,11 @@ export default function ResultsPage() {
   const { data: studentsData = [], isLoading: loadingStudents } = useStudents();
   const enrolledStudents = useMemo(() => {
     if (!selectedClass || !selectedSection) return [];
-    const targetCls = selectedClass.replace(/^Class\s*/i, "").trim().toLowerCase();
-    const targetSec = selectedSection.replace(/^Section\s*/i, "").trim().toLowerCase();
+    const targetCls = looseNameKey(selectedClass.replace(/^Class\s*/i, ""));
     return studentsData
       .filter((s: any) => {
-        const sCls = String(s.classGrade || s.className || "").replace(/^Class\s*/i, "").trim().toLowerCase();
-        const sSec = String(s.section || s.sectionName || "").replace(/^Section\s*/i, "").trim().toLowerCase();
-        return sCls === targetCls && sSec === targetSec && !s.deleted && (s.status || "active").toLowerCase() === "active";
+        const sCls = looseNameKey(String(s.classGrade || s.className || "").replace(/^Class\s*/i, ""));
+        return sCls === targetCls && sectionsMatch(s.section || s.sectionName, selectedSection) && !s.deleted && (s.status || "active").toLowerCase() === "active";
       })
       .sort((a: any, b: any) => (Number(String(a.rollNumber || "").replace(/\D/g, "")) || 0) - (Number(String(b.rollNumber || "").replace(/\D/g, "")) || 0));
   }, [studentsData, selectedClass, selectedSection]);
@@ -113,7 +108,7 @@ export default function ResultsPage() {
     });
 
     if (enrolledStudents.length > 0) {
-      return enrolledStudents.map((s: any) => {
+      const rosterRows = enrolledStudents.map((s: any) => {
         const matched = marksByStudent.get(String(s.id)) || marksByStudent.get(`roll_${String(s.rollNumber)}`);
         if (matched) {
           return {
@@ -135,9 +130,17 @@ export default function ResultsPage() {
           hasMarks: false,
         };
       });
+      // Audit 30 Dec 2026: union — aggregated rows for students outside
+      // the active roster (Pending/archived/section-variant) must not
+      // be silently dropped; their marks still show.
+      const rosterIds = new Set(rosterRows.map((r: any) => String(r.studentId)));
+      const extraRows = Array.from(new Set(marksByStudent.values())).filter(
+        (r: any) => r.hasMarks && !rosterIds.has(String(r.studentId))
+      );
+      return [...rosterRows, ...extraRows];
     }
 
-    return Array.from(marksByStudent.values());
+    return Array.from(new Set(marksByStudent.values()));
   }, [rawResults, enrolledStudents]);
 
   const evaluatedCount = useMemo(() => {

@@ -4,7 +4,7 @@ import { createSuccessResponse, createErrorResponse } from "@/lib/api/response";
 import { ParentsService } from "@/services/parents.service";
 import { QuizService } from "@/services/quiz.service";
 import { assertParentLinkedToStudent } from "@/lib/lms/parent-scope";
-import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
+import { formatClassLabel, cleanSectionName, sectionsMatch } from "@/lib/utils/formatClassLabel";
 import type { TenantContext } from "@/types/api";
 import { withPermission } from '@/lib/auth/rbac';
 import { PERMISSIONS } from '@/lib/auth/permissions';
@@ -41,7 +41,7 @@ export const GET = withErrorHandler(
           const exams = allQuizzes.filter((q: any) =>
             (q.mode ?? "quiz") === "exam" &&
             formatClassLabel(q.classGrade) === formatClassLabel(child.classGrade) &&
-            cleanSectionName(q.section) === cleanSectionName(child.section)
+            sectionsMatch(q.section, child.section)
           );
           const submissions = await quizService.getSubmissionsForStudent(id, tenantId);
           for (const q of exams) {

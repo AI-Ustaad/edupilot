@@ -24,7 +24,7 @@ import { ValidationService } from "./ValidationService";
 import { UpsertHealthSchema } from "@/validators/health";
 import { HealthPersistenceMapper } from "@/lib/mappers/HealthPersistenceMapper";
 import { SUPER_ADMIN_ROLES } from "@/lib/auth/rbac-guard";
-import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
+import { formatClassLabel, cleanSectionName, sectionsMatch } from "@/lib/utils/formatClassLabel";
 import { invalidateCache } from "@/lib/cache";
 import type { IHealthRepository } from "@/interfaces/IHealthRepository";
 import type { IHealthService } from "@/interfaces/IHealthService";
@@ -311,7 +311,7 @@ export class HealthService implements IHealthService {
       const [classPart, sectionPart] = String(entry).split(/\s*-\s*section\s*/i);
       if (formatClassLabel(classPart) !== studentClass) return false;
       if (!sectionPart) return true;
-      return cleanSectionName(sectionPart) === studentSection;
+      return sectionsMatch(sectionPart, studentSection);
     });
   }
 

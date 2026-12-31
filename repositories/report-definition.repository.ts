@@ -35,7 +35,7 @@ export class ReportDefinitionRepository {
   async findById(id: string, tenantId: string): Promise<(ReportDefinitionDocument & { id: string }) | null> {
     const snap = await this.collection(tenantId).doc(id).get();
     if (!snap.exists) return null;
-    return { id: snap.id, ...(snap.data() as ReportDefinitionDocument) };
+    return { ...(snap.data() as ReportDefinitionDocument), id: snap.id };
   }
 
   async update(id: string, data: Partial<ReportDefinitionDocument>, tenantId: string): Promise<void> {
@@ -53,7 +53,7 @@ export class ReportDefinitionRepository {
   /** All definitions for a tenant, newest first (sorted in memory). */
   async listByTenant(tenantId: string): Promise<(ReportDefinitionDocument & { id: string })[]> {
     const snap = await this.collection(tenantId).get();
-    const rows = snap.docs.map((doc) => ({ id: doc.id, ...(doc.data() as ReportDefinitionDocument) }));
+    const rows = snap.docs.map((doc) => ({ ...(doc.data() as ReportDefinitionDocument), id: doc.id }));
     rows.sort((a, b) => {
       const ta = new Date((a as any).createdAt ?? 0).getTime();
       const tb = new Date((b as any).createdAt ?? 0).getTime();

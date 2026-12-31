@@ -28,7 +28,7 @@ export function createSuccessResponse<T = any>(
     }),
     {
       status: 200,
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
     }
   );
 }
@@ -51,7 +51,7 @@ export function createErrorResponse(
     }),
     {
       status: statusCode,
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
     }
   );
 }
@@ -74,7 +74,7 @@ export function createApiResponse<T = any>(
     }),
     {
       status: statusCode,
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "Cache-Control": "no-store" },
     }
   );
 }
