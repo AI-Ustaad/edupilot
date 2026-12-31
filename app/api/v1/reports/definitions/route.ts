@@ -37,6 +37,13 @@ export const POST = withErrorHandler(
           return createErrorResponse(400, errors.join("; "), errors);
         }
         const repo = new ReportDefinitionRepository();
+        // Audit 30 Dec 2026: no duplicate guard — a double-submit made
+        // twin definitions, so deleting one left its twin behind.
+        const existingDefs = await repo.listByTenant(tenantId);
+        const wantedName = String(body.name).trim().toLowerCase().replace(/\s+/g, " ");
+        if (existingDefs.some((d) => String(d.name || "").trim().toLowerCase().replace(/\s+/g, " ") === wantedName)) {
+          return createErrorResponse(409, `A report definition named "${String(body.name).trim()}" already exists.`);
+        }
         const id = await repo.create(tenantId, {
           name: String(body.name).trim(),
           type: body.type,

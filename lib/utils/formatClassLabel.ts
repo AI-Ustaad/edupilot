@@ -28,21 +28,51 @@ export function formatClassLabel(raw: string | number | undefined | null): strin
   return `Class ${cleaned}`;
 }
 
+/**
+ * Audit 30 Dec 2026: this used to reduce every section name to its last
+ * letter ("Green" -> "N", "TEST-AUDIT30Section" -> "N"), so full section
+ * names displayed as "Section N" and dropdown values no longer matched
+ * the stored names — results/promotion/syllabus filters returned empty
+ * for custom sections. It now PRESERVES the full name (same rules as
+ * normalizeSectionName, with the neutral "A" default for missing input).
+ * Kept under the old name so every existing call site is fixed at once;
+ * new code should prefer normalizeSectionName / sectionsMatch.
+ */
 export function cleanSectionName(raw: string | undefined | null): string {
-  if (!raw) return "A";
-  const str = String(raw).trim().replace(/^(section\s*)+/gi, "").trim().toUpperCase();
-  // If compound string e.g. "Class 10 - Section A", take the last letter
-  const match = str.match(/[A-Z]$/);
-  if (match) return match[0];
-  return str || "A";
+  return normalizeSectionName(raw) || "A";
+}
+
+/** Loose comparison key: case/space/punctuation-insensitive. Legacy
+ * records whose spaces were stripped while typing
+ * ("TEST-AUDIT30Section") still match the spaced name. */
+export function looseNameKey(raw: string | undefined | null): string {
+  return String(raw ?? "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+/**
+ * Do two stored section values mean the same section?
+ * Exact (normalised) match, loose match (spaces/punctuation), or the
+ * legacy single-letter form produced by the old cleanSectionName
+ * (student.section "N" for section "Green"). The legacy arm only
+ * applies when one side is a single letter.
+ */
+export function sectionsMatch(
+  a: string | undefined | null,
+  b: string | undefined | null
+): boolean {
+  const na = normalizeSectionName(a);
+  const nb = normalizeSectionName(b);
+  if (!na || !nb) return false;
+  if (na.toLowerCase() === nb.toLowerCase()) return true;
+  if (looseNameKey(na) === looseNameKey(nb)) return true;
+  const legacy = (short: string, full: string) =>
+    short.length === 1 && full.length > 1 && full.toUpperCase().endsWith(short.toUpperCase());
+  return legacy(na, nb) || legacy(nb, na);
 }
 
 /**
  * T8 — Normalise a section name while PRESERVING multi-character names.
  *
- * cleanSectionName() above reduces every value to a single trailing letter,
- * which is correct for legacy single-letter sections ("Section A" -> "A")
- * but corrupts a tenant's custom names ("Blue" -> "E", "Red" -> "D").
  * This function strips a leading "Section" prefix and compound
  * "Class N - Section X" suffixes, uppercases single letters, and otherwise
  * returns the stored name verbatim. Returns "" for missing input so callers

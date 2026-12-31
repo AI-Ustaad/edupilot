@@ -3,7 +3,7 @@ import { withAuth, withTenant, withErrorHandler } from "@/route-helpers";
 import { createSuccessResponse, createErrorResponse } from "@/lib/api/response";
 import { ParentsService } from "@/services/parents.service";
 import { TimetableService } from "@/services/timetable.service";
-import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
+import { formatClassLabel, cleanSectionName, sectionsMatch } from "@/lib/utils/formatClassLabel";
 import type { TenantContext } from "@/types/api";
 import { withPermission } from '@/lib/auth/rbac';
 import { PERMISSIONS } from '@/lib/auth/permissions';
@@ -40,7 +40,7 @@ export const GET = withErrorHandler(
             if (!child) return false;
             return (
               formatClassLabel(e.classGrade) === formatClassLabel(child.classGrade) &&
-              cleanSectionName(e.section) === cleanSectionName(child.section)
+              sectionsMatch(e.section, child.section)
             );
           })
         );

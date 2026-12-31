@@ -369,7 +369,7 @@ describe('Sprint 11 — Data Integrity Security Regression Tests', () => {
       );
 
       const savedData = mockUpsert.mock.calls[0][1];
-      expect(savedData.classGrade).toBe('10');
+      expect(savedData.classGrade).toBe('Class 10'); // normalised authoritative class (30 Dec audit)
       expect(savedData.section).toBe('A');
       expect(savedData.classGrade).not.toBe('99');
       expect(savedData.section).not.toBe('X');
@@ -483,7 +483,7 @@ describe('Sprint 11 — Data Integrity Security Regression Tests', () => {
       );
 
       const savedData = mockCreate.mock.calls[0][0];
-      expect(savedData.classGrade).toBe('10');
+      expect(savedData.classGrade).toBe('Class 10'); // normalised authoritative class (30 Dec audit)
       expect(savedData.section).toBe('A');
       expect(savedData.classGrade).not.toBe('');
       expect(savedData.section).not.toBe('');

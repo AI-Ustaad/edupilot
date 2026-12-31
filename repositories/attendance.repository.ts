@@ -5,7 +5,7 @@ import type { AttendanceEntity } from "@/entities/attendance.entity";
 import type { IAttendanceRepository } from "@/interfaces/IAttendanceRepository";
 import type { PaginatedResult } from "@/types/api";
 import { RepositoryException } from "@/errors/AppError";
-import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
+import { formatClassLabel, sectionsMatch } from "@/lib/utils/formatClassLabel";
 
 export class AttendanceRepository extends BaseRepository<AttendanceDocument> implements IAttendanceRepository {
   constructor() {
@@ -48,11 +48,7 @@ export class AttendanceRepository extends BaseRepository<AttendanceDocument> imp
     }
 
     if (filters?.section) {
-      const targetSec = cleanSectionName(filters.section).toLowerCase();
-      docs = docs.filter(d => {
-        const dSec = cleanSectionName(d.section).toLowerCase();
-        return dSec === targetSec;
-      });
+      docs = docs.filter(d => sectionsMatch(d.section, filters.section));
     }
 
     return docs;

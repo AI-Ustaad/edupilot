@@ -1,5 +1,7 @@
 "use client";
 import { useState, useMemo } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "@/context/AuthContext";
 import { Loader2, Plus, CheckCircle, Trash2 } from "lucide-react";
 import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
@@ -9,6 +11,9 @@ import { formatClassLabel, normalizeSectionName } from "@/lib/utils/formatClassL
 import ConfirmDeleteModal from "@/components/ui/ConfirmDeleteModal";
 
 export default function SettingsPage() {
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const tenantId = user?.tenantId || "unknown";
   const { data: settings, isLoading: isSettingsLoading } = useSettings();
   const { data: rawSections = [], isLoading: isClassesLoading } = useClasses();
   const updateMutation = useUpdateSettings();
@@ -89,11 +94,23 @@ export default function SettingsPage() {
   const [subjectToDelete, setSubjectToDelete] = useState<string | null>(null);
   const handleDeleteSubject = (name: string) => {
     setSubjectError("");
+    // Audit 30 Dec 2026: success toast showed while the chip remained
+    // (stale refetch). Remove optimistically (including space/case
+    // twins), roll back on error.
+    const loose = (v: string) => v.toLowerCase().replace(/\s+/g, "");
+    const remaining = subjects.filter((s: string) => loose(s) !== loose(name));
+    const previous = queryClient.getQueryData(["settings", tenantId]);
+    queryClient.setQueryData(["settings", tenantId], (old: any) =>
+      old ? { ...old, subjects: remaining } : old
+    );
     updateMutation.mutate(
-      { subjects: subjects.filter((s: string) => s !== name) },
+      { subjects: remaining },
       {
         onSuccess: () => { setSuccess("Subject deleted."); setTimeout(()=>setSuccess(""), 3000); },
-        onError: (e: any) => setSubjectError(e?.response?.data?.message || "Could not delete subject — it may be in use."),
+        onError: (e: any) => {
+          if (previous) queryClient.setQueryData(["settings", tenantId], previous);
+          setSubjectError(e?.response?.data?.message || "Could not delete subject — it may be in use.");
+        },
         onSettled: () => setSubjectToDelete(null),
       }
     );

@@ -181,8 +181,17 @@ function EditStaffContent() {
       setError(PLACEHOLDER_EMAIL_MESSAGE);
       return;
     }
+    // Comma-list inputs keep the raw typed string (spaces preserved
+    // while typing — 30 Dec audit); parse to arrays only on submit.
+    const parseList = (v: unknown): string[] =>
+      Array.isArray(v) ? v : String(v || "").split(",").map((s) => s.trim()).filter(Boolean);
     const resolvedForm: StaffFormData = {
       ...form,
+      academic: {
+        ...form.academic,
+        subjects: parseList(form.academic?.subjects),
+        classesAssigned: parseList(form.academic?.classesAssigned),
+      },
       contact: {
         ...form.contact,
         mobile: mobileResult.value,
@@ -262,8 +271,8 @@ function EditStaffContent() {
             <Input label="Confirmation Date" type="date" value={form.professional.confirmationDate || ""} onChange={e => handleChange("professional", "confirmationDate", e.target.value)} />
             <Input label="Qualification" value={form.professional.qualification} onChange={e => handleChange("professional", "qualification", e.target.value)} />
             <Input label="Experience" value={form.professional.experience} onChange={e => handleChange("professional", "experience", e.target.value)} />
-            <Input label="Assigned Subjects (comma-separated)" value={Array.isArray(form.academic?.subjects) ? form.academic.subjects.join(", ") : (form.academic?.subjects || "")} onChange={e => handleChange("academic", "subjects", e.target.value.split(",").map((s: string) => s.trim()).filter(Boolean))} />
-            <Input label="Classes Assigned (comma-separated)" value={Array.isArray(form.academic?.classesAssigned) ? form.academic.classesAssigned.join(", ") : (form.academic?.classesAssigned || "")} onChange={e => handleChange("academic", "classesAssigned", e.target.value.split(",").map((s: string) => s.trim()).filter(Boolean))} />
+            <Input label="Assigned Subjects (comma-separated)" value={Array.isArray(form.academic?.subjects) ? form.academic.subjects.join(", ") : (form.academic?.subjects || "")} onChange={e => handleChange("academic", "subjects", e.target.value)} />
+            <Input label="Classes Assigned (comma-separated)" value={Array.isArray(form.academic?.classesAssigned) ? form.academic.classesAssigned.join(", ") : (form.academic?.classesAssigned || "")} onChange={e => handleChange("academic", "classesAssigned", e.target.value)} />
           </Section>
         )}
 

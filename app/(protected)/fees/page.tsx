@@ -22,7 +22,7 @@ import CollectFeeModal, { type CollectFeeTarget } from "@/components/fees/Collec
 import StatCard from "@/components/dashboard/StatCard";
 import CountUp from "@/components/dashboard/CountUp";
 import { isArchivableFeeRecord } from "@/lib/fees/archive";
-import { formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
+import { formatClassLabel, cleanSectionName, sectionsMatch } from "@/lib/utils/formatClassLabel";
 import { computeFeeSummary } from "@/lib/aggregations/shared-metrics";
 import { compareLedgerRecords } from "@/lib/students/rollNumbers";
 import { currentMonthLabel, monthOptions } from "@/lib/utils/billingMonth";
@@ -111,7 +111,7 @@ export default function FeesPage() {
     return students
       .filter((s: any) => {
         const matchClass = !selectedClass || formatClassLabel(s.classGrade) === formatClassLabel(selectedClass);
-        const matchSection = !selectedSection || cleanSectionName(s.section) === cleanSectionName(selectedSection);
+        const matchSection = !selectedSection || sectionsMatch(s.section, selectedSection);
         if (!matchClass || !matchSection) return false;
 
         if (statusFilter !== "all") {
@@ -137,7 +137,7 @@ export default function FeesPage() {
   const filteredLedgerRecords = useMemo(() => {
     const records = feeRecords.filter((fee: any) => {
       if (selectedClass && formatClassLabel(fee.classGrade) !== formatClassLabel(selectedClass)) return false;
-      if (selectedSection && cleanSectionName(fee.section) !== cleanSectionName(selectedSection)) return false;
+      if (selectedSection && !sectionsMatch(fee.section, selectedSection)) return false;
       if (statusFilter !== "all") {
         const st = (fee.status || "pending").toLowerCase().trim();
         if (st !== statusFilter) return false;

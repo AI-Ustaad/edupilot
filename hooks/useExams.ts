@@ -42,6 +42,8 @@ export const useSaveMarks = () => {
       queryClient.invalidateQueries({ queryKey: ["results"] });
       queryClient.invalidateQueries({ queryKey: ["student"] });
       queryClient.invalidateQueries({ queryKey: ["dashboard"] });
+      queryClient.invalidateQueries({ queryKey: ["transcripts"] });
+      queryClient.invalidateQueries({ queryKey: ["parent-results"] });
     },
   });
 };

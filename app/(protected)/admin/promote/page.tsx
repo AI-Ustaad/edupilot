@@ -11,7 +11,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import apiClient from "@/lib/api/client";
 import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/components/ToastProvider";
-import { formatClassLabel, extractUniqueClasses } from "@/lib/utils/formatClassLabel";
+import { formatClassLabel, extractUniqueClasses, sectionsMatch, looseNameKey } from "@/lib/utils/formatClassLabel";
 import { deriveAcademicYearName } from "@/lib/utils/academic-year";
 
 const CANONICAL_CLASSES = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
@@ -61,14 +61,19 @@ export default function PromoteStudentsPage() {
   const { data: studentsData, isLoading } = useStudents();
   const students: any[] = Array.isArray(studentsData) ? studentsData : [];
 
-  const normClass = (c: any) => String(c || "").replace(/^Class\s*/i, "").trim().toLowerCase();
+  const normClass = (c: any) => looseNameKey(String(c || "").replace(/^Class\s*/i, ""));
 
   // Audit 27 Dec 2026: custom/test classes (e.g. TEST Class) were
   // filtered out, so their students could never be promoted. Numeric
   // classes keep canonical "1".."10" values; custom class labels are
   // appended as-is.
   const availableClasses = useMemo(() => {
-    const extracted = extractUniqueClasses(classesData);
+    // Union sections-collection classes with classes students actually
+    // carry, so a class with students is always selectable.
+    const extracted = extractUniqueClasses([
+      ...classesData,
+      ...students.map((s: any) => ({ classGrade: s.classGrade || s.class })),
+    ]);
     const numeric = new Set<string>();
     const custom: string[] = [];
     for (const c of extracted) {
@@ -82,7 +87,7 @@ export default function PromoteStudentsPage() {
     return ordered.length > 0 || custom.length > 0
       ? [...ordered, ...custom.sort((a, b) => a.localeCompare(b))]
       : CANONICAL_CLASSES;
-  }, [classesData]);
+  }, [classesData, students]);
 
   // Filter students by fromClass and fromSection (normalized and sorted numerically by roll number)
   const eligibleStudents = useMemo(() => {
@@ -91,11 +96,9 @@ export default function PromoteStudentsPage() {
     return students
       .filter(s => {
         if (normClass(s.classGrade || s.class) !== target) return false;
-        if ((s.status || "active").toLowerCase() !== "active" || s.deleted) return false;
+        if (String(s.status || "active").trim().toLowerCase() !== "active" || s.deleted) return false;
         if (fromSection && fromSection !== "ALL") {
-          const sSec = String(s.section || "").trim().toUpperCase();
-          const targetSec = String(fromSection).trim().toUpperCase();
-          if (sSec !== targetSec) return false;
+          if (!sectionsMatch(s.section, fromSection)) return false;
         }
         return true;
       })

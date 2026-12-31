@@ -10,7 +10,7 @@ import { eventBus } from "@/lib/events";
 import { EVENTS } from "@/lib/events/event-types";
 import { logger } from "@/lib/logger/logger";
 import { calculateGrade } from "@/lib/utils/grading";
-import { canonicalizeSubject, formatClassLabel, cleanSectionName } from "@/lib/utils/formatClassLabel";
+import { canonicalizeSubject, formatClassLabel, cleanSectionName, sectionsMatch } from "@/lib/utils/formatClassLabel";
 import { isLateSubmission } from "@/lib/utils/lms-grading";
 import { BusinessError, NotFoundException } from "@/errors/AppError";
 import type { IAssignmentRepository } from "@/interfaces/IAssignmentRepository";
@@ -391,7 +391,7 @@ export class AssignmentService implements IAssignmentService {
     const all = await this.repo.findAll(tenantId);
     const mine = all.filter((a: any) =>
       formatClassLabel(a.classGrade) === formatClassLabel(student.classGrade) &&
-      cleanSectionName(a.section) === cleanSectionName(student.section)
+      sectionsMatch(a.section, student.section)
     );
 
     const now = new Date();

@@ -121,11 +121,27 @@ export default function ReportsPage() {
 
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => apiClient.delete(`/reports/definitions/${id}`),
-    onSuccess: async () => {
-      showToast("Report definition deleted. Its run history is kept.", "success");
-      await invalidateAll();
+    // Audit 30 Dec 2026: toast fired before the list refetched, so the
+    // deleted definition remained on screen. Remove optimistically,
+    // roll back on error, toast only after the refetch settles.
+    onMutate: async (id: string) => {
+      await queryClient.cancelQueries({ queryKey: ["report-definitions", tenantId] });
+      const previous = queryClient.getQueryData(["report-definitions", tenantId]);
+      queryClient.setQueryData(["report-definitions", tenantId], (old: any) => {
+        if (!old) return old;
+        const list = safeArray(old.definitions).filter((d: any) => d.id !== id);
+        return { ...old, definitions: list };
+      });
+      return { previous };
     },
-    onError: (err: any) => {
+    onSuccess: async () => {
+      await invalidateAll();
+      showToast("Report definition deleted. Its run history is kept.", "success");
+    },
+    onError: (err: any, _id: string, context: any) => {
+      if (context?.previous) {
+        queryClient.setQueryData(["report-definitions", tenantId], context.previous);
+      }
       showToast(err?.response?.data?.message || "Failed to delete the definition.", "error");
     },
   });

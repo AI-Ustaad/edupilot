@@ -3,7 +3,7 @@ import { BaseRepository } from "./base.repository";
 import { dbTimestamp } from "@/lib/firebase-admin";
 import type { Mark } from "@/types/marks";
 import type { IMarksRepository } from "@/interfaces/IMarksRepository";
-import { canonicalizeSubject, normalizeTerm } from "@/lib/utils/formatClassLabel";
+import { canonicalizeSubject, normalizeTerm, sectionsMatch, looseNameKey } from "@/lib/utils/formatClassLabel";
 import { normalizeAcademicYearName } from "@/lib/utils/academic-year";
 
 // 🟢 Enterprise Safe Serializer
@@ -68,19 +68,12 @@ export class MarksRepository extends BaseRepository<Mark> implements IMarksRepos
       }
 
       if (filters?.classGrade) {
-        const targetClass = filters.classGrade.trim().toLowerCase().replace(/^class\s*/i, "");
-        docs = docs.filter(d => {
-          const docClass = String(d.classGrade || "").trim().toLowerCase().replace(/^class\s*/i, "");
-          return docClass === targetClass;
-        });
+        const targetClass = looseNameKey(filters.classGrade.replace(/^class\s*/i, ""));
+        docs = docs.filter(d => looseNameKey(String(d.classGrade || "").replace(/^class\s*/i, "")) === targetClass);
       }
 
       if (filters?.section) {
-        const targetSec = filters.section.trim().toLowerCase().replace(/^section\s*/i, "");
-        docs = docs.filter(d => {
-          const docSec = String(d.section || "").trim().toLowerCase().replace(/^section\s*/i, "");
-          return docSec === targetSec;
-        });
+        docs = docs.filter(d => sectionsMatch(d.section, filters.section));
       }
 
       if (filters?.subject) {
@@ -121,12 +114,11 @@ export class MarksRepository extends BaseRepository<Mark> implements IMarksRepos
           });
         }
         if (filters?.classGrade) {
-          const targetClass = filters.classGrade.trim().toLowerCase().replace(/^class\s*/i, "");
-          docs = docs.filter(d => String(d.classGrade || "").trim().toLowerCase().replace(/^class\s*/i, "") === targetClass);
+          const targetClass = looseNameKey(filters.classGrade.replace(/^class\s*/i, ""));
+          docs = docs.filter(d => looseNameKey(String(d.classGrade || "").replace(/^class\s*/i, "")) === targetClass);
         }
         if (filters?.section) {
-          const targetSec = filters.section.trim().toLowerCase().replace(/^section\s*/i, "");
-          docs = docs.filter(d => String(d.section || "").trim().toLowerCase().replace(/^section\s*/i, "") === targetSec);
+          docs = docs.filter(d => sectionsMatch(d.section, filters.section));
         }
         if (filters?.subject) {
           const targetSub = canonicalizeSubject(filters.subject).toLowerCase();

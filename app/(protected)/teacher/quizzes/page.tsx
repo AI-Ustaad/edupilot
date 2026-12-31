@@ -89,7 +89,7 @@ export default function TeacherQuizzesPage() {
       questions: questions.map((q) => ({
         ...q,
         correct: q.type === "multi"
-          ? (Array.isArray(q.correct) ? q.correct : (q.correct ? [q.correct] : []))
+          ? (Array.isArray(q.correct) ? q.correct : String(q.correct || "").split(",").map((x) => x.trim()).filter(Boolean))
           : (Array.isArray(q.correct) ? q.correct[0] ?? "" : q.correct),
       })),
     });
@@ -159,9 +159,9 @@ export default function TeacherQuizzesPage() {
                     value={Array.isArray(q.correct) ? q.correct.join(", ") : q.correct}
                     onChange={e => {
                       const arr = [...questions];
-                      arr[qIndex].correct = q.type === "multi"
-                        ? e.target.value.split(",").map((s) => s.trim()).filter(Boolean)
-                        : e.target.value;
+                      // Raw string while typing so spaces survive;
+                      // parsed to an array on submit (30 Dec audit).
+                      arr[qIndex].correct = e.target.value;
                       setQuestions(arr);
                     }}
                     className="w-full border-2 border-green-400 bg-green-50 rounded-lg p-3" required />

@@ -32,13 +32,13 @@ describe('ConfigurationCacheService', () => {
     cacheService = new ConfigurationCacheService(mockProvider);
   });
 
-  test('should get cached configuration', async () => {
+  test('never serves per-instance cached configuration (30 Dec audit: cross-instance stale reads resurrect deleted subjects)', async () => {
     mockProvider.get = jest.fn().mockResolvedValue({ schoolName: 'Test School' });
 
     const result = await cacheService.getConfiguration('tenant_1');
 
-    expect(result).toEqual({ schoolName: 'Test School' });
-    expect(mockProvider.get).toHaveBeenCalledWith('configuration:tenant_1');
+    expect(result).toBeNull();
+    expect(mockProvider.get).not.toHaveBeenCalled();
   });
 
   test('should set configuration in cache', async () => {
