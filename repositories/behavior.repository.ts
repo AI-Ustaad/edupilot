@@ -19,25 +19,25 @@ export class BehaviorRepository extends BaseRepository<BehaviorLog> implements I
   }
 
   async findByStudent(studentId: string, tenantId: string, limit = 20): Promise<(BehaviorLog & { id: string })[]> {
-    let query: FirebaseFirestore.Query = this.db
+    // Audit 31: query by student only, tenant-filter in memory
+    // (legacy logs may carry schoolId instead of tenantId), and sort
+    // BEFORE limiting — limit(20) on an unordered query returned an
+    // arbitrary 20 docs, so a just-recorded entry could be missing
+    // from Behavior History after a success toast.
+    const snapshot = await this.db
       .collection(this.collectionName)
       .where("studentId", "==", studentId)
-      .where("tenantId", "==", tenantId);
+      .get();
 
-    if (typeof limit === "number" && limit > 0) {
-      query = query.limit(limit);
-    }
-
-    const snapshot = await query.get();
-      
-    // 🟢 Using the Global Enterprise Serializer
-    const docs = snapshot.docs.map(doc => serializeDoc<BehaviorLog>(doc));
+    const docs = snapshot.docs
+      .map(doc => serializeDoc<BehaviorLog>(doc))
+      .filter(d => (d as any).tenantId === tenantId || (d as any).schoolId === tenantId);
     docs.sort((a, b) => {
       const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
       const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
       return timeB - timeA;
     });
-    return docs;
+    return typeof limit === "number" && limit > 0 ? docs.slice(0, limit) : docs;
   }
 
   // B14 (N15) — idempotency lookup: returns the log created with this client

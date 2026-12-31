@@ -36,17 +36,20 @@ export class MarksRepository extends BaseRepository<Mark> implements IMarksRepos
     }
   ): Promise<(Mark & { id: string })[]> {
     try {
+      // Audit 31: do NOT filter deleted==false in Firestore — legacy
+      // mark docs without a `deleted` field were excluded, so
+      // saveSkills() missed the real mark and created a 0/0
+      // placeholder twin. Filter deleted in memory instead.
       let query: FirebaseFirestore.Query = this.db
         .collection(this.collectionName)
-        .where("tenantId", "==", tenantId)
-        .where("deleted", "==", false);
+        .where("tenantId", "==", tenantId);
 
       if (filters?.studentId) {
         query = query.where("studentId", "==", filters.studentId);
       }
 
       const snapshot = await query.get();
-      let docs = snapshot.docs.map(doc => serializeDoc<Mark>(doc));
+      let docs = snapshot.docs.map(doc => serializeDoc<Mark>(doc)).filter(d => !d.deleted);
 
       // T2: only filter by academic year when the caller passes it explicitly.
       // Reads without it return marks from every year (legacy marks saved
@@ -172,28 +175,30 @@ export class MarksRepository extends BaseRepository<Mark> implements IMarksRepos
   }
 
   async findByStudent(tenantId: string, studentId: string): Promise<(Mark & { id: string })[]> {
+    // Audit 31: deleted filtered in memory (legacy docs may lack the
+    // field — see findWithFilters).
     const snapshot = await this.db
       .collection(this.collectionName)
       .where("tenantId", "==", tenantId)
       .where("studentId", "==", studentId)
-      .where("deleted", "==", false)
       .get();
-    return snapshot.docs.map(doc => serializeDoc<Mark>(doc));
+    return snapshot.docs.map(doc => serializeDoc<Mark>(doc)).filter(d => !d.deleted);
   }
 
   async findSkills(tenantId: string, studentId: string, term?: string): Promise<Record<string, number>[]> {
-    let query: FirebaseFirestore.Query = this.db
+    // Audit 31: query by student only and tenant-filter in memory —
+    // legacy mark docs may carry schoolId instead of tenantId, and a
+    // strict tenantId equality made Skills History read empty after a
+    // successful save toast.
+    const snapshot = await this.db
       .collection(this.collectionName)
       .where("studentId", "==", studentId)
-      .where("tenantId", "==", tenantId);
-
-    if (term) {
-      query = query.where("term", "==", term);
-    }
-
-    const snapshot = await query.get();
+      .get();
     return snapshot.docs
-      .map(d => d.data().skills as Record<string, number>)
-      .filter(Boolean);
+      .map(d => d.data())
+      .filter(d => !d.deleted && (d.tenantId === tenantId || d.schoolId === tenantId))
+      .filter(d => !term || normalizeTerm(d.term || d.examType) === normalizeTerm(term))
+      .map(d => d.skills as Record<string, number>)
+      .filter(s => s && Object.keys(s).length > 0);
   }
 }

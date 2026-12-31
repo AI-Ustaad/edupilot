@@ -25,7 +25,9 @@ import RequirePermission from "@/components/RequirePermission";
 import { PERMISSIONS } from "@/lib/auth/permissions";
 import EditStudentModal from "@/components/students/EditStudentModal";
 import { useToast } from "@/components/ToastProvider";
-import { formatClassLabel } from "@/lib/utils/formatClassLabel";
+import { formatClassLabel, sectionsMatch } from "@/lib/utils/formatClassLabel";
+import { useSections } from "@/hooks/useSections";
+import { resolveSectionDisplayName } from "@/lib/utils/sections";
 import ConfirmDeleteModal from "@/components/ui/ConfirmDeleteModal";
 import { ColourTabs, PageHeader } from "@/components/ui/design-system";
 import * as XLSX from "xlsx";
@@ -33,6 +35,9 @@ import * as XLSX from "xlsx";
 export default function StudentsPage() {
   const { user, loading: authLoading } = useAuth();
   const { data: students, isLoading, error } = useStudents();
+  // Audit 31: known full section names, to resolve legacy truncated
+  // stored values ("N") to the full name in the directory table.
+  const { sections: knownSections } = useSections();
   const deleteMutation = useDeleteStudent();
   const { showToast } = useToast();
   const queryClient = useQueryClient();
@@ -76,16 +81,17 @@ export default function StudentsPage() {
 
     students.forEach((s: any) => {
       const c = String(s.classGrade || s.class || "").trim();
-      const sec = String(s.section || "").trim();
+      const sec = resolveSectionDisplayName(s.section, knownSections);
       if (c) classes.add(c);
       if (sec) sections.add(sec);
     });
+    knownSections.forEach((sec) => sections.add(sec));
 
     return {
       availableClasses: Array.from(classes).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})),
       availableSections: Array.from(sections).sort(),
     };
-  }, [students]);
+  }, [students, knownSections]);
 
   // Filtered and numerically sorted students
   const filteredStudents = useMemo(() => {
@@ -105,8 +111,7 @@ export default function StudentsPage() {
         const matchesClass = selectedClass === "ALL" || sClass.toLowerCase() === selectedClass.toLowerCase();
 
         // Section filter
-        const sSec = String(s.section || "").trim();
-        const matchesSection = selectedSection === "ALL" || sSec.toLowerCase() === selectedSection.toLowerCase();
+        const matchesSection = selectedSection === "ALL" || sectionsMatch(s.section, selectedSection);
 
         return matchesSearch && matchesClass && matchesSection;
       })
@@ -131,7 +136,7 @@ export default function StudentsPage() {
       `"${s.rollNumber || ""}"`,
       `"${s.fullName || s.name || ""}"`,
       `"${s.classGrade || s.class || ""}"`,
-      `"${s.section || ""}"`,
+      `"${resolveSectionDisplayName(s.section, knownSections)}"`,
       `"${s.guardianName || s.fatherName || ""}"`,
       `"${s.guardianPhone || s.parentPhone || ""}"`,
       `"${s.status || "active"}"`,
@@ -395,7 +400,7 @@ export default function StudentsPage() {
                       </div>
                     </td>
                     <td className="p-4 text-gray-600 font-medium">{s.classGrade || "N/A"}</td>
-                    <td className="p-4 text-gray-600 font-medium">{s.section || "N/A"}</td>
+                    <td className="p-4 text-gray-600 font-medium">{resolveSectionDisplayName(s.section, knownSections) || "N/A"}</td>
                     <td className="p-4 text-gray-600 font-medium hidden md:table-cell">{s.guardianName || s.fatherName || "N/A"}</td>
                     <td className="p-4 hidden md:table-cell">
                       <div className="flex items-center gap-2">

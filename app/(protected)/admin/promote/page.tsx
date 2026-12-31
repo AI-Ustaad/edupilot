@@ -13,6 +13,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useToast } from "@/components/ToastProvider";
 import { formatClassLabel, extractUniqueClasses, sectionsMatch, looseNameKey } from "@/lib/utils/formatClassLabel";
 import { deriveAcademicYearName } from "@/lib/utils/academic-year";
+import { resolveSectionDisplayName } from "@/lib/utils/sections";
 
 const CANONICAL_CLASSES = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
 
@@ -273,7 +274,7 @@ export default function PromoteStudentsPage() {
                       </td>
                       <td className="p-3 font-medium text-gray-800">{s.fullName}</td>
                       <td className="p-3 text-gray-600 font-bold">{s.rollNumber}</td>
-                      <td className="p-3 text-gray-600 font-semibold">{s.section || "A"}</td>
+                      <td className="p-3 text-gray-600 font-semibold">{resolveSectionDisplayName(s.section, [...fromSections, ...toSections]) || "A"}</td>
                       <td className="p-3 text-gray-600">{s.fatherName || "N/A"}</td>
                     </tr>
                   ))}

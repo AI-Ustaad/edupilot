@@ -6,6 +6,7 @@ import { StudentDocument } from "@/documents/StudentDocument";
 import { PaginatedResult } from "@/types/api";
 import { RepositoryException } from "@/errors/AppError";
 import { dbTimestamp } from "@/lib/firebase-admin";
+import { formatClassLabel, sectionsMatch } from "@/lib/utils/formatClassLabel";
 
 export class StudentRepository extends BaseRepository<StudentDocument> implements IStudentRepository
 {
@@ -437,8 +438,12 @@ export class StudentRepository extends BaseRepository<StudentDocument> implement
 
       // Apply in-memory filters (Firestore doesn't support composite queries well)
       let filtered = all.filter(s => {
-        if (filter.classGrade && s.classGrade !== filter.classGrade) return false;
-        if (filter.section && s.section !== filter.section) return false;
+        // Audit 31: loose class/section match — a student stored with
+        // the legacy truncated section ("N") must still be found when
+        // the dropdown offers the full name, and vice versa. Strict
+        // equality emptied the Skills/Behavior student lists.
+        if (filter.classGrade && formatClassLabel(s.classGrade) !== formatClassLabel(filter.classGrade)) return false;
+        if (filter.section && !sectionsMatch(s.section, filter.section)) return false;
         if (filter.gender && s.gender !== filter.gender) return false;
         if (filter.status && (s.status || "active") !== filter.status) return false;
         if (filter.house && s.house !== filter.house) return false;

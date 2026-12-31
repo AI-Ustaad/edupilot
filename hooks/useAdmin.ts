@@ -299,7 +299,9 @@ export const useCreateUser = () => {
       return apiClient.post("/create-user", {
         email: data.email,
         role: data.role,
-        password: data.password || "EduPilot@123",
+        // Audit 31: never fall back to a known default password —
+        // the admin must set the initial password explicitly.
+        password: data.password,
         name: data.name || data.email.split("@")[0],
       });
     },

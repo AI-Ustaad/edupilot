@@ -157,15 +157,37 @@ export const useDeleteBook = () => {
 // 4. Behavior Points
 export const useRecordBehavior = () => {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const tenantId = user?.tenantId || "unknown";
   const { showToast } = useToast();
   return useMutation({
     mutationFn: async (data: RecordBehaviorInput) => apiClient.post("/behavior", data),
-    onSuccess: async (_data, variables) => {
+    onSuccess: async (data, variables) => {
       // 13 Dec write-test: history stayed empty/0 after a success toast —
       // the behaviorLogs query was never invalidated. Refresh history,
       // the student list and the 360 profile so total + history agree.
+      // Audit 31: history STILL read empty after the toast, so merge
+      // the log the server returned into the history cache first and
+      // re-merge after refetch if a stale read overwrote it. The
+      // toast must never claim success while history shows nothing.
+      const returned = (data as any)?.data?.data?.log || (data as any)?.data?.log;
+      const entry = returned || {
+        id: `recorded-${variables.idempotencyKey || Date.now()}`,
+        studentId: variables.studentId,
+        points: variables.points,
+        reason: variables.reason,
+        createdAt: new Date().toISOString(),
+      };
+      const historyKey = ["behaviorLogs", tenantId, variables.studentId];
+      const mergeEntry = () =>
+        queryClient.setQueryData(historyKey, (old: any) => {
+          const list = Array.isArray(old) ? old : [];
+          return list.some((l: any) => l.id === entry.id) ? list : [entry, ...list];
+        });
+      mergeEntry();
       await queryClient.invalidateQueries({ queryKey: ["behaviorLogs"] });
       await queryClient.refetchQueries({ queryKey: ["behaviorLogs"] });
+      mergeEntry();
       queryClient.invalidateQueries({ queryKey: ["student"] });
       queryClient.invalidateQueries({ queryKey: ["students"] });
       showToast("Behavior recorded!", "success");
@@ -181,7 +203,7 @@ export const useBehaviorLogs = (studentId?: string) => {
   return useQuery<(BehaviorLog & { id: string })[]>({
     queryKey: ["behaviorLogs", tenantId, studentId],
     queryFn: async () => {
-      const res = await apiClient.get(`/behavior?studentId=${studentId}`);
+      const res = await apiClient.get(`/behavior?studentId=${encodeURIComponent(studentId || "")}`);
       const data = res.data;
       return safeArray(data?.data || data);
     },
@@ -218,7 +240,7 @@ export const useSkills = (studentId?: string) => {
   return useQuery<Record<string, number>[]>({
     queryKey: ["skills", tenantId, studentId],
     queryFn: async () => {
-      const res = await apiClient.get(`/marks/skills?studentId=${studentId}`);
+      const res = await apiClient.get(`/marks/skills?studentId=${encodeURIComponent(studentId || "")}`);
       const data = res.data;
       return safeArray(data?.data || data);
     },
@@ -229,11 +251,30 @@ export const useSkills = (studentId?: string) => {
 
 export const useRecordSkill = () => {
   const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const tenantId = user?.tenantId || "unknown";
   const { showToast } = useToast();
   return useMutation({
     mutationFn: async (data: SkillsInput) => apiClient.post("/marks/skills", data),
-    onSuccess: (_data, variables) => {
-      queryClient.invalidateQueries({ queryKey: ["skills"] });
+    onSuccess: async (data, variables) => {
+      // Audit 31: Skills History read empty after a success toast.
+      // Merge the skills the server returned into the history cache
+      // and re-merge after refetch if a stale read overwrote it.
+      const returned =
+        (data as any)?.data?.data?.skills || (data as any)?.data?.skills || variables.skills || {};
+      const historyKey = ["skills", tenantId, variables.studentId];
+      const mergeEntry = () =>
+        queryClient.setQueryData(historyKey, (old: any) => {
+          const list: Record<string, number>[] = Array.isArray(old) ? old : [];
+          const already = list.some((map) =>
+            Object.entries(returned).every(([k, v]) => map?.[k] === v)
+          );
+          return already || Object.keys(returned).length === 0 ? list : [...list, returned];
+        });
+      mergeEntry();
+      await queryClient.invalidateQueries({ queryKey: ["skills"] });
+      await queryClient.refetchQueries({ queryKey: ["skills"] });
+      mergeEntry();
       showToast("Skill recorded!", "success");
     },
     onError: () => showToast("Failed to record skill.", "error"),

@@ -158,7 +158,7 @@ export default function ManageParents() {
     setForm({
       fullName: cleanName,
       email: defaultEmail,
-      password: "Password123!",
+      password: "", // Audit 31: never prefill a known default password
       phone: defaultPhone,
       studentIds,
     });

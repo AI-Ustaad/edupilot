@@ -29,6 +29,12 @@ export default function ManageUsersPage() {
       showToast("Email address is required.", "info");
       return;
     }
+    // Audit 31: no default password — it was exposed in the form
+    // placeholder and applied to every invited user.
+    if (!password || password.length < 6) {
+      showToast("Set an initial password (at least 6 characters).", "info");
+      return;
+    }
 
     try {
       await createUserMutation.mutateAsync({
@@ -201,12 +207,12 @@ export default function ManageUsersPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">Initial Password (Optional)</label>
+                <label className="block text-xs font-bold text-gray-700 uppercase tracking-wider mb-1">Initial Password *</label>
                 <input 
                   type="password" 
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Defaults to EduPilot@123" 
+                  placeholder="Set a password for this user" required minLength={6} autoComplete="new-password" 
                   className="w-full p-3 border border-gray-200 rounded-xl text-sm focus:ring-2 focus:ring-blue-500 outline-none" 
                 />
               </div>

@@ -59,7 +59,8 @@ describe('BehaviorService.recordBehavior — B14 (N15) idempotency', () => {
       userId,
     );
 
-    expect(result).toEqual({ success: true });
+    expect(result.success).toBe(true);
+    expect(result.log).toMatchObject({ studentId: 'student-1', points: 1, reason: 'Helped a classmate' });
     expect(repo.create).toHaveBeenCalledTimes(1);
     expect(repo.create).toHaveBeenCalledWith(
       expect.objectContaining({ studentId: 'student-1', points: 1, idempotencyKey: 'key-1' }),
@@ -83,7 +84,7 @@ describe('BehaviorService.recordBehavior — B14 (N15) idempotency', () => {
       userId,
     );
 
-    expect(result).toEqual({ success: true, duplicate: true });
+    expect(result).toMatchObject({ success: true, duplicate: true, log: { id: 'log-1' } });
     expect(repo.create).not.toHaveBeenCalled();
     expect(mockStudentRepo.update).not.toHaveBeenCalled();
     expect(mockAuditLog).not.toHaveBeenCalled();
@@ -97,7 +98,8 @@ describe('BehaviorService.recordBehavior — B14 (N15) idempotency', () => {
       userId,
     );
 
-    expect(result).toEqual({ success: true });
+    expect(result.success).toBe(true);
+    expect(result.log).toMatchObject({ studentId: 'student-1', points: -1, reason: 'Late' });
     expect(repo.findByIdempotencyKey).not.toHaveBeenCalled();
     expect(repo.create).toHaveBeenCalledTimes(1);
   });

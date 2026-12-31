@@ -362,7 +362,7 @@ export default function AddStudentPage() {
               className="w-full border border-gray-200 bg-gray-50 rounded-xl p-2.5 text-gray-900 focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none transition"
             >
               {availableSections.map((sec) => (
-                <option key={sec} value={sec}>{sec}</option>
+                <option key={sec} value={sec}>Section {sec}</option>
               ))}
             </select>
             {sectionsAreDefault && <p className="text-[11px] text-gray-500 mt-1">Default section — configure sections in School Setup.</p>}

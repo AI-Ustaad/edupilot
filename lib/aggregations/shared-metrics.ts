@@ -57,13 +57,32 @@ export function dedupeMarksBySubjectAndTerm<T extends Record<string, any>>(marks
     const existing = winners.get(key);
     if (!existing) {
       winners.set(key, { record: mark, recency, firstIndex: index });
-    } else if (recency > existing.recency) {
+    } else if (markBeats(mark, recency, existing.record, existing.recency)) {
       winners.set(key, { record: mark, recency, firstIndex: existing.firstIndex });
     }
   });
   return [...winners.values()]
     .sort((a, b) => a.firstIndex - b.firstIndex)
     .map((entry) => entry.record);
+}
+
+/** Audit 31 Dec 2026: a real mark (totalMarks > 0) always beats a 0/0
+ * skills placeholder for the same subject+term, however new the
+ * placeholder is. saveSkills() creates that placeholder when no mark
+ * doc matches its lookup, and the old recency-only winner then showed
+ * "0 / 0" in Student 360 while Exams showed the real 88. Mirrors
+ * dedupeCanonicalMarks (parent results / transcripts). */
+export function isPlaceholderMark(mark: Record<string, any>): boolean {
+  return !(Number(mark?.totalMarks ?? mark?.maxMarks ?? 0) > 0);
+}
+function markBeats(
+  candidate: Record<string, any>, candidateRecency: number,
+  current: Record<string, any>, currentRecency: number
+): boolean {
+  const candidateReal = isPlaceholderMark(candidate) ? 0 : 1;
+  const currentReal = isPlaceholderMark(current) ? 0 : 1;
+  if (candidateReal !== currentReal) return candidateReal > currentReal;
+  return candidateRecency > currentRecency;
 }
 
 /**
@@ -96,7 +115,7 @@ export function dedupeMarksBySubject<T extends Record<string, any>>(marks: T[]):
     const existing = winners.get(key);
     if (!existing) {
       winners.set(key, { record: mark, recency, firstIndex: index });
-    } else if (recency > existing.recency) {
+    } else if (markBeats(mark, recency, existing.record, existing.recency)) {
       winners.set(key, { record: mark, recency, firstIndex: existing.firstIndex });
     }
   });
@@ -130,7 +149,9 @@ export const LEDGER_DEFAULT_TERM = "Final Exams";
 
 export function select360TermMarks<T extends Record<string, any>>(marks: T[]): T[] {
   if (!Array.isArray(marks)) return [];
-  const rows = marks.filter(Boolean);
+  // Audit 31: 0/0 skills placeholders are not marks — never let one
+  // scope the strip to its term or render as "0 / 0" beside real marks.
+  const rows = marks.filter((m) => m && !isPlaceholderMark(m));
   if (rows.length === 0) return [];
   const termOf = (mark: T): string => normalizeTerm(mark.term || mark.examType);
   const scopedTo = (term: string): T[] =>
