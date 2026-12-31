@@ -171,7 +171,7 @@ export class MarksService implements IMarksService {
     await eventBus.publish(EVENTS.MARKS_DELETED, { tenantId, markId: id, studentId: mark?.studentId, subject: mark?.subject, term: mark?.term, deletedBy: userId }, tenantId);
   }
 
-  async saveSkills(data: unknown, tenantId: string, userId: string): Promise<void> {
+  async saveSkills(data: unknown, tenantId: string, userId: string): Promise<{ success: true; studentId: string; term: string; subject: string; skills: Record<string, number> }> {
     const parsed = this.validation.validateOrThrow(SkillsSchema, data);
 
     const student = await this.studentRepo.findById(parsed.studentId, tenantId);
@@ -184,13 +184,19 @@ export class MarksService implements IMarksService {
     }
 
     const existingMarks = await this.repo.findWithFilters(tenantId, { studentId: parsed.studentId, term: parsed.term, subject: parsed.subject });
+    // Audit 31: attach skills to the REAL mark doc when one exists
+    // (not a 0/0 placeholder twin), and merge into its existing
+    // skills map — wholesale replace dropped previously recorded
+    // skills from history on every new save.
+    const target = existingMarks.find((m: any) => Number(m.totalMarks) > 0) || existingMarks[0];
+    const mergedSkills = { ...((target as any)?.skills || {}), ...(parsed.skills || {}) };
 
     if (existingMarks.length === 0) {
       await this.repo.create({
         studentId: parsed.studentId,
         term: parsed.term,
         subject: parsed.subject,
-        skills: parsed.skills,
+        skills: mergedSkills,
         classGrade: formatClassLabel(studentClass),
         section: normalizeSectionName(student.section || (student as any).sectionName) || "A",
         marksObtained: 0,
@@ -203,9 +209,12 @@ export class MarksService implements IMarksService {
         deleted: false
       }, tenantId);
     } else {
-      await this.repo.replaceSkills(existingMarks[0].id, parsed.skills, userId);
+      await this.repo.replaceSkills(target.id, mergedSkills, userId);
     }
     await this.audit.log({ action: "skill.recorded", userId, tenantId, entityId: parsed.studentId, entityType: "skill", metadata: { studentId: parsed.studentId, subject: parsed.subject, term: parsed.term, skills: parsed.skills } });
+    // Audit 31: return the saved skills so the client can show them
+    // in Skills History immediately, without depending on a refetch.
+    return { success: true, studentId: parsed.studentId, term: parsed.term, subject: parsed.subject, skills: mergedSkills };
   }
 
   /** Audit 27 Dec 2026: skills had no delete. Remove the named skill

@@ -59,7 +59,9 @@ describe('BehaviorRepository', () => {
 
     const logs = await repo.findByStudent('student-1', tenantId, 1);
     expect(logs).toHaveLength(1);
-    expect(mockQuery.limit).toHaveBeenCalledWith(1);
+    // Audit 31: limit applies after sorting in memory, not as an
+    // unordered Firestore limit that could drop the newest entry.
+    expect(mockQuery.limit).not.toHaveBeenCalled();
   });
 
   test('should find behavior log by id', async () => {

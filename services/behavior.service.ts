@@ -22,7 +22,7 @@ export class BehaviorService implements IBehaviorService {
     this.studentRepo = new StudentRepository();
   }
 
-  async recordBehavior(data: unknown, tenantId: string, userId: string): Promise<{ success: boolean; duplicate?: boolean }> {
+  async recordBehavior(data: unknown, tenantId: string, userId: string): Promise<{ success: boolean; duplicate?: boolean; log?: BehaviorLog & { id: string } }> {
     const parsed = this.validation.validateOrThrow(RecordBehaviorSchema, data);
 
     // B14 (N15) — idempotency: a retried submit carrying the same client key
@@ -31,7 +31,7 @@ export class BehaviorService implements IBehaviorService {
     if (parsed.idempotencyKey) {
       const existing = await this.repo.findByIdempotencyKey(parsed.idempotencyKey, tenantId);
       if (existing) {
-        return { success: true, duplicate: true };
+        return { success: true, duplicate: true, log: existing as BehaviorLog & { id: string } };
       }
     }
 
@@ -41,7 +41,7 @@ export class BehaviorService implements IBehaviorService {
       throw new Error(`Student ${parsed.studentId} not found or unauthorized for tenant`);
     }
 
-    await this.repo.create({
+    const logId = await this.repo.create({
       studentId: parsed.studentId,
       points: parsed.points,
       reason: parsed.reason,
@@ -73,7 +73,20 @@ export class BehaviorService implements IBehaviorService {
       recordedBy: userId,
     }, tenantId);
 
-    return { success: true };
+    // Audit 31: return the created log so the client can show it in
+    // Behavior History immediately, without depending on a refetch.
+    return {
+      success: true,
+      log: {
+        id: logId,
+        studentId: parsed.studentId,
+        points: parsed.points,
+        reason: parsed.reason,
+        recordedBy: userId,
+        tenantId,
+        createdAt: new Date().toISOString(),
+      } as unknown as BehaviorLog & { id: string },
+    };
   }
 
   async getBehaviorLogs(studentId: string, tenantId: string): Promise<(BehaviorLog & { id: string })[]> {

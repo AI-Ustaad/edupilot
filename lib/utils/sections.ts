@@ -40,7 +40,43 @@ function dedupeSections(names: Array<string | undefined | null>): string[] {
     const name = normalizeSectionName(raw);
     if (name) seen.add(name);
   }
-  return sortSections([...seen]);
+  // Audit 31 Dec 2026: legacy rows stored only the last letter of a
+  // full section name ("TEST-AUDIT30Section" -> "N", pre-audit30
+  // cleanSectionName). When the full name is also known and exactly
+  // one full name ends with that letter, the letter is that section's
+  // truncated twin — drop it so dropdowns offer the full name only.
+  // sectionsMatch already treats the pair as the same section.
+  const all = [...seen];
+  const kept = all.filter((name) => {
+    if (name.length !== 1) return true;
+    const full = all.filter(
+      (other) => other.length > 1 && other.toUpperCase().endsWith(name.toUpperCase())
+    );
+    return full.length !== 1;
+  });
+  return sortSections(kept);
+}
+
+/**
+ * Audit 31: display name for a stored section value. A legacy
+ * single-letter value ("N") resolves to the unique known full section
+ * name ending with that letter ("TEST-AUDIT30Section"); anything else
+ * is shown as stored (normalised). Used by Students Directory and the
+ * Promote table, which rendered the raw stored letter.
+ */
+export function resolveSectionDisplayName(
+  raw: string | undefined | null,
+  knownSections: Array<string | undefined | null> = []
+): string {
+  const name = normalizeSectionName(raw);
+  if (!name) return "";
+  if (name.length > 1) return name;
+  const full = [...new Set(
+    knownSections
+      .map((s) => normalizeSectionName(s))
+      .filter((s) => s.length > 1 && s.toUpperCase().endsWith(name.toUpperCase()))
+  )];
+  return full.length === 1 ? full[0] : name;
 }
 
 /**

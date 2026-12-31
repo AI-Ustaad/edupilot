@@ -13,8 +13,8 @@ export const POST = withErrorHandler(
     withTenant(
       withPermission(PERMISSIONS.marks.update)(async (req: Request, { tenantId, user }: TenantContext) => {
         const body = await req.json();
-        await marksService.saveSkills(body, tenantId, user.uid);
-        return createApiResponse(200, { success: true });
+        const result = await marksService.saveSkills(body, tenantId, user.uid);
+        return createApiResponse(200, result);
       })
     )
   )
